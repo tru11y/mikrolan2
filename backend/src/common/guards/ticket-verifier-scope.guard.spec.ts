@@ -33,6 +33,7 @@ const activeAssignment = {
 function makeGuard(overrides: {
   user?: unknown;
   assignment?: unknown;
+  membership?: unknown;
 }): TicketVerifierScopeGuard {
   const prisma = {
     user: {
@@ -51,6 +52,13 @@ function makeGuard(overrides: {
             : overrides.assignment,
         ),
     },
+    routerLinkMember: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(
+          overrides.membership === undefined ? null : overrides.membership,
+        ),
+    },
   };
   return new TicketVerifierScopeGuard(prisma as never);
 }
@@ -66,6 +74,21 @@ describe('TicketVerifierScopeGuard', () => {
       userId: 'u1',
       tenantId: 't1',
       routerId: 'r1',
+      linkId: null,
+    });
+  });
+
+  it('injects the RADIUS linkId when the assigned router is a shared-quota member', async () => {
+    const guard = makeGuard({ membership: { linkId: 'L-1' } });
+    const req: Req = {
+      user: { role: UserRole.TICKET_VERIFIER, tenantId: 't1', userId: 'u1' },
+    };
+    await expect(guard.canActivate(ctxFor(req))).resolves.toBe(true);
+    expect(req.verifierScope).toEqual({
+      userId: 'u1',
+      tenantId: 't1',
+      routerId: 'r1',
+      linkId: 'L-1',
     });
   });
 
@@ -192,6 +215,7 @@ describe('TicketVerifierScopeGuard', () => {
         userId: 'u1',
         tenantId: 't1',
         routerId: 'r1',
+        linkId: null,
       });
     },
   );
