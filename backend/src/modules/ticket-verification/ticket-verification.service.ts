@@ -115,8 +115,16 @@ export class TicketVerificationService {
     return this.prisma.voucher.findFirst({
       where: {
         tenantId: scope.tenantId,
-        routerId: scope.routerId,
         code: { equals: code, mode: 'insensitive' },
+        // Routeur assigné, OU — en quota partagé — tout voucher distribuable
+        // du lien RADIUS dont ce routeur est membre (émis depuis un autre NAS
+        // du lien). Reste borné au tenant : aucune fuite inter-tenant.
+        OR: [
+          { routerId: scope.routerId },
+          ...(scope.linkId
+            ? [{ linkId: scope.linkId, radiusDistributable: true }]
+            : []),
+        ],
       },
       select: {
         id: true,
