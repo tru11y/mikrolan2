@@ -4,7 +4,13 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { TenantStatus, UserRole, UserStatus } from '@prisma/client';
+import {
+  RouterLinkAuthMode,
+  RouterLinkStatus,
+  TenantStatus,
+  UserRole,
+  UserStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext, isAdminBypass, setAdminBypass } from '../context/tenant-context';
 
@@ -12,6 +18,11 @@ export interface TicketVerifierScope {
   userId: string;
   tenantId: string;
   routerId: string;
+  // linkId du RouterLink RADIUS actif dont le routeur assigné est membre, le
+  // cas échéant. En quota partagé un voucher est émis sur un routeur du lien
+  // mais doit se vérifier depuis n'importe quel autre membre : la vérification
+  // élargit la recherche à ce lien. null pour un routeur DIRECT / hors lien.
+  linkId: string | null;
 }
 
 // Augment Fastify request type via module augmentation would be heavy; use
@@ -119,10 +130,26 @@ export class TicketVerifierScopeGuard implements CanActivate {
     // NOT checked here: voucher verification reads DB state via ticketState()
     // and must stay available even when the router is temporarily unreachable.
 
+    // Quota partagé : si le routeur assigné est membre d'un lien RADIUS actif,
+    // la vérification doit couvrir les vouchers distribués sur l'ensemble du
+    // lien (émis depuis un autre membre), pas seulement ce routeur.
+    const radiusMembership = await this.prisma.routerLinkMember.findFirst({
+      where: {
+        routerId: assignment.routerId,
+        tenantId: user.tenantId,
+        link: {
+          authMode: RouterLinkAuthMode.RADIUS,
+          status: RouterLinkStatus.ACTIVE,
+        },
+      },
+      select: { linkId: true },
+    });
+
     req.verifierScope = {
       userId: user.id,
       tenantId: user.tenantId,
       routerId: assignment.routerId,
+      linkId: radiusMembership?.linkId ?? null,
     };
     return true;
   }

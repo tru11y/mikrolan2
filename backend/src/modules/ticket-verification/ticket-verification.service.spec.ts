@@ -10,12 +10,14 @@ const SCOPE: TicketVerifierScope = {
   userId: 'U-VER',
   tenantId: 'T-A',
   routerId: 'R-A1',
+  linkId: null,
 };
 
 type VoucherRow = {
   id: string;
   tenantId: string;
   routerId: string;
+  linkId: string | null;
   code: string;
   status: VoucherStatus;
   mikrotikId: string | null;
@@ -26,18 +28,30 @@ type VoucherRow = {
   link: { authMode: RouterLinkAuthMode } | null;
 };
 
+// Reproduit le filtre Prisma: tenant + code (insensible casse) + OR(routeur
+// assigné, voucher distribuable du lien RADIUS).
+type OrClause =
+  | { routerId: string }
+  | { linkId: string; radiusDistributable: true };
+
 function makeDb(rows: VoucherRow[]) {
   return {
     voucher: {
       findFirst: jest.fn(async ({ where }: { where: Record<string, unknown> }) => {
         const code = (where as { code: { equals: string } }).code.equals.toLowerCase();
         const tenantId = where['tenantId'] as string;
-        const routerId = where['routerId'] as string;
+        const or = where['OR'] as OrClause[];
+        const matchesOr = (r: VoucherRow) =>
+          or.some((c) =>
+            'routerId' in c
+              ? r.routerId === c.routerId
+              : r.linkId === c.linkId && r.radiusDistributable === true,
+          );
         const found = rows.find(
           (r) =>
             r.tenantId === tenantId &&
-            r.routerId === routerId &&
-            r.code.toLowerCase() === code,
+            r.code.toLowerCase() === code &&
+            matchesOr(r),
         );
         return found
           ? {
@@ -68,6 +82,7 @@ function voucher(partial: Partial<VoucherRow>): VoucherRow {
     id: 'V1',
     tenantId: 'T-A',
     routerId: 'R-A1',
+    linkId: null,
     code: 'ABC123',
     status: VoucherStatus.GENERATED,
     mikrotikId: 'mk-1',
@@ -242,6 +257,77 @@ describe('TicketVerificationService', () => {
     });
   });
 
+  describe('Quota partagé : vérification inter-routeurs sur un lien RADIUS', () => {
+    const RADIUS = { authMode: RouterLinkAuthMode.RADIUS };
+    // Vendeur affecté au routeur R-A2, membre du lien L-1.
+    const SCOPE_B: TicketVerifierScope = {
+      userId: 'U-VER',
+      tenantId: 'T-A',
+      routerId: 'R-A2',
+      linkId: 'L-1',
+    };
+
+    it('voucher émis sur R-A1 est VALIDE depuis R-A2 (même lien, distribuable)', async () => {
+      const db = makeDb([
+        voucher({
+          routerId: 'R-A1',
+          linkId: 'L-1',
+          mikrotikId: null,
+          radiusDistributable: true,
+          link: RADIUS,
+        }),
+      ]);
+      const svc = new TicketVerificationService(db as never, makeEvents() as never);
+      const res = await svc.verify(SCOPE_B, 'ABC123');
+      expect(res.status).toBe('VALID');
+    });
+
+    it('voucher non distribuable du lien → non trouvé via le lien (pas de fuite prématurée)', async () => {
+      const db = makeDb([
+        voucher({
+          routerId: 'R-A1',
+          linkId: 'L-1',
+          mikrotikId: null,
+          radiusDistributable: false,
+          link: RADIUS,
+        }),
+      ]);
+      const svc = new TicketVerificationService(db as never, makeEvents() as never);
+      const res = await svc.verify(SCOPE_B, 'ABC123');
+      expect(res).toEqual(NOT_FOUND_RESPONSE);
+    });
+
+    it("voucher d'un AUTRE lien reste NOT_FOUND (isolation inter-liens)", async () => {
+      const db = makeDb([
+        voucher({
+          routerId: 'R-X',
+          linkId: 'L-2',
+          mikrotikId: null,
+          radiusDistributable: true,
+          link: RADIUS,
+        }),
+      ]);
+      const svc = new TicketVerificationService(db as never, makeEvents() as never);
+      const res = await svc.verify(SCOPE_B, 'ABC123');
+      expect(res).toEqual(NOT_FOUND_RESPONSE);
+    });
+
+    it('la requête élargit au lien via OR quand scope.linkId est présent', async () => {
+      const db = makeDb([
+        voucher({ routerId: 'R-A1', linkId: 'L-1', mikrotikId: null, radiusDistributable: true, link: RADIUS }),
+      ]);
+      const svc = new TicketVerificationService(db as never, makeEvents() as never);
+      await svc.verify(SCOPE_B, 'ABC123');
+      const whereArg = ((db.voucher.findFirst as jest.Mock).mock.calls[0]![0] as {
+        where: Record<string, unknown>;
+      }).where;
+      expect(whereArg['OR']).toEqual([
+        { routerId: 'R-A2' },
+        { linkId: 'L-1', radiusDistributable: true },
+      ]);
+    });
+  });
+
   describe('NOT_FOUND — identical response, no global fallback', () => {
     it('nowhere in DB', async () => {
       const db = makeDb([]);
@@ -260,12 +346,12 @@ describe('TicketVerificationService', () => {
       expect(res).toEqual(NOT_FOUND_RESPONSE);
       // Exactly ONE DB query — no secondary global lookup.
       expect(db.voucher.findFirst).toHaveBeenCalledTimes(1);
-      // And that lookup was tenant+router scoped.
+      // And that lookup was tenant-scoped, router via the OR clause.
       const whereArg = ((db.voucher.findFirst as jest.Mock).mock.calls[0]![0] as {
         where: Record<string, unknown>;
       }).where;
       expect(whereArg['tenantId']).toBe('T-A');
-      expect(whereArg['routerId']).toBe('R-A1');
+      expect(whereArg['OR']).toEqual([{ routerId: 'R-A1' }]);
     });
 
     it('exists at ANOTHER tenant', async () => {
