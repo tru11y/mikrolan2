@@ -27,6 +27,7 @@ import {
   Subtitle,
   Title,
   type,
+  useToast,
   weight,
   withAlpha,
 } from '@/src/components/ui';
@@ -47,6 +48,7 @@ export default function AdminTenantScreen() {
   const { t: tr } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const navHeight = useBottomNavHeight();
+  const toast = useToast();
 
   const tenantQuery = useQuery({
     queryKey: ['admin-tenant', id],
@@ -79,6 +81,7 @@ export default function AdminTenantScreen() {
   const enterDiagMutation = useMutation({
     mutationFn: (routerId: string) => api.admin.enterDiagnostic(id!, routerId),
     onSuccess: (data) => setRebootToken(data.confirmToken),
+    onError: (e: unknown) => toast.error(errorMessage(e)),
   });
 
   const rebootMutation = useMutation({
@@ -87,6 +90,7 @@ export default function AdminTenantScreen() {
       return api.admin.confirmedReboot(id!, routerId, rebootToken);
     },
     onSuccess: () => { setDiagRouterId(null); setRebootToken(null); },
+    onError: (e: unknown) => toast.error(errorMessage(e)),
   });
 
   const [showEditSub, setShowEditSub] = useState(false);
