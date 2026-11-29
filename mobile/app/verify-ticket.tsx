@@ -149,15 +149,12 @@ export default function VerifyTicketScreen() {
         }}
       >
         <View>
-          <Title>Vérifier un ticket</Title>
-          <Subtitle>
-            Saisissez le code présenté par le client pour confirmer qu&rsquo;il est
-            authentique et encore valable.
-          </Subtitle>
+          <Title>{t('verifyTicket.title')}</Title>
+          <Subtitle>{t('verifyTicket.subtitle')}</Subtitle>
         </View>
 
         <Card style={{ gap: space.md }}>
-          <Label>Code du ticket</Label>
+          <Label>{t('verifyTicket.codeLabel')}</Label>
           <Row style={{ gap: space.sm, alignItems: 'stretch' }}>
             <View
               style={{
@@ -178,9 +175,9 @@ export default function VerifyTicketScreen() {
                 returnKeyType="search"
                 autoCapitalize="characters"
                 autoCorrect={false}
-                placeholder="Ex. 1h4F9QXZ"
+                placeholder={t('verifyTicket.codePlaceholder')}
                 placeholderTextColor={theme.textMuted}
-                accessibilityLabel="Code du ticket à vérifier"
+                accessibilityLabel={t('verifyTicket.codeInputA11y')}
                 style={{
                   color: theme.text,
                   fontFamily: theme.mono,

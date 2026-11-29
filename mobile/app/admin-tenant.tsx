@@ -343,7 +343,7 @@ export default function AdminTenantScreen() {
             ) : null}
             {rebootToken ? (
               <Button
-                title="Confirmer le redémarrage"
+                title={tr('adminTenant.rebootConfirm')}
                 variant="danger"
                 onPress={() => { if (diagRouterId) rebootMutation.mutate(diagRouterId); }}
                 loading={rebootMutation.isPending}
