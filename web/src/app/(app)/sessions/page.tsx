@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost, extractErrorMessage } from '@/lib/api';
 import type { RouterSummary } from '@/lib/types';
 import { bytes } from '@/lib/format';
-import { Badge, Button, Card, Dot, EmptyState, ErrorBox, Loading, PageHeader, Spinner } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorBox, Loading, PageHeader, Spinner } from '@/components/ui';
 
 // Forme réelle servie par GET /routers/:id/sessions (octets en chaînes RouterOS).
 type LiveSession = {
@@ -123,9 +123,7 @@ export default function SessionsPage() {
             <thead>
               <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted">
                 <th className="px-4 py-3 font-medium">Utilisateur</th>
-                <th className="px-4 py-3 font-medium">MAC</th>
                 <th className="px-4 py-3 font-medium">IP</th>
-                <th className="px-4 py-3 font-medium">Statut</th>
                 <th className="px-4 py-3 font-medium">Octets ↓ / ↑</th>
                 <th className="px-4 py-3 font-medium">Durée</th>
                 <th className="px-4 py-3 text-right font-medium">Action</th>
@@ -135,14 +133,7 @@ export default function SessionsPage() {
               {list.map((srow) => (
                 <tr key={srow.id} className="border-b border-border/60 last:border-0">
                   <td className="px-4 py-3 font-medium text-fg">{srow.user || '—'}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-muted">{srow.macAddress ?? '—'}</td>
                   <td className="px-4 py-3 font-mono text-xs text-muted">{srow.ipAddress ?? '—'}</td>
-                  <td className="px-4 py-3">
-                    <span className="inline-flex items-center gap-2">
-                      <Dot online />
-                      <Badge tone="success">Active</Badge>
-                    </span>
-                  </td>
                   <td className="px-4 py-3 font-mono text-xs text-fg">
                     {bytes(toBytes(srow.bytesIn))} / {bytes(toBytes(srow.bytesOut))}
                   </td>
