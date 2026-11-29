@@ -39,7 +39,7 @@ export function BarChart({
       role="img"
       aria-label={ariaLabel}
       viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
+      preserveAspectRatio="xMidYMid meet"
       className={`h-auto w-full ${className}`}
     >
       <line
@@ -152,7 +152,7 @@ export function LineChart({
       role="img"
       aria-label={ariaLabel}
       viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
+      preserveAspectRatio="xMidYMid meet"
       className={`h-auto w-full ${className}`}
     >
       <line
