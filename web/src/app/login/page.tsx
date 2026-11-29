@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { extractErrorMessage } from '@/lib/api';
+import { extractErrorCode, extractErrorMessage } from '@/lib/api';
 import { Button, Card, ErrorBox, Input } from '@/components/ui';
 
 export default function LoginPage() {
@@ -28,9 +28,9 @@ export default function LoginPage() {
       await login(email, password, needTotp ? totpCode : undefined);
       router.replace('/');
     } catch (err) {
-      const msg = extractErrorMessage(err);
-      if (/totp|mfa|2fa|code/i.test(msg)) setNeedTotp(true);
-      setError(msg);
+      const code = extractErrorCode(err);
+      if (code === 'AUTH_MFA_REQUIRED' || code === 'AUTH_MFA_INVALID') setNeedTotp(true);
+      setError(extractErrorMessage(err));
     } finally {
       setBusy(false);
     }
