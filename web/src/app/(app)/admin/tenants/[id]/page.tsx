@@ -16,7 +16,6 @@ import {
   Td,
   Th,
   Tr,
-  Textarea,
   statusTone,
 } from '@/components/admin/primitives';
 import type {
@@ -350,7 +349,6 @@ function SubscriptionModal({
   const [plan, setPlan] = useState<SubscriptionPlan>(current?.plan ?? 'FREE');
   const [status, setStatus] = useState(current?.status ?? 'ACTIVE');
   const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>(current?.billingPeriod ?? 'MONTHLY');
-  const [note, setNote] = useState('');
 
   const mut = useMutation({
     mutationFn: () =>
@@ -382,7 +380,6 @@ function SubscriptionModal({
           <option value="MONTHLY">Mensuel</option>
           <option value="ANNUAL">Annuel</option>
         </Select>
-        <Textarea label="Note (optionnel)" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
         {mut.error && <ErrorBox message={extractErrorMessage(mut.error)} />}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Annuler</Button>
