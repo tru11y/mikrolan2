@@ -5,12 +5,14 @@ import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost, extractErrorMessage } from '@/lib/api';
 import { Button, Card, EmptyState, ErrorBox, Loading } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { fmtBytesStr, type LiveSession } from '@/components/routeurs/shared';
 
 export default function RouterSessionsPage() {
   const { id } = useParams<{ id: string }>();
   const qc = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [toTerminate, setToTerminate] = useState<LiveSession | null>(null);
 
   const sessions = useQuery({
     queryKey: ['sessions', id],
@@ -22,7 +24,10 @@ export default function RouterSessionsPage() {
   const terminate = useMutation({
     mutationFn: (mikrotikId: string) =>
       apiPost<{ terminated: boolean }>(`/routers/${id}/sessions/terminate`, { mikrotikId }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['sessions', id] }),
+    onSuccess: () => {
+      setToTerminate(null);
+      qc.invalidateQueries({ queryKey: ['sessions', id] });
+    },
     onError: (e) => setActionError(extractErrorMessage(e)),
   });
 
@@ -81,7 +86,6 @@ export default function RouterSessionsPage() {
                   <div className="truncate font-medium text-fg">{s.user || '—'}</div>
                   <div className="truncate text-xs text-muted">
                     {s.ipAddress ?? '—'}
-                    {s.macAddress ? ` · ${s.macAddress}` : ''}
                   </div>
                   <div className="mt-0.5 text-xs text-muted">
                     ↓ {fmtBytesStr(s.bytesIn)} · ↑ {fmtBytesStr(s.bytesOut)} ·{' '}
@@ -93,7 +97,7 @@ export default function RouterSessionsPage() {
                   variant="danger"
                   onClick={() => {
                     setActionError(null);
-                    terminate.mutate(s.id);
+                    setToTerminate(s);
                   }}
                   loading={terminate.isPending && terminate.variables === s.id}
                 >
@@ -104,6 +108,25 @@ export default function RouterSessionsPage() {
           })}
         </div>
       )}
+
+      <ConfirmDialog
+        open={toTerminate !== null}
+        title="Déconnecter le client"
+        message={
+          <>
+            Déconnecter la session de « <span className="text-fg">{toTerminate?.user || '—'}</span> » ?
+          </>
+        }
+        confirmLabel="Déconnecter"
+        loading={terminate.isPending}
+        onConfirm={() => {
+          if (toTerminate) {
+            setActionError(null);
+            terminate.mutate(toTerminate.id);
+          }
+        }}
+        onCancel={() => setToTerminate(null)}
+      />
     </div>
   );
 }
