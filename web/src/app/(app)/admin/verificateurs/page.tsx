@@ -37,6 +37,10 @@ function VerificateursInner() {
       apiPatch(`/ticket-verifiers/${id}/assignment`, { routerId }),
     onSuccess: invalidate,
   });
+  const unassign = useMutation({
+    mutationFn: (id: string) => apiDelete(`/ticket-verifiers/${id}/assignment`),
+    onSuccess: invalidate,
+  });
   const remove = useMutation({
     mutationFn: (id: string) => apiDelete(`/ticket-verifiers/${id}`),
     onSuccess: () => {
@@ -55,9 +59,9 @@ function VerificateursInner() {
         action={<Button onClick={() => setCreating(true)}>Nouveau vérificateur</Button>}
       />
 
-      {(setStatus.error || assign.error || remove.error) && (
+      {(setStatus.error || assign.error || unassign.error || remove.error) && (
         <div className="mb-3">
-          <ErrorBox message={extractErrorMessage(setStatus.error || assign.error || remove.error)} />
+          <ErrorBox message={extractErrorMessage(setStatus.error || assign.error || unassign.error || remove.error)} />
         </div>
       )}
 
@@ -93,6 +97,7 @@ function VerificateursInner() {
                       value={v.assignment?.routerId ?? ''}
                       onChange={(e) => {
                         if (e.target.value) assign.mutate({ id: v.id, routerId: e.target.value });
+                        else if (v.assignment) unassign.mutate(v.id);
                       }}
                     >
                       <option value="">— Aucun —</option>
