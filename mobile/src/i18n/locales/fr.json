@@ -221,6 +221,9 @@
     "pdfFile": "Fichier PDF",
     "pdfFileDesc": "Générer un PDF imprimable de tous les tickets",
     "quantity": "Quantité de Tickets à Générer",
+    "qtyDecreaseA11y": "Diminuer la quantité",
+    "qtyInputA11y": "Quantité de tickets",
+    "qtyIncreaseA11y": "Augmenter la quantité",
     "createButton_one": "Générer {{count}} ticket",
     "createButton_other": "Générer {{count}} tickets",
     "generated": "{{count}} ticket(s) généré(s)",
@@ -267,6 +270,7 @@
     "subtitle": "Saisissez le code présenté par le client pour confirmer qu'il est authentique et encore valable.",
     "codeLabel": "Code du ticket",
     "codePlaceholder": "Ex. 1h4F9QXZ",
+    "codeInputA11y": "Code du ticket à vérifier",
     "verify": "Vérifier",
     "cancelled": "Ticket annulé",
     "cancelledDetail": "Ce ticket a été révoqué. Ne pas accepter.",
@@ -1187,7 +1191,8 @@
     "overridePlaceholder": "Laisser vide = limite formule",
     "diagnostics": "Diagnostics routeur",
     "diagnosticsDetails": "Détails techniques",
-    "reboot": "Redémarrer le routeur"
+    "reboot": "Redémarrer le routeur",
+    "rebootConfirm": "Confirmer le redémarrage"
   },
   "analyticsRouter": {
     "detailTitle": "Détail routeur",
@@ -1274,6 +1279,56 @@
     "remoteRevokeWarning": "Les accès distants de tous vos routeurs seront coupés immédiatement et leurs identifiants effacés sous 7 jours. Vous pourrez réactiver la gestion à distance plus tard.",
     "remoteRevokeConfirm": "Révoquer et couper les accès",
     "remoteRevoked": "Autorisation révoquée. Les accès distants sont coupés."
+  },
+  "verifier": {
+    "verifyTitle": "Vérifier un ticket",
+    "verifySubtitle": "Saisissez le code du client.",
+    "codeLabel": "Code du ticket",
+    "codePlaceholder": "EX. ABC12345",
+    "verify": "Vérifier",
+    "verifying": "Vérification…",
+    "verifyA11y": "Vérifier le ticket",
+    "plan": "Forfait : {{name}}",
+    "duration": "Durée : {{value}}",
+    "verifyAnother": "Vérifier un autre ticket",
+    "retry": "Réessayer",
+    "myAccount": "Mon compte",
+    "result": {
+      "VALID": "Ticket valide",
+      "ALREADY_USED": "Ticket déjà utilisé",
+      "EXPIRED": "Ticket expiré",
+      "NOT_FOUND": "Ticket inexistant",
+      "NOT_FOUND_SUB": "Vérifiez le code saisi.",
+      "TEMPORARILY_UNAVAILABLE": "Vérification temporairement indisponible",
+      "TEMPORARILY_UNAVAILABLE_SUB": "Réessayez dans quelques instants."
+    },
+    "action": {
+      "ALLOW_CUSTOMER": "Autoriser le client",
+      "DO_NOT_REPLACE": "Ne pas remplacer le ticket",
+      "SELL_NEW_TICKET": "Proposer un nouveau ticket",
+      "RETRY_LATER": "Réessayer plus tard",
+      "CHECK_ENTERED_CODE": "Vérifiez le code saisi"
+    },
+    "httpError": {
+      "invalidTitle": "Code invalide",
+      "invalidSub": "Vérifiez le code saisi et réessayez.",
+      "rateTitle": "Trop de vérifications",
+      "rateSub": "Attendez un moment avant de réessayer.",
+      "forbiddenTitle": "Accès indisponible",
+      "forbiddenSub": "Votre accès à la vérification n'est pas disponible. Contactez votre responsable.",
+      "defaultTitle": "Vérification temporairement indisponible",
+      "defaultSub": "Vérifiez votre connexion et réessayez."
+    },
+    "account": {
+      "title": "Mon compte",
+      "name": "Nom",
+      "identifier": "Identifiant",
+      "role": "Rôle",
+      "roleValue": "Vérificateur de tickets",
+      "version": "Version",
+      "backToVerify": "Retour à la vérification",
+      "logout": "Se déconnecter"
+    }
   },
   "verifiers": {
     "title": "Vendeurs",
