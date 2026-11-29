@@ -1,4 +1,15 @@
 {
+  "enums": {
+    "mode": { "LOCAL": "Local", "REMOTE": "Accès distant" },
+    "paymentStatus": { "PENDING": "En attente", "PAID": "Payée", "FAILED": "Échouée", "REFUNDED": "Remboursée" },
+    "subscriptionStatus": { "ACTIVE": "Actif", "SUSPENDED": "Suspendu", "PAST_DUE": "Impayé", "CANCELED": "Annulé" },
+    "health": { "ONLINE": "En ligne", "OFFLINE": "Hors ligne", "DEGRADED": "Dégradé", "UNKNOWN": "Inconnu", "ERROR": "Erreur" },
+    "staleness": { "OK": "À jour", "STALE_24H": "Pas de contact depuis 24 h", "NEVER_CONNECTED": "Jamais connecté" },
+    "role": { "SUPER_ADMIN": "Super administrateur", "ADMIN": "Administrateur", "MEMBER": "Membre", "TICKET_VERIFIER": "Vérificateur" },
+    "plan": { "FREE": "Gratuit", "PRO": "Pro" },
+    "billingPeriod": { "MONTHLY": "Mensuel", "ANNUAL": "Annuel" },
+    "accountStatus": { "ACTIVE": "Actif", "SUSPENDED": "Suspendu", "DELETED": "Supprimé" }
+  },
   "common": {
     "back": "Retour",
     "save": "Enregistrer",

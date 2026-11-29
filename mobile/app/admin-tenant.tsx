@@ -8,6 +8,14 @@ import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { api, type AdminTenantDetail } from '@/src/lib/api';
 import { invoicePaymentKey } from '@/src/lib/invoicePayment';
 import { describeError, errorMessage } from '@/src/lib/errors';
+import {
+  accountStatusLabel,
+  billingPeriodLabel,
+  modeLabel,
+  paymentStatusLabel,
+  planLabel,
+  roleLabel,
+} from '@/src/lib/enumLabels';
 import { formatXof } from '@/src/config/tiers';
 import {
   Badge,
@@ -162,14 +170,14 @@ export default function AdminTenantScreen() {
               <Card>
                 <Row style={{ justifyContent: 'space-between', marginBottom: space.md }}>
                   <Title>{t.name}</Title>
-                  <Badge label={t.status} tone={t.status === 'ACTIVE' ? 'success' : 'danger'} />
+                  <Badge label={accountStatusLabel(tr, t.status)} tone={t.status === 'ACTIVE' ? 'success' : 'danger'} />
                 </Row>
                 <Subtitle>{tr('adminTenant.createdOn', { date: new Date(t.createdAt).toLocaleDateString('fr-FR') })}</Subtitle>
                 {t.subscription ? (
                   <View style={{ marginTop: space.md, gap: 4 }}>
                     <Row style={{ gap: space.sm }}>
                       <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{tr('adminTenant.planLabel')}</Text>
-                      <Badge label={t.subscription.tier?.name ?? t.subscription.plan} tone={t.subscription.plan === 'PRO' ? 'gold' : 'muted'} />
+                      <Badge label={t.subscription.tier?.name ?? planLabel(tr, t.subscription.plan)} tone={t.subscription.plan === 'PRO' ? 'gold' : 'muted'} />
                     </Row>
                     {t.subscription.currentPeriodEnd ? (
                       <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
@@ -199,10 +207,10 @@ export default function AdminTenantScreen() {
                           {u.name ?? u.email}
                         </Text>
                         <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                          {u.email} — {u.role}
+                          {u.email} — {roleLabel(tr, u.role)}
                         </Text>
                       </View>
-                      <Badge label={u.status} tone={u.status === 'ACTIVE' ? 'success' : 'danger'} />
+                      <Badge label={accountStatusLabel(tr, u.status)} tone={u.status === 'ACTIVE' ? 'success' : 'danger'} />
                     </Row>
                   </Card>
                 ))}
@@ -228,7 +236,7 @@ export default function AdminTenantScreen() {
                               {r.alias ?? r.identity}
                             </Text>
                             <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                              {r.model ?? tr('adminTenant.unknownModel')} — {r.mode}
+                              {r.model ?? tr('adminTenant.unknownModel')} — {modeLabel(tr, r.mode)}
                             </Text>
                           </View>
                           <View
@@ -263,11 +271,11 @@ export default function AdminTenantScreen() {
                             {formatXof(inv.amount)}
                           </Text>
                           <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                            {inv.tier?.name ?? inv.billingPeriod} — {new Date(inv.createdAt).toLocaleDateString('fr-FR')}
+                            {inv.tier?.name ?? billingPeriodLabel(tr, inv.billingPeriod)} — {new Date(inv.createdAt).toLocaleDateString('fr-FR')}
                           </Text>
                         </View>
                         <Badge
-                          label={inv.status}
+                          label={paymentStatusLabel(tr, inv.status)}
                           tone={
                             inv.status === 'PAID'
                               ? 'success'

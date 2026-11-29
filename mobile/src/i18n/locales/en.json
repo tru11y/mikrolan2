@@ -1,4 +1,15 @@
 {
+  "enums": {
+    "mode": { "LOCAL": "Local", "REMOTE": "Remote" },
+    "paymentStatus": { "PENDING": "Pending", "PAID": "Paid", "FAILED": "Failed", "REFUNDED": "Refunded" },
+    "subscriptionStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "PAST_DUE": "Past due", "CANCELED": "Canceled" },
+    "health": { "ONLINE": "Online", "OFFLINE": "Offline", "DEGRADED": "Degraded", "UNKNOWN": "Unknown", "ERROR": "Error" },
+    "staleness": { "OK": "Up to date", "STALE_24H": "No contact for 24h", "NEVER_CONNECTED": "Never connected" },
+    "role": { "SUPER_ADMIN": "Super admin", "ADMIN": "Admin", "MEMBER": "Member", "TICKET_VERIFIER": "Verifier" },
+    "plan": { "FREE": "Free", "PRO": "Pro" },
+    "billingPeriod": { "MONTHLY": "Monthly", "ANNUAL": "Annual" },
+    "accountStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "DELETED": "Deleted" }
+  },
   "common": {
     "back": "Back",
     "save": "Save",
