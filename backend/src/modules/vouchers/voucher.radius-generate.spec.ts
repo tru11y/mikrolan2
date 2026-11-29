@@ -1,4 +1,4 @@
-import { ManagementMode, RouterLinkAuthMode, VoucherStatus } from '@prisma/client';
+import { ManagementMode, RouterLinkAuthMode, RouterLinkStatus, VoucherStatus } from '@prisma/client';
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
 import * as hotspotOps from '../../common/routeros/hotspot.ops';
 import { VoucherService } from './voucher.service';
@@ -102,5 +102,30 @@ describe('doGenerate — mode RADIUS', () => {
     const data = prisma.voucher.createMany.mock.calls[0][0].data;
     expect(data.every((r: { radiusDistributable: boolean }) => r.radiusDistributable === false)).toBe(true);
     expect(res.vouchers).toHaveLength(0); // filtrés par provisioned=false
+  });
+
+  it('cible explicitement le lien RADIUS ACTIF (routeur membre de plusieurs liens)', async () => {
+    const prisma = makePrisma({ ready: true });
+    await build(prisma, { run: jest.fn() }).generate('router-1', { planId: 'plan-1', quantity: 2 } as any);
+
+    const where = prisma.routerLinkMember.findFirst.mock.calls[0][0].where;
+    expect(where.routerId).toBe('router-1');
+    expect(where.link.authMode).toBe(RouterLinkAuthMode.RADIUS);
+    expect(where.link.status).toBe(RouterLinkStatus.ACTIVE);
+  });
+
+  it('routeur hors lien RADIUS (findFirst=null) → génération DIRECT, pas de linkId ni distribuable', async () => {
+    const prisma = makePrisma({ ready: true });
+    prisma.routerLinkMember.findFirst.mockResolvedValue(null);
+    prisma.remotePeer.findFirst.mockResolvedValue({ id: 'peer-1' });
+    await build(prisma, { run: jest.fn() }).generate('router-1', { planId: 'plan-1', quantity: 2 } as any);
+
+    const data = prisma.voucher.createMany.mock.calls[0][0].data;
+    for (const row of data) {
+      expect(row.linkId).toBeUndefined();
+      expect(row.radiusDistributable).toBeUndefined();
+    }
+    // Lien RADIUS absent → le comptage de distribuabilité n'est jamais tenté.
+    expect(prisma.routerLinkMember.count).not.toHaveBeenCalled();
   });
 });
