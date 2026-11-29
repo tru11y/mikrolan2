@@ -9,67 +9,70 @@ import type {
 export type ToneKey = 'success' | 'warning' | 'danger' | 'muted' | 'primary';
 
 export interface VerdictView {
+  /** Clé i18n (namespace `verifier.result.*`), jamais un texte serveur. */
   title: string;
+  /** Clé i18n (namespace `verifier.result.*`) ou null. */
   subtitle: string | null;
   tone: ToneKey;
+  /** Clé i18n (namespace `verifier.action.*`). */
   actionLabel: string;
 }
 
-/** Codes d'action stables → libellés FR affichables (jamais utilisés
+/** Codes d'action stables → clés i18n affichables (jamais utilisés
  * comme logique métier, c'est le code `recommendedAction` qui pilote). */
 export function actionLabel(a: TicketVerificationAction): string {
   switch (a) {
     case 'ALLOW_CUSTOMER':
-      return 'Autoriser le client';
+      return 'verifier.action.ALLOW_CUSTOMER';
     case 'DO_NOT_REPLACE':
-      return 'Ne pas remplacer le ticket';
+      return 'verifier.action.DO_NOT_REPLACE';
     case 'SELL_NEW_TICKET':
-      return 'Proposer un nouveau ticket';
+      return 'verifier.action.SELL_NEW_TICKET';
     case 'RETRY_LATER':
-      return 'Réessayer plus tard';
+      return 'verifier.action.RETRY_LATER';
     case 'CHECK_ENTERED_CODE':
-      return 'Vérifiez le code saisi';
+      return 'verifier.action.CHECK_ENTERED_CODE';
   }
 }
 
-/** Mapping status → rendu (titre, tonalité, sous-message).
+/** Mapping status → rendu (clé titre, tonalité, clé sous-message).
  * Les textes serveurs sont volontairement ignorés (jamais utilisés comme
- * source de vérité) ; on affiche des libellés FR locaux. */
+ * source de vérité) ; on renvoie des clés i18n locales. */
 export function verdictView(res: TicketVerificationResponse): VerdictView {
   const action = actionLabel(res.recommendedAction);
   switch (res.status) {
     case 'VALID':
       return {
-        title: 'Ticket valide',
+        title: 'verifier.result.VALID',
         subtitle: null,
         tone: 'success',
         actionLabel: action,
       };
     case 'ALREADY_USED':
       return {
-        title: 'Ticket déjà utilisé',
+        title: 'verifier.result.ALREADY_USED',
         subtitle: null,
         tone: 'warning',
         actionLabel: action,
       };
     case 'EXPIRED':
       return {
-        title: 'Ticket expiré',
+        title: 'verifier.result.EXPIRED',
         subtitle: null,
         tone: 'danger',
         actionLabel: action,
       };
     case 'NOT_FOUND':
       return {
-        title: 'Ticket inexistant',
-        subtitle: 'Vérifiez le code saisi.',
+        title: 'verifier.result.NOT_FOUND',
+        subtitle: 'verifier.result.NOT_FOUND_SUB',
         tone: 'muted',
         actionLabel: action,
       };
     case 'TEMPORARILY_UNAVAILABLE':
       return {
-        title: 'Vérification temporairement indisponible',
-        subtitle: 'Réessayez dans quelques instants.',
+        title: 'verifier.result.TEMPORARILY_UNAVAILABLE',
+        subtitle: 'verifier.result.TEMPORARILY_UNAVAILABLE_SUB',
         tone: 'primary',
         actionLabel: action,
       };
@@ -79,7 +82,9 @@ export function verdictView(res: TicketVerificationResponse): VerdictView {
 /** Erreurs HTTP → tonalité et message utilisateur locaux.
  * Jamais la "raison" interne du guard, jamais le détail du 403. */
 export interface HttpErrorView {
+  /** Clé i18n (namespace `verifier.httpError.*`). */
   title: string;
+  /** Clé i18n (namespace `verifier.httpError.*`). */
   subtitle: string;
   tone: ToneKey;
   // Si true, l'écran principal doit basculer en mode "bloqué" (ne plus
@@ -90,24 +95,24 @@ export interface HttpErrorView {
 export function httpErrorView(status: number | undefined): HttpErrorView {
   if (status === 400) {
     return {
-      title: 'Code invalide',
-      subtitle: 'Vérifiez le code saisi et réessayez.',
+      title: 'verifier.httpError.invalidTitle',
+      subtitle: 'verifier.httpError.invalidSub',
       tone: 'warning',
       blocking: false,
     };
   }
   if (status === 429) {
     return {
-      title: 'Trop de vérifications',
-      subtitle: 'Attendez un moment avant de réessayer.',
+      title: 'verifier.httpError.rateTitle',
+      subtitle: 'verifier.httpError.rateSub',
       tone: 'warning',
       blocking: false,
     };
   }
   if (status === 403) {
     return {
-      title: 'Accès indisponible',
-      subtitle: 'Votre accès à la vérification n\'est pas disponible. Contactez votre responsable.',
+      title: 'verifier.httpError.forbiddenTitle',
+      subtitle: 'verifier.httpError.forbiddenSub',
       tone: 'danger',
       blocking: true,
     };
@@ -115,8 +120,8 @@ export function httpErrorView(status: number | undefined): HttpErrorView {
   // 401 handled upstream by the auth refresh interceptor; if it reaches here
   // it means refresh failed → the auth provider pushes to login.
   return {
-    title: 'Vérification temporairement indisponible',
-    subtitle: 'Vérifiez votre connexion et réessayez.',
+    title: 'verifier.httpError.defaultTitle',
+    subtitle: 'verifier.httpError.defaultSub',
     tone: 'primary',
     blocking: false,
   };

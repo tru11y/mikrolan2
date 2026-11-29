@@ -46,7 +46,10 @@ export default function HotspotSetupScreen() {
         interface: iface.trim(),
         network: network.trim() || undefined,
       });
-      setDone(t('hotspotSetup.hotspotConfigured', { gateway: res.gateway, network: res.network }));
+      // On masque volontairement passerelle/réseau/CIDR : jargon réseau
+      // inutile au revendeur, le routeur est simplement « prêt ».
+      void res;
+      setDone(t('hotspotSetup.hotspotConfigured'));
     } catch (e) {
       setError(extractErrorMessage(e));
     } finally {
@@ -75,6 +78,7 @@ export default function HotspotSetupScreen() {
             placeholder={t('hotspotSetup.interfacePlaceholder')}
             autoCapitalize="none"
           />
+          <Subtitle>{t('hotspotSetup.interfaceHelp')}</Subtitle>
           <Field
             label={t('hotspotSetup.network')}
             value={network}

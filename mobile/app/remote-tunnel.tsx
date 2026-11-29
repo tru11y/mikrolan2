@@ -4,6 +4,8 @@ import { Platform, ScrollView, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as WebBrowser from 'expo-web-browser';
 import { useLocalSearchParams } from 'expo-router';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useNetInfo } from '@react-native-community/netinfo';
 import { Banner, Button, Press, SectionTitle, space, Subtitle, Title } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
@@ -20,6 +22,7 @@ const DEFAULT_DURATION_MIN = 15;
  */
 export default function RemoteTunnelScreen() {
   const theme = useTheme();
+  const { t } = useTranslation();
   const { routerId } = useLocalSearchParams<{ routerId: string }>();
   const net = useNetInfo();
   const { state, open, close } = useTunnelSession(routerId);
@@ -53,57 +56,54 @@ export default function RemoteTunnelScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title="Accès distant (tunnel 443)" back />
+      <AppHeader title={t('remoteTunnel.title')} back />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
-        {!online && <Banner tone="warning">Hors ligne — le tunnel nécessite une connexion.</Banner>}
+        {!online && <Banner tone="warning">{t('remoteTunnel.offline')}</Banner>}
 
         {state.phase === 'error' && (
-          <Banner tone="danger">
-            {`Tunnel indisponible${state.error ? ` (${state.error})` : ''}. `}
-            Repli possible : ouvrez l&apos;accès direct depuis les réglages du routeur.
-          </Banner>
+          <Banner tone="danger">{t('remoteTunnel.errorBanner')}</Banner>
         )}
         {state.phase === 'expired' && (
-          <Banner tone="warning">Fenêtre expirée. Rouvrez l&apos;accès pour continuer.</Banner>
+          <Banner tone="warning">{t('remoteTunnel.expiredBanner')}</Banner>
         )}
 
         <View style={{ gap: space.xs }}>
-          <Title>État</Title>
-          <Subtitle>{phaseLabel(state.phase)}</Subtitle>
+          <Title>{t('remoteTunnel.statusTitle')}</Title>
+          <Subtitle>{phaseLabel(state.phase, t)}</Subtitle>
           {remaining !== null && state.phase === 'ready' && (
             <Text style={{ color: theme.textMuted }}>
-              {`Fenêtre : ${remaining} min restantes`}
+              {t('remoteTunnel.remaining', { min: remaining })}
             </Text>
           )}
         </View>
 
         {(state.phase === 'idle' || state.phase === 'error' || state.phase === 'expired') && (
-          <Button title="Ouvrir l'accès distant" onPress={() => void open(DEFAULT_DURATION_MIN)} />
+          <Button title={t('remoteTunnel.openAccess')} onPress={() => void open(DEFAULT_DURATION_MIN)} />
         )}
 
         {state.phase === 'ready' && (
           <>
-            <SectionTitle>Services</SectionTitle>
+            <SectionTitle>{t('remoteTunnel.toolsTitle')}</SectionTitle>
 
             <ServiceCard
-              title="WebFig"
-              subtitle={webfig ? webfig.url : 'En cours de liaison…'}
-              actionLabel="Ouvrir dans le navigateur"
+              title={t('remoteTunnel.webfigTitle')}
+              subtitle={webfig ? t('remoteTunnel.webfigReady') : t('remoteTunnel.linking')}
+              actionLabel={t('remoteTunnel.openInBrowser')}
               disabled={!webfig}
               onPress={() => webfig && openWebfig(webfig)}
             />
 
             {winbox && (
               <ServiceCard
-                title="Winbox"
+                title={t('remoteTunnel.winboxTitle')}
                 subtitle={`${winbox.host}:${winbox.port}`}
-                actionLabel="Copier l'adresse"
-                instruction="Ouvre l'app Winbox et connecte-toi à cette adresse. Garde MikroLan ouvert ou utilise la notification « Tunnel actif » pour fermer."
+                actionLabel={t('remoteTunnel.copyAddress')}
+                instruction={t('remoteTunnel.winboxInstruction')}
                 onPress={() => copyAddress(winbox)}
               />
             )}
 
-            <Button title="Fermer l'accès" variant="danger" onPress={close} />
+            <Button title={t('remoteTunnel.closeAccess')} variant="danger" onPress={close} />
           </>
         )}
       </ScrollView>
@@ -146,25 +146,25 @@ function ServiceCard({
   );
 }
 
-function phaseLabel(phase: string): string {
+function phaseLabel(phase: string, t: TFunction): string {
   switch (phase) {
     case 'requesting':
-      return 'Ouverture de la fenêtre…';
+      return t('remoteTunnel.phase.requesting');
     case 'granted':
-      return 'Autorisation reçue…';
+      return t('remoteTunnel.phase.granted');
     case 'connecting':
-      return 'Connexion au tunnel…';
+      return t('remoteTunnel.phase.connecting');
     case 'ready':
-      return 'Tunnel actif';
+      return t('remoteTunnel.phase.ready');
     case 'closing':
-      return 'Fermeture…';
+      return t('remoteTunnel.phase.closing');
     case 'closed':
-      return 'Fermé';
+      return t('remoteTunnel.phase.closed');
     case 'expired':
-      return 'Expiré';
+      return t('remoteTunnel.phase.expired');
     case 'error':
-      return 'Erreur';
+      return t('remoteTunnel.phase.error');
     default:
-      return 'Inactif';
+      return t('remoteTunnel.phase.idle');
   }
 }
