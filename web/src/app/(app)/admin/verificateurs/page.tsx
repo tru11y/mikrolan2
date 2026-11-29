@@ -7,12 +7,14 @@ import { dateFr } from '@/lib/format';
 import type { RouterSummary } from '@/lib/types';
 import { Badge, Button, EmptyState, ErrorBox, Input, Loading, PageHeader } from '@/components/ui';
 import { AdminGuard, Modal, Select, Table, Td, Th, Tr, statusTone } from '@/components/admin/primitives';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { CreateVerifierInput, Page, VerifierItem } from '@/components/admin/types';
 
 function VerificateursInner() {
   const qc = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [resetFor, setResetFor] = useState<VerifierItem | null>(null);
+  const [toDelete, setToDelete] = useState<VerifierItem | null>(null);
 
   const verifiers = useQuery({
     queryKey: ['verifiers'],
@@ -37,7 +39,10 @@ function VerificateursInner() {
   });
   const remove = useMutation({
     mutationFn: (id: string) => apiDelete(`/ticket-verifiers/${id}`),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setToDelete(null);
+      invalidate();
+    },
   });
 
   const items = verifiers.data?.items ?? [];
@@ -110,9 +115,7 @@ function VerificateursInner() {
                       <Button
                         variant="danger"
                         loading={remove.isPending && remove.variables === v.id}
-                        onClick={() => {
-                          if (window.confirm(`Supprimer ${v.email} ?`)) remove.mutate(v.id);
-                        }}
+                        onClick={() => setToDelete(v)}
                       >
                         Supprimer
                       </Button>
@@ -136,6 +139,22 @@ function VerificateursInner() {
         />
       )}
       {resetFor && <ResetModal verifier={resetFor} onClose={() => setResetFor(null)} />}
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title="Supprimer le vérificateur"
+        message={
+          <>
+            Supprimer le vérificateur « <span className="text-fg">{toDelete?.email}</span> » ? Cette
+            action est irréversible.
+          </>
+        }
+        confirmLabel="Supprimer"
+        loading={remove.isPending}
+        error={remove.error ? extractErrorMessage(remove.error) : null}
+        onConfirm={() => toDelete && remove.mutate(toDelete.id)}
+        onCancel={() => setToDelete(null)}
+      />
     </div>
   );
 }
