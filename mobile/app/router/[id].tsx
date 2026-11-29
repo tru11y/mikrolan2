@@ -1054,9 +1054,15 @@ export default function RouterDetailScreen() {
             label={t('routerDetail.actifs')}
             onPress={() => {
               if (!remoteActive && activeSessionsQuery.isError) {
-                const message = extractErrorMessage(activeSessionsQuery.error);
-                toast.error(message);
-                if (message.includes('Identifiants RouterOS')) setShowCreds(true);
+                const described = describeError(activeSessionsQuery.error);
+                toast.error(described.message);
+                if (
+                  described.errorCode === 'ROUTER_CREDS_MISSING' ||
+                  described.errorCode === 'ROUTER_CREDS_INVALID' ||
+                  described.errorCode === 'ROUTER_AUTH_FAILED'
+                ) {
+                  setShowCreds(true);
+                }
                 return;
               }
               router.push({ pathname: '/sessions', params: { routerId: id } });
