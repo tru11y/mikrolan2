@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPatch, apiPost, extractErrorMessage } from '@/lib/api';
 import { dateFr, xof } from '@/lib/format';
 import { Badge, Button, Card, EmptyState, ErrorBox, Loading, PageHeader } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   AdminGuard,
   Modal,
@@ -26,6 +27,26 @@ import type {
   SubscriptionPlan,
   TenantStatus,
 } from '@/components/admin/types';
+
+const DIAG_LABELS: Record<string, string> = {
+  boardName: 'Modèle',
+  rosVersion: 'Version RouterOS',
+  uptime: 'Durée de fonctionnement',
+  cpuPercent: 'CPU',
+  cpuLoad: 'Charge CPU',
+  memoryUsedMb: 'Mémoire utilisée (Mo)',
+  memoryTotalMb: 'Mémoire totale (Mo)',
+  sessionCount: 'Sessions actives',
+  health: 'État',
+  temperature: 'Température',
+  voltage: 'Tension',
+};
+
+function diagLabel(key: string): string {
+  if (DIAG_LABELS[key]) return DIAG_LABELS[key];
+  const spaced = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
 
 function TenantDetailInner({ id }: { id: string }) {
   const qc = useQueryClient();
@@ -231,6 +252,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 
 function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenantRouter }) {
   const [diagOpen, setDiagOpen] = useState(false);
+  const [confirmReboot, setConfirmReboot] = useState(false);
   const diag = useQuery({
     queryKey: ['admin', 'router-diag', tenantId, router.id],
     queryFn: () => apiGet<Record<string, string>>(`/admin/tenants/${tenantId}/routers/${router.id}/diagnostics`),
@@ -246,6 +268,7 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
         confirmToken: token.confirmToken,
       });
     },
+    onSuccess: () => setConfirmReboot(false),
   });
 
   return (
@@ -261,16 +284,25 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
         <Td className="text-right">
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDiagOpen(true)}>Diagnostics</Button>
-            <Button
-              variant="danger"
-              loading={reboot.isPending}
-              onClick={() => {
-                if (window.confirm(`Redémarrer ${router.alias || router.identity} ?`)) reboot.mutate();
-              }}
-            >
+            <Button variant="danger" loading={reboot.isPending} onClick={() => setConfirmReboot(true)}>
               Redémarrer
             </Button>
           </div>
+          <ConfirmDialog
+            open={confirmReboot}
+            title="Redémarrer le routeur"
+            message={
+              <>
+                Redémarrer « <span className="text-fg">{router.alias || router.identity}</span> » ? Les
+                sessions en cours seront interrompues.
+              </>
+            }
+            confirmLabel="Redémarrer"
+            loading={reboot.isPending}
+            error={reboot.error ? extractErrorMessage(reboot.error) : null}
+            onConfirm={() => reboot.mutate()}
+            onCancel={() => setConfirmReboot(false)}
+          />
           {reboot.isSuccess && <div className="mt-1 text-xs text-success">Redémarrage demandé.</div>}
           {reboot.error && <div className="mt-1 text-xs text-danger">{extractErrorMessage(reboot.error)}</div>}
         </Td>
@@ -286,7 +318,7 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
               <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-3">
                 {Object.entries(diag.data ?? {}).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-2">
-                    <span className="text-muted">{k}</span>
+                    <span className="text-muted">{diagLabel(k)}</span>
                     <span className="text-fg">{v}</span>
                   </div>
                 ))}

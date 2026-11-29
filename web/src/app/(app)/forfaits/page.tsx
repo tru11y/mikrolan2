@@ -7,7 +7,7 @@ import { Badge, Button, Card, EmptyState, ErrorBox, Loading, PageHeader } from '
 import { xof } from '@/lib/format';
 import { RouterPicker } from '@/components/tickets/RouterPicker';
 import { PlanForm } from '@/components/tickets/PlanForm';
-import { Modal } from '@/components/tickets/Modal';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   durationLabel,
   type CreatePlanPayload,
@@ -131,29 +131,21 @@ export default function ForfaitsPage() {
         />
       )}
 
-      {toDelete && (
-        <Modal title="Supprimer le forfait" onClose={() => setToDelete(null)}>
-          <div className="space-y-4 text-sm">
-            <p className="text-muted">
-              Supprimer le forfait « <span className="text-fg">{toDelete.name}</span> » ? Cette action
-              est irréversible.
-            </p>
-            {deleteMutation.error && <ErrorBox message={extractErrorMessage(deleteMutation.error)} />}
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => setToDelete(null)}>
-                Annuler
-              </Button>
-              <Button
-                variant="danger"
-                loading={deleteMutation.isPending}
-                onClick={() => deleteMutation.mutate(toDelete)}
-              >
-                Supprimer
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <ConfirmDialog
+        open={toDelete !== null}
+        title="Supprimer le forfait"
+        message={
+          <>
+            Supprimer le forfait « <span className="text-fg">{toDelete?.name}</span> » ? Cette action
+            est irréversible.
+          </>
+        }
+        confirmLabel="Supprimer"
+        loading={deleteMutation.isPending}
+        error={deleteMutation.error ? extractErrorMessage(deleteMutation.error) : null}
+        onConfirm={() => toDelete && deleteMutation.mutate(toDelete)}
+        onCancel={() => setToDelete(null)}
+      />
     </div>
   );
 }
