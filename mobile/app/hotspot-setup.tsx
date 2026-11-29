@@ -91,10 +91,10 @@ export default function HotspotSetupScreen() {
             <Subtitle>{t('hotspotSetup.interfacesLoading')}</Subtitle>
           ) : null}
           {interfaces.isError ? (
-            <Banner tone="info">{t('hotspotSetup.interfacesError')}</Banner>
+            <Banner tone="warning">{t('hotspotSetup.interfacesError')}</Banner>
           ) : null}
           {!interfaces.isLoading && !interfaces.isError && ifaceList.length === 0 ? (
-            <Banner tone="info">{t('hotspotSetup.interfacesEmpty')}</Banner>
+            <Banner tone="warning">{t('hotspotSetup.interfacesEmpty')}</Banner>
           ) : null}
           {!showManualField && ifaceList.length > 0 ? (
             <View style={{ gap: space.sm }}>
