@@ -1171,6 +1171,7 @@
     "userOverride": "Override utilisateurs",
     "overridePlaceholder": "Laisser vide = limite formule",
     "diagnostics": "Diagnostics routeur",
+    "diagnosticsDetails": "Détails techniques",
     "reboot": "Redémarrer le routeur"
   },
   "analyticsRouter": {

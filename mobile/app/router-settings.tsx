@@ -313,8 +313,7 @@ export default function RouterSettingsScreen() {
               setSheet({
                 icon: 'terminal-outline',
                 title: t('routerSettings.sshAccess'),
-                message: command,
-                mono: true,
+                message: t('routerSettings.sshSubtitle'),
                 actions: [
                   {
                     label: t('common.copy'),
@@ -365,8 +364,7 @@ export default function RouterSettingsScreen() {
               setSheet({
                 icon: 'cube-outline',
                 title: t('routerSettings.winbox'),
-                message: address,
-                mono: true,
+                message: t('routerSettings.winboxSubtitle'),
                 actions: [
                   {
                     label: t('common.copy'),

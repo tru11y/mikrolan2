@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { api, type AdminTenantDetail } from '@/src/lib/api';
 import { invoicePaymentKey } from '@/src/lib/invoicePayment';
-import { describeError } from '@/src/lib/errors';
+import { describeError, errorMessage } from '@/src/lib/errors';
 import { formatXof } from '@/src/config/tiers';
 import {
   Badge,
@@ -67,6 +67,7 @@ export default function AdminTenantScreen() {
 
   const queryClient = useQueryClient();
   const [diagRouterId, setDiagRouterId] = useState<string | null>(null);
+  const [diagOpen, setDiagOpen] = useState(false);
   const diagQuery = useQuery({
     queryKey: ['admin-router-diag', id, diagRouterId],
     queryFn: () => api.admin.routerDiagnostics(id!, diagRouterId!),
@@ -114,7 +115,7 @@ export default function AdminTenantScreen() {
       setShowEditSub(false);
       queryClient.invalidateQueries({ queryKey: ['admin-tenant', id] });
     },
-    onError: (e: any) => setEditError(e?.response?.data?.message ?? e?.message ?? 'Erreur'),
+    onError: (e: unknown) => setEditError(errorMessage(e)),
   });
 
   function submitEditSub() {
@@ -299,16 +300,33 @@ export default function AdminTenantScreen() {
               <Skeleton style={{ height: 120, borderRadius: radius.md }} />
             ) : diagQuery.isError ? (
               <Text style={{ color: theme.danger, fontSize: type.body }}>
-                {(diagQuery.error as any)?.response?.data?.message ?? (diagQuery.error as Error)?.message ?? 'Erreur'}
+                {errorMessage(diagQuery.error)}
               </Text>
             ) : diagQuery.data ? (
               <View style={{ gap: 4 }}>
-                {Object.entries(diagQuery.data).map(([k, v]) => (
-                  <Row key={k} style={{ justifyContent: 'space-between' }}>
-                    <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{k}</Text>
-                    <Text style={{ color: theme.text, fontSize: type.caption, fontWeight: '600' }}>{v}</Text>
-                  </Row>
-                ))}
+                <Press
+                  onPress={() => setDiagOpen((v) => !v)}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+                >
+                  <Text style={{ color: theme.textMuted, fontSize: type.caption, fontWeight: '600' }}>
+                    {tr('adminTenant.diagnosticsDetails')}
+                  </Text>
+                  <Ionicons
+                    name={diagOpen ? 'chevron-up' : 'chevron-down'}
+                    size={18}
+                    color={theme.textMuted}
+                  />
+                </Press>
+                {diagOpen
+                  ? Object.entries(diagQuery.data).map(([k, v]) => (
+                      <Row key={k} style={{ justifyContent: 'space-between' }}>
+                        <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{k}</Text>
+                        <Text style={{ color: theme.text, fontSize: type.caption, fontWeight: '600' }}>
+                          {String(v)}
+                        </Text>
+                      </Row>
+                    ))
+                  : null}
               </View>
             ) : null}
             {rebootToken ? (

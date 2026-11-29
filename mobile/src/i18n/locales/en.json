@@ -1171,6 +1171,7 @@
     "userOverride": "User override",
     "overridePlaceholder": "Leave empty = tier limit",
     "diagnostics": "Router diagnostics",
+    "diagnosticsDetails": "Technical details",
     "reboot": "Reboot router"
   },
   "analyticsRouter": {
