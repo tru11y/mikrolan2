@@ -17,7 +17,6 @@ const DEFAULT_DURATION_MIN = 15;
  * Accès distant par tunnel WSS 443 (WiFi filtrant).
  * - Android : bascule auto TUNNEL (repli DIRECT manuel via l'écran classique si échec).
  * - WebFig → navigateur externe (expo-web-browser) sur l'URL loopback.
- * - SSH → adresse 127.0.0.1:2222 + copie (terminal in-app : TODO, aucune lib présente).
  */
 export default function RemoteTunnelScreen() {
   const theme = useTheme();
@@ -42,7 +41,6 @@ export default function RemoteTunnelScreen() {
   const remaining = useMemo(() => minutesRemaining(state, now), [state, now]);
 
   const webfig = state.endpoints.find((e) => e.name === 'webfig');
-  const ssh = state.endpoints.find((e) => e.name === 'ssh');
   const winbox = state.endpoints.find((e) => e.name === 'winbox');
 
   const openWebfig = useCallback((ep: LocalEndpoint) => {
@@ -94,16 +92,6 @@ export default function RemoteTunnelScreen() {
               disabled={!webfig}
               onPress={() => webfig && openWebfig(webfig)}
             />
-
-            <ServiceCard
-              title="SSH"
-              subtitle={ssh ? `${ssh.host}:${ssh.port}` : 'En cours de liaison…'}
-              actionLabel="Copier l'adresse"
-              disabled={!ssh}
-              onPress={() => ssh && copyAddress(ssh)}
-            />
-            {/* TODO terminal in-app : aucune lib terminal présente dans le repo.
-                En attendant, l'adresse loopback est copiable pour un client SSH tiers. */}
 
             {winbox && (
               <ServiceCard

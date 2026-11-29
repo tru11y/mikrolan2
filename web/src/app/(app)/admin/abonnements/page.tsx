@@ -31,6 +31,12 @@ function AbonnementsInner() {
         action={<Button onClick={() => setCreating(true)}>Nouvelle formule</Button>}
       />
 
+      {toggle.error && (
+        <div className="mb-4">
+          <ErrorBox message={extractErrorMessage(toggle.error)} />
+        </div>
+      )}
+
       {tiers.isLoading ? (
         <Loading />
       ) : tiers.error ? (

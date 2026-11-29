@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, extractErrorMessage } from '@/lib/api';
 import { dateFr } from '@/lib/format';
+import { modeLabel } from '@/lib/enumLabels';
 import { Badge, Button, Dot, EmptyState, ErrorBox, Loading, PageHeader } from '@/components/ui';
 import { healthLabel, isOnline, type RouterItem } from '@/components/routeurs/shared';
 
@@ -59,7 +60,7 @@ export default function RouteursPage() {
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-3">
-                <Badge tone={r.mode === 'REMOTE' ? 'primary' : 'muted'}>{r.mode}</Badge>
+                <Badge tone={r.mode === 'REMOTE' ? 'primary' : 'muted'}>{modeLabel(r.mode)}</Badge>
                 <div className="flex items-center gap-1.5 text-xs text-muted">
                   <Dot online={isOnline(r.health)} />
                   <span className="hidden sm:inline">{healthLabel(r.health)}</span>

@@ -112,13 +112,7 @@ export default function RouterOverviewPage() {
         <Card>
           <div className="flex items-center justify-between">
             <Badge tone={TUNNEL_TONE[tunnel]}>{TUNNEL_LABEL[tunnel]}</Badge>
-            {remote.data?.endpoint && (
-              <span className="text-xs text-muted">{remote.data.endpoint}</span>
-            )}
           </div>
-          {remote.data?.wgIp && (
-            <div className="mt-2 text-xs text-muted">IP WireGuard : {remote.data.wgIp}</div>
-          )}
         </Card>
       </section>
     </div>

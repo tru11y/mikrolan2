@@ -25,6 +25,7 @@ import {
   Banner,
   Button,
   Card,
+  ConfirmDialog,
   Empty,
   ErrorState,
   Field,
@@ -172,7 +173,11 @@ export default function IpBindingsScreen() {
     }
   }
 
+  const [pendingDelete, setPendingDelete] = useState<IpBinding | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+
   async function remove(bindingId: string) {
+    setRemoveBusy(true);
     try {
       const creds = await lanCreds(routerId);
       if (creds) {
@@ -181,8 +186,12 @@ export default function IpBindingsScreen() {
         await api.routers.removeIpBinding(routerId, bindingId);
       }
       await qc.invalidateQueries({ queryKey: ['ip-bindings', routerId] });
+      setPendingDelete(null);
     } catch (e) {
       setError(extractErrorMessage(e));
+      setPendingDelete(null);
+    } finally {
+      setRemoveBusy(false);
     }
   }
 
@@ -306,7 +315,7 @@ export default function IpBindingsScreen() {
                   </Press>
                   <Press
                     accessibilityLabel={t('common.delete')}
-                    onPress={() => remove(b.id)}
+                    onPress={() => setPendingDelete(b)}
                     hitSlop={8}
                     style={{
                       padding: 6,
@@ -530,6 +539,20 @@ export default function IpBindingsScreen() {
           </View>
         </View>
       ) : null}
+
+      <ConfirmDialog
+        visible={pendingDelete != null}
+        icon="trash-outline"
+        title={t('ipBindings.deleteConfirmTitle')}
+        message={t('ipBindings.deleteConfirmMessage')}
+        confirmLabel={t('common.delete')}
+        cancelLabel={t('common.cancel')}
+        busy={removeBusy}
+        onConfirm={() => {
+          if (pendingDelete) void remove(pendingDelete.id);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
 
       <BottomNav active="index" />
     </View>

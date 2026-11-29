@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Badge, Dot } from '@/components/ui';
+import { healthLabel as healthLabelFor, modeLabel } from '@/lib/enumLabels';
 import type { ManagementMode, RouterHealth } from '@/lib/types';
 
 // ── Types locaux (non présents dans @/lib/types ; ne pas éditer types.ts) ────
@@ -206,16 +207,7 @@ export function isOnline(health: RouterHealth): boolean {
 }
 
 export function healthLabel(health: RouterHealth): string {
-  switch (health) {
-    case 'ONLINE':
-      return 'En ligne';
-    case 'OFFLINE':
-      return 'Hors ligne';
-    case 'DEGRADED':
-      return 'Dégradé';
-    default:
-      return 'Inconnu';
-  }
+  return healthLabelFor(health);
 }
 
 export function fmtDuration(minutes: number): string {
@@ -337,7 +329,7 @@ export function RouterMetaBadges({ router }: { router: RouterItem }) {
       <Dot online={isOnline(router.health)} />
       <span>{healthLabel(router.health)}</span>
       <span>·</span>
-      <Badge tone={router.mode === 'REMOTE' ? 'primary' : 'muted'}>{router.mode}</Badge>
+      <Badge tone={router.mode === 'REMOTE' ? 'primary' : 'muted'}>{modeLabel(router.mode)}</Badge>
     </div>
   );
 }
