@@ -27,6 +27,26 @@ import type {
   TenantStatus,
 } from '@/components/admin/types';
 
+const DIAG_LABELS: Record<string, string> = {
+  boardName: 'Modèle',
+  rosVersion: 'Version RouterOS',
+  uptime: 'Durée de fonctionnement',
+  cpuPercent: 'CPU',
+  cpuLoad: 'Charge CPU',
+  memoryUsedMb: 'Mémoire utilisée (Mo)',
+  memoryTotalMb: 'Mémoire totale (Mo)',
+  sessionCount: 'Sessions actives',
+  health: 'État',
+  temperature: 'Température',
+  voltage: 'Tension',
+};
+
+function diagLabel(key: string): string {
+  if (DIAG_LABELS[key]) return DIAG_LABELS[key];
+  const spaced = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
 function TenantDetailInner({ id }: { id: string }) {
   const qc = useQueryClient();
   const detail = useQuery({
@@ -286,7 +306,7 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
               <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-3">
                 {Object.entries(diag.data ?? {}).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-2">
-                    <span className="text-muted">{k}</span>
+                    <span className="text-muted">{diagLabel(k)}</span>
                     <span className="text-fg">{v}</span>
                   </div>
                 ))}

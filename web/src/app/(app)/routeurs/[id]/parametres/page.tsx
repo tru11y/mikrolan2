@@ -244,7 +244,6 @@ export default function RouterParametresPage() {
           <Badge tone={remoteActive ? 'success' : 'muted'}>
             {remoteActive ? 'Actif' : remote.data?.status ?? 'Indisponible'}
           </Badge>
-          {remote.data?.endpoint && <span className="text-xs text-muted">{remote.data.endpoint}</span>}
         </div>
         {(activate.error || revoke.error) && (
           <ErrorBox message={extractErrorMessage(activate.error || revoke.error)} />
