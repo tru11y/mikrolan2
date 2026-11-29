@@ -6,6 +6,16 @@ import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPatch, apiPost, extractErrorMessage } from '@/lib/api';
 import { dateFr, xof } from '@/lib/format';
+import {
+  billingPeriodLabel,
+  healthLabel,
+  modeLabel,
+  paymentStatusLabel,
+  planLabel,
+  roleLabel,
+  subscriptionStatusLabel,
+  tenantStatusLabel,
+} from '@/lib/enumLabels';
 import { Badge, Button, Card, EmptyState, ErrorBox, Loading, PageHeader } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
@@ -90,7 +100,7 @@ function TenantDetailInner({ id }: { id: string }) {
         <Card>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold">Compte</h2>
-            <Badge tone={statusTone(t.status)}>{t.status}</Badge>
+            <Badge tone={statusTone(t.status)}>{tenantStatusLabel(t.status)}</Badge>
           </div>
           <dl className="space-y-1.5 text-sm">
             <Row label="Slug" value={t.slug} />
@@ -125,10 +135,10 @@ function TenantDetailInner({ id }: { id: string }) {
           </div>
           {sub ? (
             <dl className="space-y-1.5 text-sm">
-              <Row label="Plan" value={<Badge tone={statusTone(sub.plan)}>{sub.plan}</Badge>} />
-              <Row label="Statut" value={<Badge tone={statusTone(sub.status)}>{sub.status}</Badge>} />
+              <Row label="Plan" value={<Badge tone={statusTone(sub.plan)}>{planLabel(sub.plan)}</Badge>} />
+              <Row label="Statut" value={<Badge tone={statusTone(sub.status)}>{subscriptionStatusLabel(sub.status)}</Badge>} />
               <Row label="Formule" value={sub.tier ? `${sub.tier.name} · ${xof(sub.tier.monthlyXof)}/mois` : '—'} />
-              <Row label="Périodicité" value={sub.billingPeriod ?? '—'} />
+              <Row label="Périodicité" value={billingPeriodLabel(sub.billingPeriod)} />
               <Row label="Fin de période" value={dateFr(sub.currentPeriodEnd)} />
             </dl>
           ) : (
@@ -158,8 +168,8 @@ function TenantDetailInner({ id }: { id: string }) {
                     {u.email}
                     {u.name && <div className="text-xs text-muted">{u.name}</div>}
                   </Td>
-                  <Td><Badge tone="muted">{u.role}</Badge></Td>
-                  <Td><Badge tone={statusTone(u.status)}>{u.status}</Badge></Td>
+                  <Td><Badge tone="muted">{roleLabel(u.role)}</Badge></Td>
+                  <Td><Badge tone={statusTone(u.status)}>{tenantStatusLabel(u.status)}</Badge></Td>
                   <Td className="text-muted">{dateFr(u.lastLoginAt)}</Td>
                 </Tr>
               ))}
@@ -215,9 +225,9 @@ function TenantDetailInner({ id }: { id: string }) {
             {t.invoices.map((inv) => (
               <Tr key={inv.id}>
                 <Td>{xof(inv.amount)}</Td>
-                <Td><Badge tone={statusTone(inv.status)}>{inv.status}</Badge></Td>
+                <Td><Badge tone={statusTone(inv.status)}>{paymentStatusLabel(inv.status)}</Badge></Td>
                 <Td>{inv.tier?.name ?? '—'}</Td>
-                <Td>{inv.billingPeriod}</Td>
+                <Td>{billingPeriodLabel(inv.billingPeriod)}</Td>
                 <Td className="text-muted">{dateFr(inv.createdAt)}</Td>
                 <Td className="text-muted">{dateFr(inv.paidAt)}</Td>
               </Tr>
@@ -277,8 +287,8 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
           {router.alias || router.identity}
           <div className="text-xs text-muted">{router.model ?? '—'}</div>
         </Td>
-        <Td><Badge tone="muted">{router.mode}</Badge></Td>
-        <Td><Badge tone={statusTone(router.health)}>{router.health}</Badge></Td>
+        <Td><Badge tone="muted">{modeLabel(router.mode)}</Badge></Td>
+        <Td><Badge tone={statusTone(router.health)}>{healthLabel(router.health)}</Badge></Td>
         <Td className="text-muted">{dateFr(router.lastHeartbeat)}</Td>
         <Td className="text-right">
           <div className="flex justify-end gap-2">
