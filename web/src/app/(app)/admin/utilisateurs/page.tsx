@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPatch, extractErrorMessage } from '@/lib/api';
 import { dateFr } from '@/lib/format';
+import { roleLabel, tenantStatusLabel } from '@/lib/enumLabels';
 import { Badge, Button, EmptyState, ErrorBox, Input, Loading, PageHeader } from '@/components/ui';
 import { AdminGuard, Table, Td, Th, Tr, statusTone } from '@/components/admin/primitives';
 import type { AdminUser, Page, UserStatus } from '@/components/admin/types';
@@ -64,8 +65,8 @@ function UtilisateursInner() {
                     {u.name && <div className="text-xs text-muted">{u.name}</div>}
                   </Td>
                   <Td>{u.tenantName}</Td>
-                  <Td><Badge tone="muted">{u.role}</Badge></Td>
-                  <Td><Badge tone={statusTone(u.status)}>{u.status}</Badge></Td>
+                  <Td><Badge tone="muted">{roleLabel(u.role)}</Badge></Td>
+                  <Td><Badge tone={statusTone(u.status)}>{tenantStatusLabel(u.status)}</Badge></Td>
                   <Td className="text-muted">{dateFr(u.lastLoginAt)}</Td>
                   <Td className="text-right">
                     <Button
