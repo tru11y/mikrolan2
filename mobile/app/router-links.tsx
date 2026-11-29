@@ -4,6 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import {
   api,
   extractErrorMessage,
@@ -11,6 +12,7 @@ import {
   type RouterLinkAuthMode,
   type RouterLinkView,
 } from '@/src/lib/api';
+import { modeLabel } from '@/src/lib/enumLabels';
 import { useAuth } from '@/src/providers/auth-provider';
 import { useTheme } from '@/src/providers/theme-provider';
 import {
@@ -85,6 +87,7 @@ function RouterLinksManager({
   qc: ReturnType<typeof useQueryClient>;
   navHeight: number;
 }) {
+  const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
@@ -178,7 +181,7 @@ function RouterLinksManager({
                   >
                     <View>
                       <Text style={{ color: theme.text, fontWeight: '600' }}>{r.alias ?? r.identity}</Text>
-                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>{r.mode}</Text>
+                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>{modeLabel(t, r.mode)}</Text>
                     </View>
                     <Ionicons
                       name={on ? 'checkmark-circle' : 'ellipse-outline'}
@@ -261,6 +264,7 @@ function LinkCard({
   onRemoveMember: (routerId: string) => void;
   busy: boolean;
 }) {
+  const { t } = useTranslation();
   const isRadius = link.authMode === 'RADIUS';
   // « Actif » (RADIUS) = au moins un routeur provisionné (radiusReadyAt) ; `status` reste le cycle de vie (ARCHIVED).
   const isActive = isRadius
@@ -288,7 +292,7 @@ function LinkCard({
           <View>
             <Text style={{ color: theme.text }}>{m.router.alias ?? m.router.identity}</Text>
             <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-              {m.router.mode}
+              {modeLabel(t, m.router.mode)}
               {isRadius ? (m.radiusReadyAt ? ' · provisionné' : ' · en attente') : ''}
             </Text>
           </View>
