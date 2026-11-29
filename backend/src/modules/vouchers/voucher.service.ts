@@ -13,6 +13,7 @@ import {
   Prisma,
   RemotePeerStatus,
   RouterLinkAuthMode,
+  RouterLinkStatus,
   EventOutcome,
   SessionStatus,
   VoucherBatchStatus,
@@ -282,11 +283,22 @@ export class VoucherService {
     let radiusLinkId: string | null = null;
     let radiusReady = false;
     if (radiusEnabled) {
+      // Un routeur peut appartenir à plusieurs liens (ex. un lien DIRECT mono-NAS
+      // ET un lien RADIUS en quota partagé). On cible explicitement le lien RADIUS
+      // actif : un `findFirst` sans filtre choisirait un lien arbitraire et pourrait
+      // générer en DIRECT un voucher qui aurait dû être distribuable sur le lien.
       const membership = await this.prisma.routerLinkMember.findFirst({
-        where: { routerId },
-        select: { linkId: true, link: { select: { authMode: true } } },
+        where: {
+          routerId,
+          link: {
+            authMode: RouterLinkAuthMode.RADIUS,
+            status: RouterLinkStatus.ACTIVE,
+          },
+        },
+        select: { linkId: true },
+        orderBy: { createdAt: 'asc' },
       });
-      if (membership && membership.link.authMode === RouterLinkAuthMode.RADIUS) {
+      if (membership) {
         radiusLinkId = membership.linkId;
         const [total, ready] = await Promise.all([
           this.prisma.routerLinkMember.count({ where: { linkId: radiusLinkId } }),
