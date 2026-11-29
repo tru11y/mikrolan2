@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/src/providers/theme-provider';
 import { api, type InvoiceHistoryItem } from '@/src/lib/api';
+import { billingPeriodLabel, paymentStatusLabel } from '@/src/lib/enumLabels';
 
 const STATUS_COLORS: Record<string, string> = {
   PAID: '#22c55e',
@@ -15,15 +16,9 @@ const STATUS_COLORS: Record<string, string> = {
   REFUNDED: '#6b7280',
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  PAID: 'Payée',
-  PENDING: 'En attente',
-  FAILED: 'Échouée',
-  REFUNDED: 'Remboursée',
-};
-
 function InvoiceRow({ item }: { item: InvoiceHistoryItem }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   const date = new Date(item.createdAt).toLocaleDateString('fr-FR', {
     day: '2-digit',
     month: 'short',
@@ -47,7 +42,7 @@ function InvoiceRow({ item }: { item: InvoiceHistoryItem }) {
           {item.tier?.name ?? 'Facture'}
         </Text>
         <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>
-          {date} · {item.billingPeriod === 'ANNUAL' ? 'Annuel' : 'Mensuel'}
+          {date} · {billingPeriodLabel(t, item.billingPeriod)}
         </Text>
       </View>
       <View style={{ alignItems: 'flex-end' }}>
@@ -70,7 +65,7 @@ function InvoiceRow({ item }: { item: InvoiceHistoryItem }) {
               fontWeight: '600',
             }}
           >
-            {STATUS_LABELS[item.status] ?? item.status}
+            {paymentStatusLabel(t, item.status)}
           </Text>
         </View>
       </View>

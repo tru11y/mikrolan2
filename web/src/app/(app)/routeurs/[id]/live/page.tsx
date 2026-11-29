@@ -41,7 +41,7 @@ export default function RouterLivePage() {
         </span>
       </div>
 
-      {d.lastError && <ErrorBox message={d.lastError} />}
+      {d.lastError && <ErrorBox message="Le routeur a renvoyé une erreur. Réessayez." />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="CPU" value={d.cpuPercent == null ? '—' : `${d.cpuPercent}%`} />
@@ -73,7 +73,6 @@ export default function RouterLivePage() {
                   <div className="truncate font-medium text-fg">{s.user || '—'}</div>
                   <div className="truncate text-xs text-muted">
                     {s.ipAddress ?? '—'}
-                    {s.macAddress ? ` · ${s.macAddress}` : ''}
                   </div>
                 </div>
                 <div className="shrink-0 text-right text-xs text-muted">

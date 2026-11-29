@@ -7,7 +7,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { api, type AdminTenantDetail } from '@/src/lib/api';
 import { invoicePaymentKey } from '@/src/lib/invoicePayment';
-import { describeError } from '@/src/lib/errors';
+import { describeError, errorMessage } from '@/src/lib/errors';
+import {
+  accountStatusLabel,
+  billingPeriodLabel,
+  modeLabel,
+  paymentStatusLabel,
+  planLabel,
+  roleLabel,
+} from '@/src/lib/enumLabels';
 import { formatXof } from '@/src/config/tiers';
 import {
   Badge,
@@ -27,6 +35,7 @@ import {
   Subtitle,
   Title,
   type,
+  useToast,
   weight,
   withAlpha,
 } from '@/src/components/ui';
@@ -47,6 +56,7 @@ export default function AdminTenantScreen() {
   const { t: tr } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const navHeight = useBottomNavHeight();
+  const toast = useToast();
 
   const tenantQuery = useQuery({
     queryKey: ['admin-tenant', id],
@@ -67,6 +77,7 @@ export default function AdminTenantScreen() {
 
   const queryClient = useQueryClient();
   const [diagRouterId, setDiagRouterId] = useState<string | null>(null);
+  const [diagOpen, setDiagOpen] = useState(false);
   const diagQuery = useQuery({
     queryKey: ['admin-router-diag', id, diagRouterId],
     queryFn: () => api.admin.routerDiagnostics(id!, diagRouterId!),
@@ -78,6 +89,7 @@ export default function AdminTenantScreen() {
   const enterDiagMutation = useMutation({
     mutationFn: (routerId: string) => api.admin.enterDiagnostic(id!, routerId),
     onSuccess: (data) => setRebootToken(data.confirmToken),
+    onError: (e: unknown) => toast.error(errorMessage(e)),
   });
 
   const rebootMutation = useMutation({
@@ -86,6 +98,7 @@ export default function AdminTenantScreen() {
       return api.admin.confirmedReboot(id!, routerId, rebootToken);
     },
     onSuccess: () => { setDiagRouterId(null); setRebootToken(null); },
+    onError: (e: unknown) => toast.error(errorMessage(e)),
   });
 
   const [showEditSub, setShowEditSub] = useState(false);
@@ -114,7 +127,7 @@ export default function AdminTenantScreen() {
       setShowEditSub(false);
       queryClient.invalidateQueries({ queryKey: ['admin-tenant', id] });
     },
-    onError: (e: any) => setEditError(e?.response?.data?.message ?? e?.message ?? 'Erreur'),
+    onError: (e: unknown) => setEditError(errorMessage(e)),
   });
 
   function submitEditSub() {
@@ -157,14 +170,14 @@ export default function AdminTenantScreen() {
               <Card>
                 <Row style={{ justifyContent: 'space-between', marginBottom: space.md }}>
                   <Title>{t.name}</Title>
-                  <Badge label={t.status} tone={t.status === 'ACTIVE' ? 'success' : 'danger'} />
+                  <Badge label={accountStatusLabel(tr, t.status)} tone={t.status === 'ACTIVE' ? 'success' : 'danger'} />
                 </Row>
                 <Subtitle>{tr('adminTenant.createdOn', { date: new Date(t.createdAt).toLocaleDateString('fr-FR') })}</Subtitle>
                 {t.subscription ? (
                   <View style={{ marginTop: space.md, gap: 4 }}>
                     <Row style={{ gap: space.sm }}>
                       <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{tr('adminTenant.planLabel')}</Text>
-                      <Badge label={t.subscription.tier?.name ?? t.subscription.plan} tone={t.subscription.plan === 'PRO' ? 'gold' : 'muted'} />
+                      <Badge label={t.subscription.tier?.name ?? planLabel(tr, t.subscription.plan)} tone={t.subscription.plan === 'PRO' ? 'gold' : 'muted'} />
                     </Row>
                     {t.subscription.currentPeriodEnd ? (
                       <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
@@ -194,10 +207,10 @@ export default function AdminTenantScreen() {
                           {u.name ?? u.email}
                         </Text>
                         <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                          {u.email} — {u.role}
+                          {u.email} — {roleLabel(tr, u.role)}
                         </Text>
                       </View>
-                      <Badge label={u.status} tone={u.status === 'ACTIVE' ? 'success' : 'danger'} />
+                      <Badge label={accountStatusLabel(tr, u.status)} tone={u.status === 'ACTIVE' ? 'success' : 'danger'} />
                     </Row>
                   </Card>
                 ))}
@@ -223,7 +236,7 @@ export default function AdminTenantScreen() {
                               {r.alias ?? r.identity}
                             </Text>
                             <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                              {r.model ?? tr('adminTenant.unknownModel')} — {r.mode}
+                              {r.model ?? tr('adminTenant.unknownModel')} — {modeLabel(tr, r.mode)}
                             </Text>
                           </View>
                           <View
@@ -258,11 +271,11 @@ export default function AdminTenantScreen() {
                             {formatXof(inv.amount)}
                           </Text>
                           <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                            {inv.tier?.name ?? inv.billingPeriod} — {new Date(inv.createdAt).toLocaleDateString('fr-FR')}
+                            {inv.tier?.name ?? billingPeriodLabel(tr, inv.billingPeriod)} — {new Date(inv.createdAt).toLocaleDateString('fr-FR')}
                           </Text>
                         </View>
                         <Badge
-                          label={inv.status}
+                          label={paymentStatusLabel(tr, inv.status)}
                           tone={
                             inv.status === 'PAID'
                               ? 'success'
@@ -299,16 +312,33 @@ export default function AdminTenantScreen() {
               <Skeleton style={{ height: 120, borderRadius: radius.md }} />
             ) : diagQuery.isError ? (
               <Text style={{ color: theme.danger, fontSize: type.body }}>
-                {(diagQuery.error as any)?.response?.data?.message ?? (diagQuery.error as Error)?.message ?? 'Erreur'}
+                {errorMessage(diagQuery.error)}
               </Text>
             ) : diagQuery.data ? (
               <View style={{ gap: 4 }}>
-                {Object.entries(diagQuery.data).map(([k, v]) => (
-                  <Row key={k} style={{ justifyContent: 'space-between' }}>
-                    <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{k}</Text>
-                    <Text style={{ color: theme.text, fontSize: type.caption, fontWeight: '600' }}>{v}</Text>
-                  </Row>
-                ))}
+                <Press
+                  onPress={() => setDiagOpen((v) => !v)}
+                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+                >
+                  <Text style={{ color: theme.textMuted, fontSize: type.caption, fontWeight: '600' }}>
+                    {tr('adminTenant.diagnosticsDetails')}
+                  </Text>
+                  <Ionicons
+                    name={diagOpen ? 'chevron-up' : 'chevron-down'}
+                    size={18}
+                    color={theme.textMuted}
+                  />
+                </Press>
+                {diagOpen
+                  ? Object.entries(diagQuery.data).map(([k, v]) => (
+                      <Row key={k} style={{ justifyContent: 'space-between' }}>
+                        <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{k}</Text>
+                        <Text style={{ color: theme.text, fontSize: type.caption, fontWeight: '600' }}>
+                          {String(v)}
+                        </Text>
+                      </Row>
+                    ))
+                  : null}
               </View>
             ) : null}
             {rebootToken ? (
