@@ -108,6 +108,8 @@
     "adminTitle": "Platform administration",
     "adminSubtitle": "Activate subscriptions, view pricing grid",
     "logoutAll": "Sign out from all sessions",
+    "logoutAllConfirmTitle": "Sign out of all sessions?",
+    "logoutAllConfirmMessage": "You will be signed out on all your devices and will need to sign in again.",
     "loggingOut": "Signing out…",
     "deleteAccount": "Delete my account",
     "deleteAccountSubtitle": "Permanently delete account and access to MikroLan",
@@ -984,6 +986,8 @@
     "authorizeDevice": "Authorize a device",
     "noBinding": "No IP binding for this router.",
     "noComment": "No comment",
+    "deleteConfirmTitle": "Delete this rule?",
+    "deleteConfirmMessage": "The rule will be removed from the router. The device will no longer be allowed or blocked by this setting.",
     "authorized": "AUTHORIZED",
     "blocked": "BLOCKED",
     "standard": "STANDARD",
@@ -1171,6 +1175,7 @@
     "userOverride": "User override",
     "overridePlaceholder": "Leave empty = tier limit",
     "diagnostics": "Router diagnostics",
+    "diagnosticsDetails": "Technical details",
     "reboot": "Reboot router"
   },
   "analyticsRouter": {
