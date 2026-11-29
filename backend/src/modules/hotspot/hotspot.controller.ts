@@ -69,6 +69,11 @@ export class HotspotController {
     return this.hotspot.removeUserProfile(id, profileId);
   }
 
+  @Get('interfaces')
+  listInterfaces(@Param('id', ParseUUIDPipe) id: string) {
+    return this.hotspot.listInterfaces(id);
+  }
+
   @Get('servers')
   listServers(@Param('id', ParseUUIDPipe) id: string) {
     return this.hotspot.listServers(id);

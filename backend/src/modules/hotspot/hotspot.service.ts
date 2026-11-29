@@ -11,6 +11,7 @@ import {
   getHotspotSettings,
   isInternetSharingBlocked,
   listHotspotServers,
+  listInterfaces,
   listIpBindings,
   listUserProfiles,
   removeIpBinding,
@@ -21,6 +22,7 @@ import {
   type HotspotServer,
   type HotspotSettings,
   type IpBinding,
+  type RouterInterface,
   type UserProfile,
 } from '../../common/routeros/hotspot.ops';
 import type {
@@ -97,6 +99,12 @@ export class HotspotService {
       removeUserProfile(client, mikrotikId),
     );
     return { deleted: true };
+  }
+
+  /** Lists the router's interfaces for the hotspot « Interface » dropdown (REMOTE only; LOCAL routers are queried by the app over the LAN). */
+  async listInterfaces(routerId: string): Promise<RouterInterface[]> {
+    await this.assertRemote(routerId);
+    return this.remote.run(routerId, (client) => listInterfaces(client));
   }
 
   /** Lists hotspot servers for the ticket « Serveur Hotspot » dropdown (REMOTE only; LOCAL routers are queried by the app over the LAN). */
