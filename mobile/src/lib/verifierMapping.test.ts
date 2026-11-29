@@ -35,40 +35,40 @@ test('isValidLength rejects empty / whitespace-only / too long', () => {
   assert.equal(isValidLength('ABC123'), true);
 });
 
-test('verdictView VALID → success + ALLOW_CUSTOMER label', () => {
+test('verdictView VALID → success + ALLOW_CUSTOMER key', () => {
   const v = verdictView(mkRes('VALID', 'ALLOW_CUSTOMER'));
-  assert.equal(v.title, 'Ticket valide');
+  assert.equal(v.title, 'verifier.result.VALID');
   assert.equal(v.tone, 'success');
-  assert.equal(v.actionLabel, 'Autoriser le client');
+  assert.equal(v.actionLabel, 'verifier.action.ALLOW_CUSTOMER');
   assert.equal(v.subtitle, null);
 });
 
 test('verdictView ALREADY_USED → warning + DO_NOT_REPLACE', () => {
   const v = verdictView(mkRes('ALREADY_USED', 'DO_NOT_REPLACE'));
-  assert.equal(v.title, 'Ticket déjà utilisé');
+  assert.equal(v.title, 'verifier.result.ALREADY_USED');
   assert.equal(v.tone, 'warning');
-  assert.equal(v.actionLabel, 'Ne pas remplacer le ticket');
+  assert.equal(v.actionLabel, 'verifier.action.DO_NOT_REPLACE');
 });
 
 test('verdictView EXPIRED → danger + SELL_NEW_TICKET', () => {
   const v = verdictView(mkRes('EXPIRED', 'SELL_NEW_TICKET'));
-  assert.equal(v.title, 'Ticket expiré');
+  assert.equal(v.title, 'verifier.result.EXPIRED');
   assert.equal(v.tone, 'danger');
-  assert.equal(v.actionLabel, 'Proposer un nouveau ticket');
+  assert.equal(v.actionLabel, 'verifier.action.SELL_NEW_TICKET');
 });
 
 test('verdictView NOT_FOUND → muted + check-code subtitle', () => {
   const v = verdictView(mkRes('NOT_FOUND', 'CHECK_ENTERED_CODE'));
-  assert.equal(v.title, 'Ticket inexistant');
+  assert.equal(v.title, 'verifier.result.NOT_FOUND');
   assert.equal(v.tone, 'muted');
-  assert.equal(v.subtitle, 'Vérifiez le code saisi.');
+  assert.equal(v.subtitle, 'verifier.result.NOT_FOUND_SUB');
 });
 
 test('verdictView TEMPORARILY_UNAVAILABLE → primary + retry subtitle', () => {
   const v = verdictView(mkRes('TEMPORARILY_UNAVAILABLE', 'RETRY_LATER'));
-  assert.equal(v.title, 'Vérification temporairement indisponible');
+  assert.equal(v.title, 'verifier.result.TEMPORARILY_UNAVAILABLE');
   assert.equal(v.tone, 'primary');
-  assert.equal(v.subtitle, 'Réessayez dans quelques instants.');
+  assert.equal(v.subtitle, 'verifier.result.TEMPORARILY_UNAVAILABLE_SUB');
 });
 
 test('verdictView never surfaces the server message field', () => {
@@ -118,9 +118,9 @@ test('KNOWN_STATUSES exhaustive — matches the public contract', () => {
 });
 
 test('actionLabel covers all stable codes', () => {
-  assert.equal(actionLabel('ALLOW_CUSTOMER'), 'Autoriser le client');
-  assert.equal(actionLabel('DO_NOT_REPLACE'), 'Ne pas remplacer le ticket');
-  assert.equal(actionLabel('SELL_NEW_TICKET'), 'Proposer un nouveau ticket');
-  assert.equal(actionLabel('RETRY_LATER'), 'Réessayer plus tard');
-  assert.equal(actionLabel('CHECK_ENTERED_CODE'), 'Vérifiez le code saisi');
+  assert.equal(actionLabel('ALLOW_CUSTOMER'), 'verifier.action.ALLOW_CUSTOMER');
+  assert.equal(actionLabel('DO_NOT_REPLACE'), 'verifier.action.DO_NOT_REPLACE');
+  assert.equal(actionLabel('SELL_NEW_TICKET'), 'verifier.action.SELL_NEW_TICKET');
+  assert.equal(actionLabel('RETRY_LATER'), 'verifier.action.RETRY_LATER');
+  assert.equal(actionLabel('CHECK_ENTERED_CODE'), 'verifier.action.CHECK_ENTERED_CODE');
 });
