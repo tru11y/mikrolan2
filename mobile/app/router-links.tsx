@@ -4,6 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import {
   api,
   extractErrorMessage,
@@ -11,6 +12,7 @@ import {
   type RouterLinkAuthMode,
   type RouterLinkView,
 } from '@/src/lib/api';
+import { modeLabel } from '@/src/lib/enumLabels';
 import { useAuth } from '@/src/providers/auth-provider';
 import { useTheme } from '@/src/providers/theme-provider';
 import {
@@ -36,6 +38,7 @@ import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
  */
 export default function RouterLinksScreen() {
   const theme = useTheme();
+  const { t } = useTranslation();
   const router = useRouter();
   const qc = useQueryClient();
   const navHeight = useBottomNavHeight();
@@ -45,7 +48,7 @@ export default function RouterLinksScreen() {
   if (!allowed) {
     return (
       <View style={{ flex: 1, backgroundColor: theme.bg }}>
-        <AppHeader title="Liens de routeurs" back />
+        <AppHeader title={t('routerLinks.title')} back />
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
           <View
             style={{
@@ -57,13 +60,11 @@ export default function RouterLinksScreen() {
             }}
           >
             <Ionicons name="git-network-outline" size={40} color={theme.gold} />
-            <Title>Mutualisez vos routeurs</Title>
+            <Title>{t('routerLinks.lockedTitle')}</Title>
             <Text style={{ color: theme.textMuted, textAlign: 'center' }}>
-              Reliez deux routeurs ou plus pour qu’un même ticket Wi‑Fi fonctionne
-              sur tous, avec un quota (data / temps) partagé. Option incluse dans la
-              formule Entreprise.
+              {t('routerLinks.lockedBody')}
             </Text>
-            <Button title="Voir les formules" variant="gold" onPress={() => router.push('/pro')} />
+            <Button title={t('routerLinks.seePlans')} variant="gold" onPress={() => router.push('/pro')} />
           </View>
         </ScrollView>
         <BottomNav active="index" />
@@ -85,6 +86,7 @@ function RouterLinksManager({
   qc: ReturnType<typeof useQueryClient>;
   navHeight: number;
 }) {
+  const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
@@ -129,36 +131,36 @@ function RouterLinksManager({
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title="Liens de routeurs" back />
+      <AppHeader title={t('routerLinks.title')} back />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: navHeight }}>
         {error ? <Banner tone="danger">{error}</Banner> : null}
 
         {!showCreate ? (
-          <Button title="Nouveau lien" onPress={() => setShowCreate(true)} />
+          <Button title={t('routerLinks.newLink')} onPress={() => setShowCreate(true)} />
         ) : (
           <View style={{ backgroundColor: theme.surface, borderRadius: 16, padding: space.lg, gap: space.md }}>
-            <Title>Nouveau lien</Title>
-            <Field label="Nom du lien" value={name} onChangeText={setName} placeholder="Hotspot Centre" />
-            <Subtitle>Mode d’authentification</Subtitle>
+            <Title>{t('routerLinks.newLink')}</Title>
+            <Field label={t('routerLinks.linkName')} value={name} onChangeText={setName} placeholder={t('routerLinks.linkNamePlaceholder')} />
+            <Subtitle>{t('routerLinks.sharingMode')}</Subtitle>
             <View style={{ flexDirection: 'row', gap: space.sm }}>
               <SegmentedOption
                 active={authMode === 'RADIUS'}
                 onPress={() => setAuthMode('RADIUS')}
-                title="RADIUS"
-                desc="Quota partagé (VPS)"
+                title={t('routerLinks.sharedQuotaTitle')}
+                desc={t('routerLinks.sharedQuotaDesc')}
                 icon="shield-checkmark-outline"
               />
               <SegmentedOption
                 active={authMode === 'DIRECT'}
                 onPress={() => setAuthMode('DIRECT')}
-                title="Direct"
-                desc="Sans quota partagé"
+                title={t('routerLinks.noSharedQuotaTitle')}
+                desc={t('routerLinks.noSharedQuotaDesc')}
                 icon="link-outline"
               />
             </View>
-            <Subtitle>Routeurs du lien</Subtitle>
+            <Subtitle>{t('routerLinks.routersInLink')}</Subtitle>
             {routers.length === 0 ? (
-              <Text style={{ color: theme.textMuted }}>Aucun routeur disponible.</Text>
+              <Text style={{ color: theme.textMuted }}>{t('routerLinks.noRouterAvailable')}</Text>
             ) : (
               routers.map((r: RouterItem) => {
                 const on = selected.includes(r.id);
@@ -178,7 +180,7 @@ function RouterLinksManager({
                   >
                     <View>
                       <Text style={{ color: theme.text, fontWeight: '600' }}>{r.alias ?? r.identity}</Text>
-                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>{r.mode}</Text>
+                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>{modeLabel(t, r.mode)}</Text>
                     </View>
                     <Ionicons
                       name={on ? 'checkmark-circle' : 'ellipse-outline'}
@@ -191,16 +193,16 @@ function RouterLinksManager({
             )}
             {authMode === 'RADIUS' ? (
               <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                Le mode RADIUS requiert des routeurs en accès distant (REMOTE).
+                {t('routerLinks.sharedQuotaNeedsRemote', { mode: modeLabel(t, 'REMOTE') })}
               </Text>
             ) : null}
             <View style={{ flexDirection: 'row', gap: space.sm }}>
               <View style={{ flex: 1 }}>
-                <Button title="Annuler" variant="ghost" onPress={() => setShowCreate(false)} />
+                <Button title={t('common.cancel')} variant="ghost" onPress={() => setShowCreate(false)} />
               </View>
               <View style={{ flex: 1 }}>
                 <Button
-                  title="Créer"
+                  title={t('routerLinks.create')}
                   onPress={() => run(() => createM.mutateAsync()).catch(() => {})}
                   loading={createM.isPending}
                   disabled={!canCreate}
@@ -211,7 +213,7 @@ function RouterLinksManager({
         )}
 
         {links.length === 0 && !linksQuery.isLoading ? (
-          <Empty text="Aucun lien pour l’instant." icon="git-network-outline" />
+          <Empty text={t('routerLinks.noLinkYet')} icon="git-network-outline" />
         ) : (
           links.map((link: RouterLinkView) => (
             <LinkCard
@@ -230,9 +232,9 @@ function RouterLinksManager({
       <ConfirmDialog
         visible={confirm !== null}
         icon="close-circle-outline"
-        title="Retirer le routeur ?"
-        message="Ce routeur ne partagera plus le hotspot ni le quota de ce lien."
-        confirmLabel="Retirer"
+        title={t('routerLinks.removeRouterTitle')}
+        message={t('routerLinks.removeRouterMessage')}
+        confirmLabel={t('routerLinks.remove')}
         tone="danger"
         onCancel={() => setConfirm(null)}
         onConfirm={() => {
@@ -261,6 +263,7 @@ function LinkCard({
   onRemoveMember: (routerId: string) => void;
   busy: boolean;
 }) {
+  const { t } = useTranslation();
   const isRadius = link.authMode === 'RADIUS';
   // « Actif » (RADIUS) = au moins un routeur provisionné (radiusReadyAt) ; `status` reste le cycle de vie (ARCHIVED).
   const isActive = isRadius
@@ -273,11 +276,11 @@ function LinkCard({
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Title>{link.name}</Title>
         <Text style={{ color: statusColor, fontSize: 12, fontWeight: '700' }}>
-          {isActive ? 'ACTIF' : isRadius ? 'INACTIF' : 'ARCHIVÉ'}
+          {isActive ? t('routerLinks.statusActive') : isRadius ? t('routerLinks.statusInactive') : t('routerLinks.statusArchived')}
         </Text>
       </View>
       <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-        {isRadius ? 'RADIUS · quota partagé' : 'Direct · sans quota partagé'}
+        {isRadius ? t('routerLinks.modeSharedQuota') : t('routerLinks.modeNoSharedQuota')}
       </Text>
 
       {link.routers.map((m) => (
@@ -288,11 +291,11 @@ function LinkCard({
           <View>
             <Text style={{ color: theme.text }}>{m.router.alias ?? m.router.identity}</Text>
             <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-              {m.router.mode}
-              {isRadius ? (m.radiusReadyAt ? ' · provisionné' : ' · en attente') : ''}
+              {modeLabel(t, m.router.mode)}
+              {isRadius ? (m.radiusReadyAt ? ` · ${t('routerLinks.memberReady')}` : ` · ${t('routerLinks.memberPending')}`) : ''}
             </Text>
           </View>
-          <Press onPress={() => onRemoveMember(m.routerId)} accessibilityLabel="Retirer le routeur">
+          <Press onPress={() => onRemoveMember(m.routerId)} accessibilityLabel={t('routerLinks.removeRouterA11y')}>
             <Ionicons name="close-circle-outline" size={20} color={theme.danger} />
           </Press>
         </View>
@@ -300,7 +303,7 @@ function LinkCard({
 
       {isRadius ? (
         <Button
-          title={isActive ? 'Désactiver' : 'Activer'}
+          title={isActive ? t('routerLinks.deactivate') : t('routerLinks.activate')}
           variant={isActive ? 'danger' : 'primary'}
           onPress={isActive ? onDeactivate : onActivate}
           loading={busy}

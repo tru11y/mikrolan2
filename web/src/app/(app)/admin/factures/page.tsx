@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@/lib/api';
 import { dateFr, xof } from '@/lib/format';
+import { billingPeriodLabel, paymentStatusLabel } from '@/lib/enumLabels';
 import { Badge, EmptyState, ErrorBox, Loading, PageHeader } from '@/components/ui';
 import { AdminGuard, Modal, Select, Table, Td, Th, Tr, statusTone } from '@/components/admin/primitives';
 import type { AdminInvoice, Page, PaymentProof } from '@/components/admin/types';
@@ -62,9 +63,9 @@ function FacturesInner() {
               <Tr key={inv.id}>
                 <Td>{inv.tenantName}</Td>
                 <Td>{xof(inv.amount)}</Td>
-                <Td><Badge tone={statusTone(inv.status)}>{inv.status}</Badge></Td>
+                <Td><Badge tone={statusTone(inv.status)}>{paymentStatusLabel(inv.status)}</Badge></Td>
                 <Td>{inv.tierName ?? '—'}</Td>
-                <Td>{inv.billingPeriod}</Td>
+                <Td>{billingPeriodLabel(inv.billingPeriod)}</Td>
                 <Td className="max-w-[16rem] truncate text-muted" >{inv.note ?? '—'}</Td>
                 <Td className="text-muted">{dateFr(inv.createdAt)}</Td>
                 <Td className="text-right">

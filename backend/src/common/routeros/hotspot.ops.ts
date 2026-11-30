@@ -363,6 +363,35 @@ export async function listHotspotServers(
     }));
 }
 
+export interface RouterInterface {
+  name: string;
+  type: string;
+  running?: boolean;
+}
+
+/**
+ * Lists the router's interfaces for the hotspot « Interface » dropdown.
+ * Minimal projection only (name/type/running) — no MAC/address/infra detail.
+ */
+export async function listInterfaces(
+  c: RouterOsApiClient,
+): Promise<RouterInterface[]> {
+  const rows = await c.command([
+    '/interface/print',
+    '=.proplist=name,type,running',
+  ]);
+  return rows
+    .filter((r) => r.name)
+    .map((r) => {
+      const iface: RouterInterface = {
+        name: r.name ?? '',
+        type: r.type ?? '',
+      };
+      if (r.running !== undefined) iface.running = r.running === 'true';
+      return iface;
+    });
+}
+
 /** Adds a hotspot user (voucher). Returns the RouterOS `.id`. */
 export async function addHotspotUser(
   c: RouterOsApiClient,

@@ -55,6 +55,12 @@ export default function NotificationsPage() {
         }
       />
 
+      {(markRead.error || markAll.error) && (
+        <div className="mb-4">
+          <ErrorBox message={extractErrorMessage(markRead.error || markAll.error)} />
+        </div>
+      )}
+
       <div className="mb-5 text-sm text-muted">
         {unreadCount > 0 ? (
           <span>

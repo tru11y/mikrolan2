@@ -719,6 +719,7 @@ export type UserProfile = {
   rateLimit: string | null;
 };
 
+export type RouterInterface = { name: string; type: string; running?: boolean };
 export type HotspotServer = { id: string; name: string; interface: string };
 export type HotspotSettings = {
   idleTimeoutMinutes: number | null;
@@ -1439,6 +1440,12 @@ export const api = {
     ): Promise<{ deleted: boolean }> {
       const res = await apiClient.delete<ApiEnvelope<{ deleted: boolean }>>(
         `/routers/${id}/hotspot/user-profiles/${encodeURIComponent(profileId)}`,
+      );
+      return unwrap(res);
+    },
+    async listInterfaces(id: string): Promise<RouterInterface[]> {
+      const res = await apiClient.get<ApiEnvelope<RouterInterface[]>>(
+        `/routers/${id}/hotspot/interfaces`,
       );
       return unwrap(res);
     },

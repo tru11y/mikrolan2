@@ -28,6 +28,7 @@ export function GenerateDialog({
   const [planId, setPlanId] = useState<string | null>(plans[0]?.id ?? null);
   const [quantity, setQuantity] = useState(1);
   const [result, setResult] = useState<GenerateResult | null>(null);
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'err'>('idle');
 
   const selectedPlan = plans.find((p) => p.id === planId) ?? null;
   const totalValue = (selectedPlan?.priceXof ?? 0) * quantity;
@@ -49,9 +50,26 @@ export function GenerateDialog({
     [result],
   );
 
-  function copyCodes() {
+  async function copyCodes() {
     const text = usable.map((v) => v.code).join('\n');
-    void navigator.clipboard?.writeText(text);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (!ok) throw new Error('copy failed');
+      }
+      setCopyState('ok');
+    } catch {
+      setCopyState('err');
+    }
   }
 
   const quantityValid = quantity >= 1 && quantity <= MAX_QUANTITY;
@@ -83,9 +101,16 @@ export function GenerateDialog({
             </div>
           )}
 
+          {copyState === 'ok' && (
+            <div className="text-sm text-success">Codes copiés dans le presse-papiers.</div>
+          )}
+          {copyState === 'err' && (
+            <ErrorBox message="Copie impossible. Sélectionnez et copiez les codes manuellement." />
+          )}
+
           <div className="flex justify-end gap-2">
             {usable.length > 0 && (
-              <Button variant="ghost" onClick={copyCodes}>
+              <Button variant="ghost" onClick={() => void copyCodes()}>
                 Copier les codes
               </Button>
             )}

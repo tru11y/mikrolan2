@@ -20,8 +20,8 @@ test('verify.tsx never renders the raw status code as text or label', () => {
 
 test('result title and action come from verdictView', () => {
   assert.ok(/verdictView\(result\)/.test(src));
-  assert.ok(/\{state\.view\.title\}/.test(src));
-  assert.ok(/\{state\.view\.actionLabel\}/.test(src));
+  assert.ok(/\{t\(state\.view\.title\)\}/.test(src));
+  assert.ok(/\{t\(state\.view\.actionLabel\)\}/.test(src));
 });
 
 test('result title is colored by the view tone', () => {
