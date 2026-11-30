@@ -887,7 +887,7 @@ export default function GenerateVouchersScreen() {
               }}
             >
               <Press
-                accessibilityLabel="Diminuer la quantité"
+                accessibilityLabel={t('tickets.qtyDecreaseA11y')}
                 onPress={() => setQuantity((q) => Math.max(1, q - 1))}
                 disabled={quantity <= 1}
                 style={{
@@ -905,7 +905,7 @@ export default function GenerateVouchersScreen() {
               {/* Saisie directe : générer 200 tickets ne peut pas passer par
                   200 appuis sur « + ». */}
               <TextInput
-                accessibilityLabel="Quantité de tickets"
+                accessibilityLabel={t('tickets.qtyInputA11y')}
                 value={String(quantity)}
                 onChangeText={(v) => {
                   const digits = v.replace(/[^0-9]/g, '').slice(0, 3);
@@ -929,7 +929,7 @@ export default function GenerateVouchersScreen() {
                 }}
               />
               <Press
-                accessibilityLabel="Augmenter la quantité"
+                accessibilityLabel={t('tickets.qtyIncreaseA11y')}
                 onPress={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
                 disabled={quantity >= MAX_QUANTITY}
                 style={{

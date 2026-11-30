@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost, extractErrorMessage } from '@/lib/api';
 import { xof } from '@/lib/format';
 import { Button, Card, EmptyState, ErrorBox, Input, Loading } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   Select,
   VoucherStatusBadge,
@@ -27,6 +28,7 @@ export default function RouterTicketsPage() {
   const [planId, setPlanId] = useState('');
   const [quantity, setQuantity] = useState('10');
   const [reprint, setReprint] = useState<VoucherReprint | null>(null);
+  const [toRevoke, setToRevoke] = useState<VoucherSearchItem | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const plans = useQuery({
@@ -61,7 +63,10 @@ export default function RouterTicketsPage() {
   const revoke = useMutation({
     mutationFn: (vid: string) =>
       apiPost<{ revoked: boolean }>(`/routers/${id}/vouchers/${vid}/revoke`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['voucher-search', id] }),
+    onSuccess: () => {
+      setToRevoke(null);
+      qc.invalidateQueries({ queryKey: ['voucher-search', id] });
+    },
     onError: (e) => setActionError(extractErrorMessage(e)),
   });
 
@@ -203,7 +208,7 @@ export default function RouterTicketsPage() {
                       variant="danger"
                       onClick={() => {
                         setActionError(null);
-                        revoke.mutate(v.id);
+                        setToRevoke(v);
                       }}
                       loading={revoke.isPending && revoke.variables === v.id}
                     >
@@ -221,6 +226,26 @@ export default function RouterTicketsPage() {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={toRevoke !== null}
+        title="Révoquer le ticket"
+        message={
+          <>
+            Révoquer le ticket « <span className="text-fg">{toRevoke?.code}</span> » ? Il ne pourra
+            plus être utilisé.
+          </>
+        }
+        confirmLabel="Révoquer"
+        loading={revoke.isPending}
+        onConfirm={() => {
+          if (toRevoke) {
+            setActionError(null);
+            revoke.mutate(toRevoke.id);
+          }
+        }}
+        onCancel={() => setToRevoke(null)}
+      />
     </div>
   );
 }
