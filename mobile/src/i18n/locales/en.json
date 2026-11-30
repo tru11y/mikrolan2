@@ -743,6 +743,12 @@
     "hotspotConfigured": "Hotspot configured. Your router is ready to welcome Wi-Fi customers.",
     "interfaceHelp": "This is the Wi-Fi access point your customers connect to. Leave \"bridge\" if you are unsure which to choose.",
     "interfaceRequired": "Interface is required (e.g. bridge, wlan1).",
+    "interfacePick": "Pick an interface",
+    "interfacesLoading": "Loading interfaces…",
+    "interfacesError": "Could not list interfaces (router offline?). Enter it manually below.",
+    "interfacesEmpty": "No interface detected. Enter it manually below.",
+    "interfaceManual": "Enter manually",
+    "interfaceRunning": "up",
     "continueCreatePlan": "Continue — create my first plan"
   },
   "paywall": {

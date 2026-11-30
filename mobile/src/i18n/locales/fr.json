@@ -743,6 +743,12 @@
     "hotspotConfigured": "Hotspot configuré. Votre routeur est prêt à accueillir des clients Wi-Fi.",
     "interfaceHelp": "C'est le point d'accès Wi-Fi auquel vos clients se connectent. Laissez « bridge » si vous ne savez pas lequel choisir.",
     "interfaceRequired": "L'interface est requise (ex. bridge, wlan1).",
+    "interfacePick": "Choisir une interface",
+    "interfacesLoading": "Chargement des interfaces…",
+    "interfacesError": "Impossible de lister les interfaces (routeur hors ligne ?). Saisissez-la manuellement ci-dessous.",
+    "interfacesEmpty": "Aucune interface détectée. Saisissez-la manuellement ci-dessous.",
+    "interfaceManual": "Saisir manuellement",
+    "interfaceRunning": "actif",
     "continueCreatePlan": "Continuer — créer mon premier forfait"
   },
   "paywall": {
