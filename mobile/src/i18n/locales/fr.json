@@ -52,6 +52,10 @@
     "print": "Imprimer",
     "download": "Télécharger"
   },
+  "appHeader": {
+    "upgradeToPro": "Passer à PRO",
+    "account": "Compte"
+  },
   "login": {
     "welcome": "Bienvenue",
     "subtitle": "Gérez vos routeurs MikroTik en toute simplicité",
