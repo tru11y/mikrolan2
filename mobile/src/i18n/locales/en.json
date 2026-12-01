@@ -52,6 +52,10 @@
     "print": "Print",
     "download": "Download"
   },
+  "appHeader": {
+    "upgradeToPro": "Upgrade to PRO",
+    "account": "Account"
+  },
   "login": {
     "welcome": "Welcome",
     "subtitle": "Manage your MikroTik routers with ease",
