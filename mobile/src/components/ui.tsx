@@ -33,7 +33,9 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { useTheme, type ThemeColors, darkColors } from '@/src/providers/theme-provider';
+import { healthLabel } from '@/src/lib/enumLabels';
 
 export type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -921,16 +923,22 @@ export function toneColor(tone: Tone): string {
   }
 }
 
-export function routerHealth(h: 'UNKNOWN' | 'ONLINE' | 'OFFLINE' | 'ERROR'): {
+export type RouterHealth = 'UNKNOWN' | 'ONLINE' | 'OFFLINE' | 'ERROR';
+
+export function routerHealthTone(h: RouterHealth): Tone {
+  switch (h) {
+    case 'ONLINE': return 'success';
+    case 'OFFLINE': return 'warning';
+    case 'ERROR': return 'danger';
+    default: return 'muted';
+  }
+}
+
+export function routerHealth(t: TFunction, h: RouterHealth): {
   label: string;
   tone: Tone;
 } {
-  switch (h) {
-    case 'ONLINE': return { label: 'En ligne', tone: 'success' };
-    case 'OFFLINE': return { label: 'Hors ligne', tone: 'warning' };
-    case 'ERROR': return { label: 'Erreur', tone: 'danger' };
-    default: return { label: 'Inconnu', tone: 'muted' };
-  }
+  return { label: healthLabel(t, h), tone: routerHealthTone(h) };
 }
 
 export function Badge({

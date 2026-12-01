@@ -8,7 +8,8 @@
     "role": { "SUPER_ADMIN": "Super administrateur", "ADMIN": "Administrateur", "MEMBER": "Membre", "TICKET_VERIFIER": "Vérificateur" },
     "plan": { "FREE": "Gratuit", "PRO": "Pro" },
     "billingPeriod": { "MONTHLY": "Mensuel", "ANNUAL": "Annuel" },
-    "accountStatus": { "ACTIVE": "Actif", "SUSPENDED": "Suspendu", "DELETED": "Supprimé" }
+    "accountStatus": { "ACTIVE": "Actif", "SUSPENDED": "Suspendu", "DELETED": "Supprimé" },
+    "voucherStatus": { "GENERATED": "Disponible", "ACTIVE": "En cours", "USED": "Utilisé", "EXPIRED": "Expiré", "REVOKED": "Annulé" }
   },
   "common": {
     "back": "Retour",
@@ -51,6 +52,15 @@
     "apply": "Appliquer",
     "print": "Imprimer",
     "download": "Télécharger"
+  },
+  "appHeader": {
+    "upgradeToPro": "Passer à PRO",
+    "account": "Compte"
+  },
+  "paymentHistory": {
+    "title": "Historique des paiements",
+    "empty": "Aucune facture",
+    "invoiceFallback": "Facture"
   },
   "login": {
     "welcome": "Bienvenue",
@@ -562,6 +572,7 @@
     "platformSubtitle": "Comptes, abonnements et tarification",
     "section": "Section",
     "overview": "Aperçu",
+    "fleet": "Parc",
     "requests": "Demandes",
     "accounts": "Comptes",
     "sav": "SAV",
@@ -638,6 +649,9 @@
   },
   "support": {
     "title": "Support / SAV",
+    "ticketA11y": "Ticket {{subject}}",
+    "supportBadge": "Support",
+    "ticketFallback": "Ticket",
     "myTickets": "Mes tickets",
     "whatsapp": "Écrire sur WhatsApp",
     "newTicket": "+ Nouveau",
@@ -733,16 +747,16 @@
   },
   "hotspotSetup": {
     "title": "Configurer le hotspot",
-    "warning": "Cette action modifie le réseau du routeur (adresse, DHCP, serveur hotspot). À n'utiliser que sur un routeur sans hotspot existant.",
+    "warning": "Cette action configure le réseau Wi‑Fi du routeur et sa page de connexion. À n'utiliser que sur un routeur qui n'a pas encore de hotspot.",
     "interface": "Interface",
     "interfacePlaceholder": "bridge",
-    "network": "Réseau (CIDR, optionnel)",
+    "network": "Plage d'adresses du réseau (optionnel)",
     "networkPlaceholder": "10.5.50.0/24",
-    "defaultNetwork": "Par défaut 10.5.50.0/24 — passerelle .1, plage DHCP .10–.254.",
+    "defaultNetwork": "Valeur par défaut : 10.5.50.0/24. Laissez tel quel si vous n'êtes pas sûr.",
     "configure": "Configurer",
     "hotspotConfigured": "Hotspot configuré. Votre routeur est prêt à accueillir des clients Wi-Fi.",
     "interfaceHelp": "C'est le point d'accès Wi-Fi auquel vos clients se connectent. Laissez « bridge » si vous ne savez pas lequel choisir.",
-    "interfaceRequired": "L'interface est requise (ex. bridge, wlan1).",
+    "interfaceRequired": "Sélectionnez le point d'accès Wi‑Fi à utiliser dans la liste.",
     "interfacePick": "Choisir une interface",
     "interfacesLoading": "Chargement des interfaces…",
     "interfacesError": "Impossible de lister les interfaces (routeur hors ligne ?). Saisissez-la manuellement ci-dessous.",
@@ -852,7 +866,9 @@
     "totalUsers": "Utilisateurs",
     "uploadSpeed": "Upload (Mb/s)",
     "downloadSpeed": "Download (Mb/s)",
-    "routerBadge": "ROUTEUR"
+    "routerBadge": "ROUTEUR",
+    "deviceCount_one": "{{count}} appareil",
+    "deviceCount_other": "{{count}} appareils"
   },
   "routerDetail": {
     "missingCredsBanner": "Ce routeur n'a pas d'identifiants sur ce téléphone — les appareils autorisés et les sessions ne peuvent pas s'afficher.",
@@ -1048,9 +1064,8 @@
     "bridgeModeTitle": "Réglage avancé (si le blocage ne fonctionne pas)",
     "bridgeModeNote": "À savoir :",
     "bridgeModeExplanation": "Si le Wi-Fi et le câble réseau de votre routeur sont regroupés, activez l'option",
-    "useIpFirewall": "Use IP Firewall",
+    "useIpFirewall": "Utiliser le pare-feu IP",
     "bridgeModeExplanation2": "dans les réglages de votre routeur pour que le blocage s'applique.",
-    "terminalCommand": "Commande Terminal:",
     "applyAntiTethering": "Appliquer le réglage",
     "ruleUpdated": "Réglage mis à jour sur le routeur !"
   },
@@ -1081,6 +1096,8 @@
     "lotNoDistributable": "Ce lot ne contient aucun ticket distribuable.",
     "viewTickets": "Voir les tickets",
     "ticketsOfLot": "Tickets du lot #{{seq}}",
+    "lotTitle": "Lot #{{seq}}",
+    "lotShareHeader": "Lot #{{seq}} — {{count}} tickets",
     "searchTickets": "Rechercher un code",
     "noTicketFound": "Aucun ticket ne correspond.",
     "loadMore": "Voir plus",
@@ -1289,6 +1306,7 @@
   },
   "routerLinks": {
     "title": "Liens de routeurs",
+    "menuSubtitle": "Un même ticket Wi‑Fi valable sur plusieurs routeurs",
     "lockedTitle": "Mutualisez vos routeurs",
     "lockedBody": "Reliez deux routeurs ou plus pour qu'un même ticket Wi‑Fi fonctionne sur tous, avec un quota (données / temps) partagé. Option incluse dans la formule Entreprise.",
     "seePlans": "Voir les formules",
