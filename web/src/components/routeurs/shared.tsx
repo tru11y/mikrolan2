@@ -292,7 +292,7 @@ const TABS: Tab[] = [
   { seg: 'sessions', label: 'Sessions' },
   { seg: 'forfaits', label: 'Forfaits' },
   { seg: 'tickets', label: 'Tickets' },
-  { seg: 'fichiers', label: 'Fichiers' },
+  { seg: 'fichiers', label: 'Lots de tickets' },
   { seg: 'rapport', label: 'Rapport' },
   { seg: 'parametres', label: 'Paramètres' },
 ];
