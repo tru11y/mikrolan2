@@ -23,6 +23,7 @@ import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 import { lotState, plural } from '@/src/lib/lotState';
+import { voucherStatusLabel } from '@/src/lib/enumLabels';
 
 const STATUS_TONE: Record<
   VoucherItem['status'],
@@ -230,7 +231,7 @@ export default function FichiersScreen() {
       if (kind === 'share') {
         const text = codes.map((v) => v.code).join('\n');
         await Share.share({
-          message: `Lot #${batch.seq} — ${batch.generated} tickets\n\n${text}`,
+          message: `${t('fichiers.lotShareHeader', { seq: batch.seq, count: batch.generated })}\n\n${text}`,
         });
       } else if (kind === 'download') {
         await printTickets(opts);
@@ -465,7 +466,7 @@ export default function FichiersScreen() {
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>
                       <Text style={{ color: theme.text, fontSize: 16, fontWeight: '700' }}>
-                        Lot #{b.seq}
+                        {t('fichiers.lotTitle', { seq: b.seq })}
                       </Text>
                       {routerName ? (
                         <Text style={{ color: theme.textMuted, fontSize: 13 }}>
@@ -543,7 +544,7 @@ export default function FichiersScreen() {
           {t('fichiers.existingCodes')}
         </Text>
             {vouchersQuery.isLoading ? (
-              <Text style={{ color: theme.textMuted, fontSize: 13 }}>Chargement…</Text>
+              <Text style={{ color: theme.textMuted, fontSize: 13 }}>{t('common.loading')}</Text>
             ) : !vouchersQuery.data?.length ? (
               <Empty icon="key-outline" text={t('fichiers.noCode')} />
             ) : null}
@@ -585,7 +586,7 @@ export default function FichiersScreen() {
                     </View>
                   )}
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <Badge label={v.status} tone={STATUS_TONE[v.status]} />
+                    <Badge label={voucherStatusLabel(t, v.status)} tone={STATUS_TONE[v.status]} />
                     {provisioned ? (
                       <View style={{ flex: 1 }}>
                         <Button

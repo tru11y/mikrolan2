@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing } from 'react-native';
 import type { RouterHealth } from '@/src/lib/api';
-import { routerHealth, toneColor } from './ui';
+import { routerHealthTone, toneColor } from './ui';
 
 /**
  * Pastille de statut réutilisée liste + détail. Clignote seulement quand
@@ -43,7 +43,7 @@ export function RouterStatusDot({
     return () => loop.stop();
   }, [online, pulse]);
 
-  const color = toneColor(routerHealth(health).tone);
+  const color = toneColor(routerHealthTone(health));
 
   return (
     <Animated.View

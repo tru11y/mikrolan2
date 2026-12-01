@@ -490,7 +490,7 @@ export default function MaisonScreen() {
           <View style={{ gap: space.sm }}>
             {list.slice(0, 3).map((r) => {
               const health = healthOf(r);
-              const healthInfo = routerHealth(health);
+              const healthInfo = routerHealth(t, health);
               return (
                 <Link key={r.id} href={`/router/${r.id}`} asChild>
                   <Press

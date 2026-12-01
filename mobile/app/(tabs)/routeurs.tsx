@@ -52,7 +52,7 @@ export default function RouteursScreen() {
   const renderItem = useCallback(
     ({ item }: { item: RouterItem }) => {
       const isOffline = item.health !== 'ONLINE';
-      const health = routerHealth(item.health);
+      const health = routerHealth(t, item.health);
       const modeLabel = item.mode === 'REMOTE' ? t('routers.remote') : t('routers.local');
       const a11yLabel = `${item.alias || item.identity}, ${health.label}, ${modeLabel}`;
       return (
@@ -91,7 +91,7 @@ export default function RouteursScreen() {
         </Link>
       );
     },
-    [isPro],
+    [isPro, t],
   );
 
   return (

@@ -158,8 +158,8 @@ export default function TicketsScreen() {
                   </Row>
                   <Row style={{ gap: 8, justifyContent: 'flex-end' }}>
                     <Badge
-                      label={routerHealth(r.health).label}
-                      tone={routerHealth(r.health).tone}
+                      label={routerHealth(t, r.health).label}
+                      tone={routerHealth(t, r.health).tone}
                     />
                     <Press
                       onPress={() =>
