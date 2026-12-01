@@ -747,16 +747,16 @@
   },
   "hotspotSetup": {
     "title": "Configurer le hotspot",
-    "warning": "Cette action modifie le réseau du routeur (adresse, DHCP, serveur hotspot). À n'utiliser que sur un routeur sans hotspot existant.",
+    "warning": "Cette action configure le réseau Wi‑Fi du routeur et sa page de connexion. À n'utiliser que sur un routeur qui n'a pas encore de hotspot.",
     "interface": "Interface",
     "interfacePlaceholder": "bridge",
-    "network": "Réseau (CIDR, optionnel)",
+    "network": "Plage d'adresses du réseau (optionnel)",
     "networkPlaceholder": "10.5.50.0/24",
-    "defaultNetwork": "Par défaut 10.5.50.0/24 — passerelle .1, plage DHCP .10–.254.",
+    "defaultNetwork": "Valeur par défaut : 10.5.50.0/24. Laissez tel quel si vous n'êtes pas sûr.",
     "configure": "Configurer",
     "hotspotConfigured": "Hotspot configuré. Votre routeur est prêt à accueillir des clients Wi-Fi.",
     "interfaceHelp": "C'est le point d'accès Wi-Fi auquel vos clients se connectent. Laissez « bridge » si vous ne savez pas lequel choisir.",
-    "interfaceRequired": "L'interface est requise (ex. bridge, wlan1).",
+    "interfaceRequired": "Sélectionnez le point d'accès Wi‑Fi à utiliser dans la liste.",
     "interfacePick": "Choisir une interface",
     "interfacesLoading": "Chargement des interfaces…",
     "interfacesError": "Impossible de lister les interfaces (routeur hors ligne ?). Saisissez-la manuellement ci-dessous.",
@@ -866,7 +866,9 @@
     "totalUsers": "Utilisateurs",
     "uploadSpeed": "Upload (Mb/s)",
     "downloadSpeed": "Download (Mb/s)",
-    "routerBadge": "ROUTEUR"
+    "routerBadge": "ROUTEUR",
+    "deviceCount_one": "{{count}} appareil",
+    "deviceCount_other": "{{count}} appareils"
   },
   "routerDetail": {
     "missingCredsBanner": "Ce routeur n'a pas d'identifiants sur ce téléphone — les appareils autorisés et les sessions ne peuvent pas s'afficher.",
@@ -1062,9 +1064,8 @@
     "bridgeModeTitle": "Réglage avancé (si le blocage ne fonctionne pas)",
     "bridgeModeNote": "À savoir :",
     "bridgeModeExplanation": "Si le Wi-Fi et le câble réseau de votre routeur sont regroupés, activez l'option",
-    "useIpFirewall": "Use IP Firewall",
+    "useIpFirewall": "Utiliser le pare-feu IP",
     "bridgeModeExplanation2": "dans les réglages de votre routeur pour que le blocage s'applique.",
-    "terminalCommand": "Commande Terminal:",
     "applyAntiTethering": "Appliquer le réglage",
     "ruleUpdated": "Réglage mis à jour sur le routeur !"
   },
