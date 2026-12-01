@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { apiGet, apiPost, extractErrorMessage } from '@/lib/api';
-import { Badge, Button, Card, EmptyState, ErrorBox, Loading, PageHeader } from '@/components/ui';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
+import { apiGet, extractErrorMessage } from '@/lib/api';
+import { Badge, Card, EmptyState, ErrorBox, Loading, PageHeader } from '@/components/ui';
 import { dateFr, xof } from '@/lib/format';
 
 type BillingPeriod = 'MONTHLY' | 'ANNUAL';
@@ -21,19 +22,6 @@ type Tier = {
   features: TierFeature[];
   displayOrder: number;
   active: boolean;
-};
-
-type UpgradeRequestResult = {
-  invoice: {
-    id: string;
-    amount: number;
-    currency: string;
-    status: string;
-    tierKey: string;
-    tierName: string;
-    billingPeriod: BillingPeriod;
-  };
-  instructions: string;
 };
 
 type InvoiceHistoryItem = {
@@ -63,7 +51,6 @@ const STATUS_LABEL: Record<InvoiceHistoryItem['status'], string> = {
 
 export default function AbonnementPage() {
   const [period, setPeriod] = useState<BillingPeriod>('MONTHLY');
-  const [result, setResult] = useState<UpgradeRequestResult | null>(null);
 
   const tiers = useQuery({
     queryKey: ['subscriptions', 'tiers'],
@@ -72,18 +59,6 @@ export default function AbonnementPage() {
   const invoices = useQuery({
     queryKey: ['subscriptions', 'invoices'],
     queryFn: () => apiGet<InvoiceHistoryItem[]>('/subscriptions/invoices'),
-  });
-
-  const upgrade = useMutation({
-    mutationFn: (tierKey: string) =>
-      apiPost<UpgradeRequestResult>('/subscriptions/request-upgrade', {
-        tierKey,
-        billingPeriod: period,
-      }),
-    onSuccess: (data) => {
-      setResult(data);
-      invoices.refetch();
-    },
   });
 
   const list = (tiers.data ?? [])
@@ -108,24 +83,6 @@ export default function AbonnementPage() {
           </button>
         ))}
       </div>
-
-      {upgrade.error && (
-        <div className="mb-4">
-          <ErrorBox message={extractErrorMessage(upgrade.error)} />
-        </div>
-      )}
-      {result && (
-        <Card className="mb-4 border-primary/40 bg-primary/10">
-          <div className="font-semibold text-fg">
-            Demande enregistrée — {result.invoice.tierName}
-          </div>
-          <div className="mt-1 text-sm text-muted">
-            Facture {xof(result.invoice.amount)} ·{' '}
-            {result.invoice.billingPeriod === 'ANNUAL' ? 'annuel' : 'mensuel'}
-          </div>
-          <p className="mt-2 whitespace-pre-line text-sm text-fg">{result.instructions}</p>
-        </Card>
-      )}
 
       {tiers.isLoading ? (
         <Loading />
@@ -166,14 +123,12 @@ export default function AbonnementPage() {
                     </li>
                   ))}
                 </ul>
-                <Button
-                  className="mt-5 w-full"
-                  loading={upgrade.isPending && upgrade.variables === tier.key}
-                  disabled={upgrade.isPending}
-                  onClick={() => upgrade.mutate(tier.key)}
+                <Link
+                  href="/paiements"
+                  className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-dim"
                 >
-                  Demander
-                </Button>
+                  Payer par SasPay
+                </Link>
               </Card>
             );
           })}
