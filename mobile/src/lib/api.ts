@@ -1173,6 +1173,13 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<Me>>('/auth/me');
       return unwrap(res);
     },
+    // Variante dédiée au bootstrap : accepte un AbortSignal (échéance dure).
+    // Séparée de `me` pour ne pas altérer sa signature utilisée comme queryFn
+    // React Query (qui reçoit un QueryFunctionContext, pas un AbortSignal).
+    async meWithSignal(signal: AbortSignal): Promise<Me> {
+      const res = await apiClient.get<ApiEnvelope<Me>>('/auth/me', { signal });
+      return unwrap(res);
+    },
     async updateProfile(payload: {
       name?: string | null;
       country?: string | null;
