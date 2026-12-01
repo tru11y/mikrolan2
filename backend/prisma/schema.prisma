@@ -242,6 +242,7 @@ model Tenant {
   ticketVerifierAssignments TicketVerifierAssignment[]
   routerLinks               RouterLink[]
   routerLinkMembers         RouterLinkMember[]
+  merchantAccount           MerchantAccount?
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
   deletedAt                 DateTime?
@@ -646,6 +647,8 @@ model SubscriptionTier {
   prioritySupport     Boolean        @default(false)
   // Option payante : mutualiser 2+ routeurs sur un seul hotspot (quota partagé RADIUS).
   routerLinking       Boolean        @default(false)
+  // Option payante : vendre des tickets en ligne (Mobile Money) sur le compte marchand du tenant.
+  onlineTicketSales   Boolean        @default(false)
   badge               String?
   tagline             String?
   features            Json // [{ label: string, included: boolean }]
@@ -657,6 +660,30 @@ model SubscriptionTier {
   updatedAt           DateTime       @updatedAt
 
   @@index([active, displayOrder])
+}
+
+// ─── COMPTE MARCHAND (vente de tickets en ligne, 1 par tenant) ───
+//
+// Le tenant encaisse sur SON compte Mobile Money : MikroLan ne voit jamais
+// transiter l'argent et ne prélève aucune commission. On ne garde ici que de
+// quoi créer un paiement et vérifier le webhook pour son compte.
+enum MerchantProvider {
+  JEKO
+}
+
+model MerchantAccount {
+  id            String           @id @default(uuid())
+  tenantId      String           @unique
+  tenant        Tenant           @relation(fields: [tenantId], references: [id])
+  provider      MerchantProvider
+  // Magasin dédié chez le fournisseur : un seul webhook par magasin.
+  storeId       String
+  // AES-256-GCM de {apiKeyId, apiKey, webhookSecret}. Jamais renvoyé, jamais loggé.
+  credEncrypted String
+  // Segment d'URL du webhook entrant : identifie le tenant avant toute vérification de signature.
+  webhookToken  String           @unique
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
 }
 
 // ─── SUBSCRIPTION (1 par tenant) ─────────────────────────

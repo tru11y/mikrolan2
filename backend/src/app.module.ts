@@ -38,6 +38,7 @@ import { MailModule } from './modules/mail/mail.module';
 import { SupportModule } from './modules/support/support.module';
 import { TelemetryModule } from './modules/telemetry/telemetry.module';
 import { SaspayModule } from './modules/payments/saspay/saspay.module';
+import { TicketSalesModule } from './modules/ticket-sales/ticket-sales.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { EntitlementGuard } from './common/guards/entitlement.guard';
@@ -90,6 +91,7 @@ import { RadiusModule } from './modules/radius/radius.module';
     HealthModule,
     LegalModule,
     SaspayModule,
+    TicketSalesModule,
     RadiusModule,
   ],
   providers: [

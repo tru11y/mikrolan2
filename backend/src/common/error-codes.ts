@@ -130,6 +130,11 @@ export const ErrorCode = {
   // Option payante : la liaison de routeurs exige une formule qui l'inclut (Entreprise).
   ROUTER_LINKING_NOT_ENTITLED: 'ROUTER_LINKING_NOT_ENTITLED',
 
+  // ── Vente de tickets en ligne ──
+  // Option payante : exige une formule qui l'inclut.
+  ONLINE_TICKET_SALES_NOT_ENTITLED: 'ONLINE_TICKET_SALES_NOT_ENTITLED',
+  MERCHANT_ACCOUNT_NOT_FOUND: 'MERCHANT_ACCOUNT_NOT_FOUND',
+
   // ── Payments ──
   PAYMENT_PROOF_MISSING: 'PAYMENT_PROOF_MISSING',
   PAYMENT_VALIDATION_FAILED: 'PAYMENT_VALIDATION_FAILED',
