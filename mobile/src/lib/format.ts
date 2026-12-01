@@ -33,6 +33,18 @@ export function shortDate(iso: string | null): string {
   });
 }
 
+/** Mappe une langue i18n ("fr", "en") vers une locale Intl. */
+function localeFor(lang: string | undefined): string {
+  return lang?.startsWith('en') ? 'en-US' : 'fr-FR';
+}
+
+/** Formate un entier selon la langue active (séparateurs de milliers localisés). */
+export function formatNumber(n: number, lang: string | undefined): string {
+  return new Intl.NumberFormat(localeFor(lang), {
+    maximumFractionDigits: 0,
+  }).format(n);
+}
+
 /** Parse un uptime RouterOS ("1h4m10s", "2d3h") en secondes. */
 export function parseRouterOsUptime(uptime: string | null | undefined): number {
   if (!uptime) return 0;

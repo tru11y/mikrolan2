@@ -55,7 +55,7 @@ function WireguardInner() {
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-64"><Input placeholder="Rechercher (min. 3)…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="w-56"><Select value={staleness} onChange={(e) => setStaleness(e.target.value)}>
-          {STALENESS.map((v) => <option key={v} value={v}>{v === '' ? 'Toutes fraîcheurs' : v}</option>)}
+          {STALENESS.map((v) => <option key={v} value={v}>{v === '' ? 'Toutes fraîcheurs' : stalenessLabel(v)}</option>)}
         </Select></div>
       </div>
 

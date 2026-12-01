@@ -522,8 +522,8 @@ export default function AccountScreen() {
               <SettingRow
                 icon="git-network-outline"
                 iconColor={theme.primary}
-                title="Liens de routeurs"
-                subtitle="Mutualiser plusieurs routeurs sur un hotspot (quota partagé)"
+                title={t('routerLinks.title')}
+                subtitle={t('routerLinks.menuSubtitle')}
                 onPress={() => router.push('/router-links')}
               />
               <SectionSep />

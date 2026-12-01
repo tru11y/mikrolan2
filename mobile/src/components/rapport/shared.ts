@@ -1,7 +1,9 @@
 /** Formats propres à l'écran Rapport (unités FCFA courtes, octets, jour/mois). */
 
-export function fmtXof(n: number): string {
-  return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(n) + ' F';
+import { formatNumber } from '@/src/lib/format';
+
+export function fmtXof(n: number, lang: string | undefined): string {
+  return formatNumber(n, lang) + ' F';
 }
 
 export function fmtBytes(bytesStr: string): string {

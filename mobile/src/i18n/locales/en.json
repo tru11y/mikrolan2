@@ -8,7 +8,8 @@
     "role": { "SUPER_ADMIN": "Super admin", "ADMIN": "Admin", "MEMBER": "Member", "TICKET_VERIFIER": "Verifier" },
     "plan": { "FREE": "Free", "PRO": "Pro" },
     "billingPeriod": { "MONTHLY": "Monthly", "ANNUAL": "Annual" },
-    "accountStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "DELETED": "Deleted" }
+    "accountStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "DELETED": "Deleted" },
+    "voucherStatus": { "GENERATED": "Available", "ACTIVE": "In use", "USED": "Used", "EXPIRED": "Expired", "REVOKED": "Revoked" }
   },
   "common": {
     "back": "Back",
@@ -51,6 +52,15 @@
     "apply": "Apply",
     "print": "Print",
     "download": "Download"
+  },
+  "appHeader": {
+    "upgradeToPro": "Upgrade to PRO",
+    "account": "Account"
+  },
+  "paymentHistory": {
+    "title": "Payment history",
+    "empty": "No invoice",
+    "invoiceFallback": "Invoice"
   },
   "login": {
     "welcome": "Welcome",
@@ -562,6 +572,7 @@
     "platformSubtitle": "Accounts, subscriptions and pricing",
     "section": "Section",
     "overview": "Overview",
+    "fleet": "Fleet",
     "requests": "Requests",
     "accounts": "Accounts",
     "sav": "Support",
@@ -638,6 +649,9 @@
   },
   "support": {
     "title": "Support",
+    "ticketA11y": "Ticket {{subject}}",
+    "supportBadge": "Support",
+    "ticketFallback": "Ticket",
     "myTickets": "My tickets",
     "whatsapp": "Message us on WhatsApp",
     "newTicket": "+ New",
@@ -733,16 +747,16 @@
   },
   "hotspotSetup": {
     "title": "Configure hotspot",
-    "warning": "This action modifies the router's network (address, DHCP, hotspot server). Only use on a router without an existing hotspot.",
+    "warning": "This action sets up the router's Wi‑Fi network and its login page. Only use on a router that does not have a hotspot yet.",
     "interface": "Interface",
     "interfacePlaceholder": "bridge",
-    "network": "Network (CIDR, optional)",
+    "network": "Network address range (optional)",
     "networkPlaceholder": "10.5.50.0/24",
-    "defaultNetwork": "Default 10.5.50.0/24 — gateway .1, DHCP range .10–.254.",
+    "defaultNetwork": "Default: 10.5.50.0/24. Leave as is if you're not sure.",
     "configure": "Configure",
     "hotspotConfigured": "Hotspot configured. Your router is ready to welcome Wi-Fi customers.",
     "interfaceHelp": "This is the Wi-Fi access point your customers connect to. Leave \"bridge\" if you are unsure which to choose.",
-    "interfaceRequired": "Interface is required (e.g. bridge, wlan1).",
+    "interfaceRequired": "Select the Wi‑Fi access point to use from the list.",
     "interfacePick": "Pick an interface",
     "interfacesLoading": "Loading interfaces…",
     "interfacesError": "Could not list interfaces (router offline?). Enter it manually below.",
@@ -852,7 +866,9 @@
     "totalUsers": "Users",
     "uploadSpeed": "Upload (Mb/s)",
     "downloadSpeed": "Download (Mb/s)",
-    "routerBadge": "ROUTER"
+    "routerBadge": "ROUTER",
+    "deviceCount_one": "{{count}} device",
+    "deviceCount_other": "{{count}} devices"
   },
   "routerDetail": {
     "missingCredsBanner": "This router has no credentials on this phone — authorized devices and sessions cannot be displayed.",
@@ -1048,9 +1064,8 @@
     "bridgeModeTitle": "Advanced setting (if blocking does not work)",
     "bridgeModeNote": "Good to know:",
     "bridgeModeExplanation": "If your router's Wi-Fi and network cable are grouped together, enable the option",
-    "useIpFirewall": "Use IP Firewall",
+    "useIpFirewall": "Use the IP firewall",
     "bridgeModeExplanation2": "in your router settings so the blocking applies.",
-    "terminalCommand": "Terminal command:",
     "applyAntiTethering": "Apply setting",
     "ruleUpdated": "Setting updated on the router!"
   },
@@ -1080,6 +1095,8 @@
     "lotEmpty": "No tickets left in this batch",
     "viewTickets": "View tickets",
     "ticketsOfLot": "Tickets of batch #{{seq}}",
+    "lotTitle": "Batch #{{seq}}",
+    "lotShareHeader": "Batch #{{seq}} — {{count}} tickets",
     "searchTickets": "Search a code",
     "noTicketFound": "No matching ticket.",
     "loadMore": "Load more",
@@ -1251,6 +1268,10 @@
     "empty": "No ticket batches generated.",
     "openFailed": "Could not open the PDF."
   },
+  "bootstrap": {
+    "errorTitle": "Can't connect",
+    "errorDetail": "Unable to reach the server. Check your connection."
+  },
   "versionGate": {
     "requiredTitle": "Update required",
     "requiredDetail": "This version of MikroLan is no longer supported. Install the latest version to continue.",
@@ -1289,6 +1310,7 @@
   },
   "routerLinks": {
     "title": "Router links",
+    "menuSubtitle": "One Wi‑Fi ticket valid across several routers",
     "lockedTitle": "Pool your routers",
     "lockedBody": "Link two or more routers so a single Wi‑Fi ticket works across all of them, with a shared quota (data / time). Included in the Enterprise plan.",
     "seePlans": "See plans",

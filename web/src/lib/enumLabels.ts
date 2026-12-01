@@ -68,6 +68,25 @@ const TENANT_STATUS: Record<string, string> = {
   DELETED: 'Supprimé',
 };
 
+const TICKET_STATUS: Record<string, string> = {
+  OPEN: 'Ouvert',
+  PENDING: 'En attente',
+  IN_PROGRESS: 'En cours',
+  ANSWERED: 'Répondu',
+  CLOSED: 'Clôturé',
+  RESOLVED: 'Résolu',
+};
+
+const VERIFIER_STATUS: Record<string, string> = {
+  ACTIVE: 'Actif',
+  SUSPENDED: 'Suspendu',
+};
+
+const PAYMENT_METHOD: Record<string, string> = {
+  WAVE: 'Wave',
+  ORANGE_MONEY: 'Orange Money',
+};
+
 export const modeLabel = (v: string | null | undefined) => label(MODE, v);
 export const paymentStatusLabel = (v: string | null | undefined) => label(PAYMENT_STATUS, v);
 export const subscriptionStatusLabel = (v: string | null | undefined) => label(SUBSCRIPTION_STATUS, v);
@@ -78,3 +97,6 @@ export const planLabel = (v: string | null | undefined) => label(PLAN, v);
 export const billingPeriodLabel = (v: string | null | undefined) => label(BILLING_PERIOD, v);
 export const tenantStatusLabel = (v: string | null | undefined) => label(TENANT_STATUS, v);
 export const wgPeerStatusLabel = (v: string | null | undefined) => label(WG_PEER_STATUS, v);
+export const ticketStatusLabel = (v: string | null | undefined) => label(TICKET_STATUS, v);
+export const verifierStatusLabel = (v: string | null | undefined) => label(VERIFIER_STATUS, v);
+export const paymentMethodLabel = (v: string | null | undefined) => label(PAYMENT_METHOD, v);
