@@ -1251,6 +1251,10 @@
     "empty": "Aucun lot de tickets généré.",
     "openFailed": "Impossible d'ouvrir le PDF."
   },
+  "bootstrap": {
+    "errorTitle": "Connexion impossible",
+    "errorDetail": "Impossible de contacter le serveur. Vérifiez votre connexion."
+  },
   "versionGate": {
     "requiredTitle": "Mise à jour obligatoire",
     "requiredDetail": "Cette version de MikroLan n'est plus prise en charge. Installez la dernière version pour continuer.",

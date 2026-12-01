@@ -1169,8 +1169,8 @@ export const api = {
       });
       return unwrap(res);
     },
-    async me(): Promise<Me> {
-      const res = await apiClient.get<ApiEnvelope<Me>>('/auth/me');
+    async me(signal?: AbortSignal): Promise<Me> {
+      const res = await apiClient.get<ApiEnvelope<Me>>('/auth/me', { signal });
       return unwrap(res);
     },
     async updateProfile(payload: {
