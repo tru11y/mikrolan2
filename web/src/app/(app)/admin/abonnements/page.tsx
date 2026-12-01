@@ -6,6 +6,7 @@ import { apiGet, apiPatch, apiPost, extractErrorMessage } from '@/lib/api';
 import { xof } from '@/lib/format';
 import { Badge, Button, Card, EmptyState, ErrorBox, Input, Loading, PageHeader } from '@/components/ui';
 import { AdminGuard, Modal, statusTone } from '@/components/admin/primitives';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { CreateTierInput, Tier, TierPatch } from '@/components/admin/types';
 
 function AbonnementsInner() {
@@ -103,13 +104,16 @@ function AbonnementsInner() {
 function ActivationCard() {
   const [tenantId, setTenantId] = useState('');
   const [periodDays, setPeriodDays] = useState('');
+  const [confirm, setConfirm] = useState<'activate' | 'deactivate' | null>(null);
 
   const activate = useMutation({
     mutationFn: () =>
       apiPost(`/subscriptions/${tenantId.trim()}/activate`, periodDays ? { periodDays: Number(periodDays) } : {}),
+    onSuccess: () => setConfirm(null),
   });
   const deactivate = useMutation({
     mutationFn: () => apiPost(`/subscriptions/${tenantId.trim()}/deactivate`, {}),
+    onSuccess: () => setConfirm(null),
   });
 
   const valid = tenantId.trim().length > 0;
@@ -131,10 +135,10 @@ function ActivationCard() {
         />
       </div>
       <div className="mt-4 flex gap-2">
-        <Button disabled={!valid} loading={activate.isPending} onClick={() => activate.mutate()}>
+        <Button disabled={!valid} loading={activate.isPending} onClick={() => setConfirm('activate')}>
           Activer
         </Button>
-        <Button variant="danger" disabled={!valid} loading={deactivate.isPending} onClick={() => deactivate.mutate()}>
+        <Button variant="danger" disabled={!valid} loading={deactivate.isPending} onClick={() => setConfirm('deactivate')}>
           Désactiver
         </Button>
       </div>
@@ -142,6 +146,28 @@ function ActivationCard() {
       {deactivate.isSuccess && <div className="mt-2 text-sm text-success">Abonnement désactivé.</div>}
       {activate.error && <div className="mt-2"><ErrorBox message={extractErrorMessage(activate.error)} /></div>}
       {deactivate.error && <div className="mt-2"><ErrorBox message={extractErrorMessage(deactivate.error)} /></div>}
+
+      <ConfirmDialog
+        open={confirm === 'activate'}
+        title="Activer l'abonnement"
+        destructive={false}
+        message={<>Activer l&apos;abonnement du compte « <span className="text-fg">{tenantId.trim()}</span> » ?</>}
+        confirmLabel="Activer"
+        loading={activate.isPending}
+        error={activate.error ? extractErrorMessage(activate.error) : null}
+        onConfirm={() => activate.mutate()}
+        onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={confirm === 'deactivate'}
+        title="Désactiver l'abonnement"
+        message={<>Désactiver l&apos;abonnement du compte « <span className="text-fg">{tenantId.trim()}</span> » ?</>}
+        confirmLabel="Désactiver"
+        loading={deactivate.isPending}
+        error={deactivate.error ? extractErrorMessage(deactivate.error) : null}
+        onConfirm={() => deactivate.mutate()}
+        onCancel={() => setConfirm(null)}
+      />
     </Card>
   );
 }
