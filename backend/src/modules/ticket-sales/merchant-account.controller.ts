@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Post, Put } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { getTenantContext } from '../../common/context/tenant-context';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -40,6 +40,12 @@ export class MerchantAccountController {
   ) {
     const ctx = requireTenantContext();
     return this.service.upsert(ctx.tenantId, ctx.userId, dto);
+  }
+
+  @Post('test')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async test(): Promise<void> {
+    await this.service.verify(requireTenantContext().tenantId);
   }
 
   @Delete()

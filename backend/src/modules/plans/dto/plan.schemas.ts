@@ -48,6 +48,7 @@ export const updatePlanSchema = z
     expirationMode: z.nativeEnum(PlanExpiration).optional(),
     displayOrder: z.number().int().min(0).max(1000).optional(),
     status: z.nativeEnum(PlanStatus).optional(),
+    publicSaleEnabled: z.boolean().optional(),
     codePrefix: codePrefix.nullable().optional(),
     codeLength: codeLength.optional(),
     codeFormat: z.nativeEnum(PlanCodeFormat).optional(),

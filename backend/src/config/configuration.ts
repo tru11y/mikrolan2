@@ -86,6 +86,12 @@ const envSchema = z.object({
   // ─── OAuth (optional — disabled if blank) ──
   GOOGLE_CLIENT_ID: z.string().default(''),
 
+  // ─── Vente de tickets en ligne (compte marchand du tenant, cf. ticket-sales) ──
+  JEKO_BASE_URL: z.string().default('https://api.jeko.africa'),
+  // Origine HTTPS du portail public (page de paiement + retour après paiement).
+  // Vide = vente en ligne indisponible.
+  PORTAL_BASE_URL: z.string().default(''),
+
   // ─── SasPay (mobile money gateway — disabled if SASPAY_ENABLED=false) ──
   // En prod : sk_live_... + webhook secret partagé avec SasPay (dashboard >
   // Webhooks). En sandbox : sk_test_... L'API key donne accès total au

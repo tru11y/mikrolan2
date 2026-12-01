@@ -134,6 +134,13 @@ export const ErrorCode = {
   // Option payante : exige une formule qui l'inclut.
   ONLINE_TICKET_SALES_NOT_ENTITLED: 'ONLINE_TICKET_SALES_NOT_ENTITLED',
   MERCHANT_ACCOUNT_NOT_FOUND: 'MERCHANT_ACCOUNT_NOT_FOUND',
+  // Le fournisseur refuse les clés ou le magasin enregistrés par le tenant.
+  MERCHANT_ACCOUNT_REJECTED: 'MERCHANT_ACCOUNT_REJECTED',
+  PORTAL_NOT_FOUND: 'PORTAL_NOT_FOUND',
+  // Portail connu mais vente impossible (formule, compte marchand, configuration).
+  PORTAL_UNAVAILABLE: 'PORTAL_UNAVAILABLE',
+  TICKET_ORDER_NOT_FOUND: 'TICKET_ORDER_NOT_FOUND',
+  IDEMPOTENCY_KEY_REQUIRED: 'IDEMPOTENCY_KEY_REQUIRED',
 
   // ── Payments ──
   PAYMENT_PROOF_MISSING: 'PAYMENT_PROOF_MISSING',
