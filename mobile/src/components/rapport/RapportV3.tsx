@@ -1,4 +1,5 @@
 import { Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { Press, Row, radius, space, type, weight } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 import { growthLabel } from '@/src/lib/rapportPeriod';
@@ -49,6 +50,7 @@ export function RapportRouterBars({
   onPress: (id: string) => void;
 }) {
   const theme = useTheme();
+  const { i18n } = useTranslation();
   const max = Math.max(1, ...rows.map((r) => r.revenueXof));
   return (
     <View style={{ gap: space.md }}>
@@ -63,7 +65,7 @@ export function RapportRouterBars({
                   {g.up ? '▲' : '▼'} {g.text}
                 </Text>
               ) : null}
-              <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.bold, fontFamily: theme.mono }}>{fmtXof(r.revenueXof)}</Text>
+              <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.bold, fontFamily: theme.mono }}>{fmtXof(r.revenueXof, i18n.language)}</Text>
             </Row>
             <View style={{ height: 10, borderRadius: 5, backgroundColor: theme.surfaceAlt }}>
               <View style={{ height: 10, borderRadius: 5, width: `${(r.revenueXof / max) * 100}%`, backgroundColor: theme.primary }} />
