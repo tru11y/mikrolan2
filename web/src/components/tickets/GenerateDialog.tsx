@@ -5,6 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { apiPost, extractErrorMessage } from '@/lib/api';
 import { Button, ErrorBox } from '@/components/ui';
 import { xof } from '@/lib/format';
+import { modeLabel } from '@/lib/enumLabels';
 import { Modal } from './Modal';
 import {
   durationLabel,
@@ -85,7 +86,7 @@ export function GenerateDialog({
             </div>
           ) : (
             <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
-              Lot #{result.batchSeq} créé, mais ce routeur est en mode LOCAL : les
+              Lot #{result.batchSeq} créé, mais ce routeur est en mode {modeLabel('LOCAL')} : les
               tickets doivent être poussés depuis l&apos;application mobile connectée
               au réseau du routeur pour devenir distribuables.
             </div>
