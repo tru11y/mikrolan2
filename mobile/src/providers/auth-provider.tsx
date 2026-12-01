@@ -164,7 +164,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         // connexion suspendue après coupure), on rejette au lieu de rester bloqué.
         setMe(
           await fetchProfileWithRetry(() =>
-            callWithDeadline((signal) => api.auth.me(signal), BOOTSTRAP_TIMEOUT_MS),
+            callWithDeadline((signal) => api.auth.meWithSignal(signal), BOOTSTRAP_TIMEOUT_MS),
           ),
         );
       } catch (e) {
