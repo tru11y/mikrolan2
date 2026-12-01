@@ -11,6 +11,7 @@ import { useAuth } from '@/src/providers/auth-provider';
 import { useSseLive } from '@/src/providers/live-events-provider';
 import { getLocalCredentials } from '@/src/lib/router-credentials';
 import { resolveVerifiedLanRoute } from '@/src/lib/lanRouting';
+import { formatNumber } from '@/src/lib/format';
 import { withApi } from '@/src/services/mikrotik-lan/MikroTikApiClient';
 import { RouterStatusDot } from '@/src/components/RouterStatusDot';
 import { useRevenuePrivacy } from '@/src/hooks/useRevenuePrivacy';
@@ -144,7 +145,7 @@ export default function MaisonScreen() {
     }, []),
   );
   const theme = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const navHeight = useBottomNavHeight();
   const { entitlement } = useAuth();
@@ -409,7 +410,7 @@ export default function MaisonScreen() {
         ) : (
           <Row style={{ alignItems: 'flex-end', justifyContent: 'flex-start', marginTop: space.sm + 2 }}>
             <Text style={{ color: theme.primaryText, fontSize: type.hero, fontWeight: weight.heavy }}>
-              {revenue.hidden ? '••• •••' : (metrics.data?.revenueXof ?? 0).toLocaleString('fr-FR')}
+              {revenue.hidden ? '••• •••' : formatNumber(metrics.data?.revenueXof ?? 0, i18n.language)}
             </Text>
             <Text
               style={{

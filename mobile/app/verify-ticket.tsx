@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { api, type VoucherVerificationResult } from '@/src/lib/api';
 import { reportSilent } from '@/src/lib/report';
 import { describeError } from '@/src/lib/errors';
-import { fmtDateFull } from '@/src/lib/format';
+import { fmtDateFull, formatNumber } from '@/src/lib/format';
 import { effectiveState, fmtDayTime, fmtPlanDuration, fmtRemaining, remainingMs, verdictSpec, type VerdictSpec } from '@/src/lib/ticketVerification';
 import {
   Button,
@@ -71,7 +71,7 @@ function InfoRow({ label, value, color }: { label: string; value: string; color?
 
 export default function VerifyTicketScreen() {
   const theme = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { routerId } = useLocalSearchParams<{ routerId: string }>();
   const navHeight = useBottomNavHeight();
 
@@ -257,7 +257,7 @@ export default function VerifyTicketScreen() {
                 {r.routerName ? <InfoRow label={t('verifyTicket.router')} value={r.routerName} /> : null}
                 <InfoRow
                   label={t('verifyTicket.plan')}
-                  value={`${r.planName} · ${fmtPlanDuration(r.durationMinutes)} · ${r.priceXof.toLocaleString('fr-FR')} FCFA`}
+                  value={`${r.planName} · ${fmtPlanDuration(r.durationMinutes)} · ${formatNumber(r.priceXof, i18n.language)} FCFA`}
                 />
                 {fmtDayTime(r.createdAt) ? <InfoRow label={t('verifyTicket.createdAt')} value={fmtDayTime(r.createdAt) as string} /> : null}
                 <InfoRow
