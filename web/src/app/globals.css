@@ -6,8 +6,8 @@
 
 html, body { height: 100%; }
 body {
-  background: #0b0b10;
-  color: #f2f2f7;
+  background: #0B1B2B;
+  color: #F5F7FA;
   font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
