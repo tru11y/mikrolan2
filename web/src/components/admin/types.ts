@@ -115,15 +115,6 @@ export type AdminInvoice = {
   paidAt: string | null;
 };
 
-export type PaymentProof = {
-  id: string;
-  invoiceId: string;
-  method: 'WAVE' | 'ORANGE_MONEY';
-  imageUrl: string;
-  note: string | null;
-  createdAt: string;
-};
-
 export type TierFeature = { label: string; included: boolean };
 
 export type Tier = {
