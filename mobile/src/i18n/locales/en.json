@@ -8,7 +8,8 @@
     "role": { "SUPER_ADMIN": "Super admin", "ADMIN": "Admin", "MEMBER": "Member", "TICKET_VERIFIER": "Verifier" },
     "plan": { "FREE": "Free", "PRO": "Pro" },
     "billingPeriod": { "MONTHLY": "Monthly", "ANNUAL": "Annual" },
-    "accountStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "DELETED": "Deleted" }
+    "accountStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "DELETED": "Deleted" },
+    "voucherStatus": { "GENERATED": "Available", "ACTIVE": "In use", "USED": "Used", "EXPIRED": "Expired", "REVOKED": "Revoked" }
   },
   "common": {
     "back": "Back",
@@ -1084,6 +1085,8 @@
     "lotEmpty": "No tickets left in this batch",
     "viewTickets": "View tickets",
     "ticketsOfLot": "Tickets of batch #{{seq}}",
+    "lotTitle": "Batch #{{seq}}",
+    "lotShareHeader": "Batch #{{seq}} — {{count}} tickets",
     "searchTickets": "Search a code",
     "noTicketFound": "No matching ticket.",
     "loadMore": "Load more",

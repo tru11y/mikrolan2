@@ -16,6 +16,8 @@ export const paymentStatusLabel = (t: TFunction, v: string | null | undefined) =
 export const subscriptionStatusLabel = (t: TFunction, v: string | null | undefined) =>
   label(t, 'subscriptionStatus', v);
 export const healthLabel = (t: TFunction, v: string | null | undefined) => label(t, 'health', v);
+export const voucherStatusLabel = (t: TFunction, v: string | null | undefined) =>
+  label(t, 'voucherStatus', v);
 export const stalenessLabel = (t: TFunction, v: string | null | undefined) =>
   label(t, 'staleness', v);
 export const roleLabel = (t: TFunction, v: string | null | undefined) => label(t, 'role', v);
