@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDelete, apiGet, apiPatch, apiPost, extractErrorMessage } from '@/lib/api';
 import { xof } from '@/lib/format';
 import { Badge, Button, Card, EmptyState, ErrorBox, Input, Loading } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   fmtDuration,
   Select,
@@ -88,6 +89,7 @@ export default function RouterForfaitsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY);
+  const [toDelete, setToDelete] = useState<RouterPlan | null>(null);
 
   const plans = useQuery({
     queryKey: ['plans', id],
@@ -110,7 +112,10 @@ export default function RouterForfaitsPage() {
 
   const remove = useMutation({
     mutationFn: (planId: string) => apiDelete<{ deleted: boolean }>(`/routers/${id}/plans/${planId}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['plans', id] }),
+    onSuccess: async () => {
+      setToDelete(null);
+      await qc.invalidateQueries({ queryKey: ['plans', id] });
+    },
   });
 
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
@@ -255,6 +260,13 @@ export default function RouterForfaitsPage() {
         </div>
       ) : null}
 
+      {upsert.isSuccess && !showForm && (
+        <div className="mb-4 text-sm text-success">Forfait enregistré.</div>
+      )}
+      {remove.isSuccess && (
+        <div className="mb-4 text-sm text-success">Forfait supprimé.</div>
+      )}
+
       {plans.isLoading ? (
         <Loading />
       ) : plans.error ? (
@@ -280,7 +292,7 @@ export default function RouterForfaitsPage() {
                 </Button>
                 <Button
                   variant="danger"
-                  onClick={() => remove.mutate(p.id)}
+                  onClick={() => setToDelete(p)}
                   loading={remove.isPending && remove.variables === p.id}
                 >
                   Supprimer
@@ -290,6 +302,22 @@ export default function RouterForfaitsPage() {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title="Supprimer le forfait"
+        message={
+          <>
+            Supprimer le forfait « <span className="text-fg">{toDelete?.name}</span> » ? Cette action
+            est irréversible.
+          </>
+        }
+        confirmLabel="Supprimer"
+        loading={remove.isPending}
+        error={remove.error ? extractErrorMessage(remove.error) : null}
+        onConfirm={() => toDelete && remove.mutate(toDelete.id)}
+        onCancel={() => setToDelete(null)}
+      />
     </div>
   );
 }

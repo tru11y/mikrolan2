@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@/lib/api';
 import { dateFr, xof } from '@/lib/format';
-import { billingPeriodLabel, paymentStatusLabel } from '@/lib/enumLabels';
+import { billingPeriodLabel, paymentMethodLabel, paymentStatusLabel } from '@/lib/enumLabels';
 import { Badge, EmptyState, ErrorBox, Loading, PageHeader } from '@/components/ui';
 import { AdminGuard, Modal, Select, Table, Td, Th, Tr, statusTone } from '@/components/admin/primitives';
 import type { AdminInvoice, Page, PaymentProof } from '@/components/admin/types';
@@ -31,7 +31,7 @@ function FacturesInner() {
           <div className="w-48">
             <Select value={status} onChange={(e) => setStatus(e.target.value)}>
               {STATUSES.map((s) => (
-                <option key={s} value={s}>{s === '' ? 'Tous les statuts' : s}</option>
+                <option key={s} value={s}>{s === '' ? 'Tous les statuts' : paymentStatusLabel(s)}</option>
               ))}
             </Select>
           </div>
@@ -103,7 +103,7 @@ function ProofsModal({ invoice, onClose }: { invoice: AdminInvoice; onClose: () 
           {(proofs.data ?? []).map((p) => (
             <div key={p.id} className="rounded-xl border border-border bg-surface2 p-3">
               <div className="mb-2 flex items-center justify-between">
-                <Badge tone="primary">{p.method}</Badge>
+                <Badge tone="primary">{paymentMethodLabel(p.method)}</Badge>
                 <span className="text-xs text-muted">{dateFr(p.createdAt)}</span>
               </div>
               {p.note && <div className="mb-2 text-sm text-muted">{p.note}</div>}
