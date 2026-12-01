@@ -39,27 +39,41 @@ import {
   Title,
   withAlpha,
 } from '@/src/components/ui';
-import { useTheme, darkColors } from '@/src/providers/theme-provider';
+import { useTheme, type ThemeColors } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 
 const MAC_RE = /^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$/;
 const IP_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
 
-const TYPE_META_KEYS: Record<IpBindingType, { color: string; key: string }> = {
-  bypassed: { color: darkColors.success, key: 'ipBindings.authorized' },
-  blocked: { color: darkColors.danger, key: 'ipBindings.blocked' },
-  regular: { color: darkColors.textMuted, key: 'ipBindings.standard' },
+const TYPE_META_KEYS: Record<IpBindingType, { key: string }> = {
+  bypassed: { key: 'ipBindings.authorized' },
+  blocked: { key: 'ipBindings.blocked' },
+  regular: { key: 'ipBindings.standard' },
 };
 
+// Color derived from the ACTIVE theme (not darkColors) so badges/dots stay
+// legible in light mode too.
+function typeColor(theme: ThemeColors, type: IpBindingType): string {
+  switch (type) {
+    case 'bypassed':
+      return theme.success;
+    case 'blocked':
+      return theme.danger;
+    case 'regular':
+      return theme.textMuted;
+  }
+}
+
 function TypeDot({ type }: { type: IpBindingType }) {
+  const theme = useTheme();
   return (
     <View
       style={{
         width: 10,
         height: 10,
         borderRadius: 5,
-        backgroundColor: TYPE_META_KEYS[type].color,
+        backgroundColor: typeColor(theme, type),
       }}
     />
   );
@@ -258,8 +272,8 @@ export default function IpBindingsScreen() {
                   <View
                     style={{
                       borderWidth: 1,
-                      borderColor: TYPE_META_KEYS[b.type].color + '55',
-                      backgroundColor: TYPE_META_KEYS[b.type].color + '18',
+                      borderColor: withAlpha(typeColor(theme, b.type), 0.33),
+                      backgroundColor: withAlpha(typeColor(theme, b.type), 0.09),
                       borderRadius: 999,
                       paddingHorizontal: 10,
                       paddingVertical: 3,
@@ -267,7 +281,7 @@ export default function IpBindingsScreen() {
                   >
                     <Text
                       style={{
-                        color: TYPE_META_KEYS[b.type].color,
+                        color: typeColor(theme, b.type),
                         fontSize: 10,
                         fontWeight: '700',
                       }}
@@ -378,15 +392,15 @@ export default function IpBindingsScreen() {
                         borderRadius: 10,
                         alignItems: 'center',
                         borderWidth: 1,
-                        borderColor: active ? TYPE_META_KEYS[bt].color : theme.border,
+                        borderColor: active ? typeColor(theme, bt) : theme.border,
                         backgroundColor: active
-                          ? TYPE_META_KEYS[bt].color + '18'
+                          ? withAlpha(typeColor(theme, bt), 0.09)
                           : theme.surfaceAlt,
                       }}
                     >
                       <Text
                         style={{
-                          color: active ? TYPE_META_KEYS[bt].color : theme.textMuted,
+                          color: active ? typeColor(theme, bt) : theme.textMuted,
                           fontSize: 11,
                           fontWeight: '700',
                         }}
