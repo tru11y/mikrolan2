@@ -1268,6 +1268,10 @@
     "empty": "No ticket batches generated.",
     "openFailed": "Could not open the PDF."
   },
+  "bootstrap": {
+    "errorTitle": "Can't connect",
+    "errorDetail": "Unable to reach the server. Check your connection."
+  },
   "versionGate": {
     "requiredTitle": "Update required",
     "requiredDetail": "This version of MikroLan is no longer supported. Install the latest version to continue.",
