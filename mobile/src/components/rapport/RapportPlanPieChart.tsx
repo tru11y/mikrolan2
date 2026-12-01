@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { PieChart } from 'react-native-gifted-charts';
+import { useTranslation } from 'react-i18next';
 import { Empty, Mono, Row, space } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 import { fmtXof } from './shared';
@@ -13,6 +14,7 @@ export const RapportPlanPieChart = memo(function RapportPlanPieChart({
   t: (key: string) => string;
 }) {
   const theme = useTheme();
+  const { i18n } = useTranslation();
   const planColors = [theme.primary, theme.success, theme.warning, theme.danger, '#38BDF8', '#F472B6'];
   const slices = useMemo(() => {
     const total = data.reduce((s, p) => s + p.revenueXof, 0) || 1;
@@ -42,7 +44,7 @@ export const RapportPlanPieChart = memo(function RapportPlanPieChart({
             <View style={{ flex: 1 }}>
               <Text style={{ color: theme.text, fontSize: 12, fontWeight: '600' }} numberOfLines={1}>{p.planName}</Text>
               <Row style={{ gap: 6, justifyContent: 'flex-start' }}>
-                <Mono style={{ color: theme.success, fontSize: 11, fontWeight: '700' }}>{fmtXof(p.revenueXof)}</Mono>
+                <Mono style={{ color: theme.success, fontSize: 11, fontWeight: '700' }}>{fmtXof(p.revenueXof, i18n.language)}</Mono>
                 <Text style={{ color: theme.textMuted, fontSize: 10 }}>{p.sold} ventes</Text>
               </Row>
             </View>
