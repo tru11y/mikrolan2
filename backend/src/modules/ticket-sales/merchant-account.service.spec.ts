@@ -35,13 +35,15 @@ function makeService() {
   };
   const subscriptions = { assertOnlineTicketSales: jest.fn().mockResolvedValue(undefined) };
   const eventLog = { success: jest.fn() };
+  const jeko = { verifyStore: jest.fn().mockResolvedValue(undefined) };
   const service = new MerchantAccountService(
     prisma as never,
     crypto as never,
     subscriptions as never,
     eventLog as never,
+    jeko as never,
   );
-  return { service, prisma, subscriptions, eventLog };
+  return { service, prisma, subscriptions, eventLog, jeko };
 }
 
 describe('MerchantAccountService', () => {

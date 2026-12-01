@@ -8,6 +8,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { EventLogService } from '../events/event-log.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import type { UpsertMerchantAccountDto } from './dto/merchant-account.dto';
+import { JekoClient } from './jeko.client';
 
 export interface MerchantCredentials {
   apiKeyId: string;
@@ -52,6 +53,7 @@ export class MerchantAccountService {
     private readonly crypto: CryptoService,
     private readonly subscriptions: SubscriptionsService,
     private readonly eventLog: EventLogService,
+    private readonly jeko: JekoClient,
   ) {}
 
   async get(tenantId: string): Promise<MerchantAccountView | null> {
@@ -121,6 +123,12 @@ export class MerchantAccountService {
       {},
       { tenantId, userId: actorId },
     );
+  }
+
+  /** Interroge le fournisseur en lecture seule : lève si les clés n'ouvrent pas le magasin. */
+  async verify(tenantId: string): Promise<void> {
+    const { storeId, credentials } = await this.loadCredentials(tenantId);
+    await this.jeko.verifyStore(credentials, storeId);
   }
 
   /** Usage interne (création de paiement) : jamais exposé par un contrôleur. */

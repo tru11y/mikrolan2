@@ -243,6 +243,7 @@ model Tenant {
   routerLinks               RouterLink[]
   routerLinkMembers         RouterLinkMember[]
   merchantAccount           MerchantAccount?
+  ticketOrders              TicketOrder[]
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
   deletedAt                 DateTime?
@@ -351,6 +352,9 @@ model Router {
   syncFailCount             Int                        @default(0)
   ticketTemplate            Json? // options d'affichage du reçu ticket (voir ticket-template.schemas.ts)
   pushNotifications         Boolean                    @default(true) // notifs push OS pour ce routeur
+  // Jeton public du portail de vente en ligne (null = portail fermé). Imprévisible :
+  // c'est l'URL collée sur la page de login du hotspot.
+  portalToken               String?                    @unique
   remotePeer                RemotePeer?
   telemetry                 RouterTelemetry[]
   plans                     Plan[]
@@ -359,6 +363,7 @@ model Router {
   sessions                  Session[]
   ticketVerifierAssignments TicketVerifierAssignment[]
   linkMemberships           RouterLinkMember[]
+  ticketOrders              TicketOrder[]
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
   deletedAt                 DateTime?
@@ -686,6 +691,50 @@ model MerchantAccount {
   updatedAt     DateTime         @updatedAt
 }
 
+// ─── COMMANDE DE TICKET (achat en ligne par le client final) ───
+//
+// PENDING → PAID (webhook vérifié) → FULFILLED (ticket créé). FAILED/EXPIRED
+// sont terminaux. L'id sert de référence unique chez le fournisseur.
+enum TicketOrderStatus {
+  PENDING
+  PAID
+  FULFILLED
+  FAILED
+  EXPIRED
+}
+
+model TicketOrder {
+  id                String            @id @default(uuid())
+  tenantId          String
+  tenant            Tenant            @relation(fields: [tenantId], references: [id])
+  routerId          String
+  router            Router            @relation(fields: [routerId], references: [id])
+  planId            String
+  plan              Plan              @relation(fields: [planId], references: [id])
+  // Prix figé à la commande : un changement de tarif ne touche pas un paiement en cours.
+  amountXof         Int
+  paymentMethod     String
+  // Seul secret détenu par l'acheteur : donne accès au statut puis au code du ticket.
+  publicToken       String            @unique
+  idempotencyKey    String
+  providerPaymentId String?           @unique
+  paymentUrl        String?
+  status            TicketOrderStatus @default(PENDING)
+  // Unique : une commande ne peut jamais produire deux tickets.
+  voucherId         String?           @unique
+  expiresAt         DateTime
+  paidAt            DateTime?
+  fulfilledAt       DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@unique([routerId, idempotencyKey])
+  @@index([tenantId, status, createdAt])
+  @@index([routerId])
+  @@index([planId])
+  @@index([status, expiresAt])
+}
+
 // ─── SUBSCRIPTION (1 par tenant) ─────────────────────────
 model Subscription {
   id                   String             @id @default(uuid())
@@ -845,8 +894,11 @@ model Plan {
   codeFormat      PlanCodeFormat @default(ALPHANUMERIC)
   status          PlanStatus     @default(ACTIVE)
   displayOrder    Int            @default(0)
+  // Proposé à l'achat sur le portail public, au prix priceXof. Opt-in par forfait.
+  publicSaleEnabled Boolean      @default(false)
   voucherBatches  VoucherBatch[]
   vouchers        Voucher[]
+  ticketOrders    TicketOrder[]
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   deletedAt       DateTime?

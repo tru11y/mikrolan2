@@ -24,6 +24,7 @@ const PLAN_PUBLIC = {
   codeFormat: true,
   status: true,
   displayOrder: true,
+  publicSaleEnabled: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.PlanSelect;
@@ -125,6 +126,8 @@ export class PlansService {
       data.expirationMode = dto.expirationMode;
     if (dto.displayOrder !== undefined) data.displayOrder = dto.displayOrder;
     if (dto.status !== undefined) data.status = dto.status;
+    if (dto.publicSaleEnabled !== undefined)
+      data.publicSaleEnabled = dto.publicSaleEnabled;
     if (dto.codePrefix !== undefined) data.codePrefix = dto.codePrefix || null;
     if (dto.codeLength !== undefined) data.codeLength = dto.codeLength;
     if (dto.codeFormat !== undefined) data.codeFormat = dto.codeFormat;
