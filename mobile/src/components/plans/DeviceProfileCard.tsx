@@ -6,6 +6,21 @@ import { type RouterProfile } from '@/src/services/mikrotik-lan/hotspotLan';
 import { Badge, Button, Card, FadeIn, Field, NumberField, Press, Row, withAlpha } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 
+function formatRatePart(token: string): string {
+  const m = token.trim().match(/^(\d+(?:\.\d+)?)([kKmMgG]?)$/);
+  if (!m) return token.trim();
+  const unit = m[2].toUpperCase();
+  const label = unit === 'G' ? 'Gb/s' : unit === 'M' ? 'Mb/s' : unit === 'K' ? 'kb/s' : 'b/s';
+  return `${m[1]} ${label}`;
+}
+
+/** MikroTik rate-limit « rx/tx » (montant/descendant) → « 5 Mb/s ↓ / 5 Mb/s ↑ ». */
+function formatRateLimit(raw: string): string {
+  const parts = raw.split('/');
+  if (parts.length < 2) return formatRatePart(parts[0]);
+  return `${formatRatePart(parts[1])} ↓ / ${formatRatePart(parts[0])} ↑`;
+}
+
 export const DeviceProfileCard = memo(function DeviceProfileCard({
   profile,
   editing,
@@ -56,11 +71,11 @@ export const DeviceProfileCard = memo(function DeviceProfileCard({
             </Text>
             <Row style={{ justifyContent: 'flex-start', gap: 8, marginTop: 2 }}>
               <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-                {p.sharedUsers} appareil{p.sharedUsers > 1 ? 's' : ''}
+                {t('plans.deviceCount', { count: p.sharedUsers })}
               </Text>
               {p.rateLimit ? (
                 <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-                  {p.rateLimit}
+                  {formatRateLimit(p.rateLimit)}
                 </Text>
               ) : null}
             </Row>

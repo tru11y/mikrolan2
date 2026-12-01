@@ -747,16 +747,16 @@
   },
   "hotspotSetup": {
     "title": "Configure hotspot",
-    "warning": "This action modifies the router's network (address, DHCP, hotspot server). Only use on a router without an existing hotspot.",
+    "warning": "This action sets up the router's Wi‑Fi network and its login page. Only use on a router that does not have a hotspot yet.",
     "interface": "Interface",
     "interfacePlaceholder": "bridge",
-    "network": "Network (CIDR, optional)",
+    "network": "Network address range (optional)",
     "networkPlaceholder": "10.5.50.0/24",
-    "defaultNetwork": "Default 10.5.50.0/24 — gateway .1, DHCP range .10–.254.",
+    "defaultNetwork": "Default: 10.5.50.0/24. Leave as is if you're not sure.",
     "configure": "Configure",
     "hotspotConfigured": "Hotspot configured. Your router is ready to welcome Wi-Fi customers.",
     "interfaceHelp": "This is the Wi-Fi access point your customers connect to. Leave \"bridge\" if you are unsure which to choose.",
-    "interfaceRequired": "Interface is required (e.g. bridge, wlan1).",
+    "interfaceRequired": "Select the Wi‑Fi access point to use from the list.",
     "interfacePick": "Pick an interface",
     "interfacesLoading": "Loading interfaces…",
     "interfacesError": "Could not list interfaces (router offline?). Enter it manually below.",
@@ -866,7 +866,9 @@
     "totalUsers": "Users",
     "uploadSpeed": "Upload (Mb/s)",
     "downloadSpeed": "Download (Mb/s)",
-    "routerBadge": "ROUTER"
+    "routerBadge": "ROUTER",
+    "deviceCount_one": "{{count}} device",
+    "deviceCount_other": "{{count}} devices"
   },
   "routerDetail": {
     "missingCredsBanner": "This router has no credentials on this phone — authorized devices and sessions cannot be displayed.",
@@ -1062,9 +1064,8 @@
     "bridgeModeTitle": "Advanced setting (if blocking does not work)",
     "bridgeModeNote": "Good to know:",
     "bridgeModeExplanation": "If your router's Wi-Fi and network cable are grouped together, enable the option",
-    "useIpFirewall": "Use IP Firewall",
+    "useIpFirewall": "Use the IP firewall",
     "bridgeModeExplanation2": "in your router settings so the blocking applies.",
-    "terminalCommand": "Terminal command:",
     "applyAntiTethering": "Apply setting",
     "ruleUpdated": "Setting updated on the router!"
   },
