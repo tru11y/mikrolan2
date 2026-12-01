@@ -57,6 +57,11 @@
     "upgradeToPro": "Passer à PRO",
     "account": "Compte"
   },
+  "paymentHistory": {
+    "title": "Historique des paiements",
+    "empty": "Aucune facture",
+    "invoiceFallback": "Facture"
+  },
   "login": {
     "welcome": "Bienvenue",
     "subtitle": "Gérez vos routeurs MikroTik en toute simplicité",
@@ -567,6 +572,7 @@
     "platformSubtitle": "Comptes, abonnements et tarification",
     "section": "Section",
     "overview": "Aperçu",
+    "fleet": "Parc",
     "requests": "Demandes",
     "accounts": "Comptes",
     "sav": "SAV",
@@ -643,6 +649,9 @@
   },
   "support": {
     "title": "Support / SAV",
+    "ticketA11y": "Ticket {{subject}}",
+    "supportBadge": "Support",
+    "ticketFallback": "Ticket",
     "myTickets": "Mes tickets",
     "whatsapp": "Écrire sur WhatsApp",
     "newTicket": "+ Nouveau",
@@ -1296,6 +1305,7 @@
   },
   "routerLinks": {
     "title": "Liens de routeurs",
+    "menuSubtitle": "Un même ticket Wi‑Fi valable sur plusieurs routeurs",
     "lockedTitle": "Mutualisez vos routeurs",
     "lockedBody": "Reliez deux routeurs ou plus pour qu'un même ticket Wi‑Fi fonctionne sur tous, avec un quota (données / temps) partagé. Option incluse dans la formule Entreprise.",
     "seePlans": "Voir les formules",

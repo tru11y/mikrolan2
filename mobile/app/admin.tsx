@@ -36,9 +36,9 @@ import { AdminConfigTab } from '@/src/components/admin/AdminConfigTab';
 function useTabs(): { key: Tab; label: string; icon: any }[] {
   const { t } = useTranslation();
   return [
-    { key: 'apercu', label: 'Dashboard', icon: 'speedometer-outline' },
+    { key: 'apercu', label: t('admin.overview'), icon: 'speedometer-outline' },
     { key: 'demandes', label: t('admin.requests'), icon: 'mail-unread-outline' },
-    { key: 'fleet', label: 'Fleet', icon: 'hardware-chip-outline' },
+    { key: 'fleet', label: t('admin.fleet'), icon: 'hardware-chip-outline' },
     { key: 'comptes', label: t('admin.accounts'), icon: 'people-outline' },
     { key: 'tickets', label: t('admin.sav'), icon: 'chatbubbles-outline' },
     { key: 'formules', label: t('admin.formulas'), icon: 'pricetags-outline' },
@@ -98,13 +98,13 @@ export default function AdminScreen() {
         <Row style={{ gap: space.md }}>
           <IconChip name="shield-checkmark" color={theme.primary} size="lg" outlined />
           <View style={{ flex: 1 }}>
-            <Title>Plateforme</Title>
-            <Subtitle>Comptes, abonnements et tarification</Subtitle>
+            <Title>{t('admin.platform')}</Title>
+            <Subtitle>{t('admin.platformSubtitle')}</Subtitle>
           </View>
         </Row>
 
         <View>
-          <Label>Section</Label>
+          <Label>{t('admin.section')}</Label>
           <Row style={{ gap: space.sm, alignItems: 'stretch' }}>
             {TABS.map((tb) => {
               const active = tab === tb.key;
