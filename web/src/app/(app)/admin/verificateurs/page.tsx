@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDelete, apiGet, apiPatch, apiPost, extractErrorMessage } from '@/lib/api';
 import { dateFr } from '@/lib/format';
 import type { RouterSummary } from '@/lib/types';
+import { verifierStatusLabel } from '@/lib/enumLabels';
 import { Badge, Button, EmptyState, ErrorBox, Input, Loading, PageHeader } from '@/components/ui';
 import { AdminGuard, Modal, Select, Table, Td, Th, Tr, statusTone } from '@/components/admin/primitives';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -91,7 +92,7 @@ function VerificateursInner() {
                     {v.email}
                     {v.name && <div className="text-xs text-muted">{v.name}</div>}
                   </Td>
-                  <Td><Badge tone={statusTone(v.status)}>{v.status}</Badge></Td>
+                  <Td><Badge tone={statusTone(v.status)}>{verifierStatusLabel(v.status)}</Badge></Td>
                   <Td>
                     <Select
                       value={v.assignment?.routerId ?? ''}

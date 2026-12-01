@@ -374,13 +374,13 @@ function SubscriptionModal({
     <Modal open={open} title="Modifier l'abonnement" onClose={onClose}>
       <div className="space-y-4">
         <Select label="Plan" value={plan} onChange={(e) => setPlan(e.target.value as SubscriptionPlan)}>
-          <option value="FREE">FREE</option>
-          <option value="PRO">PRO</option>
+          <option value="FREE">{planLabel('FREE')}</option>
+          <option value="PRO">{planLabel('PRO')}</option>
         </Select>
         <Select label="Statut" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="PAST_DUE">PAST_DUE</option>
-          <option value="CANCELED">CANCELED</option>
+          <option value="ACTIVE">{subscriptionStatusLabel('ACTIVE')}</option>
+          <option value="PAST_DUE">{subscriptionStatusLabel('PAST_DUE')}</option>
+          <option value="CANCELED">{subscriptionStatusLabel('CANCELED')}</option>
         </Select>
         <Select
           label="Périodicité"

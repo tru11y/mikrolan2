@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@/lib/api';
 import type { MetricsSummary, RouterSummary } from '@/lib/types';
 import { xof } from '@/lib/format';
+import { healthLabel, modeLabel } from '@/lib/enumLabels';
 import { useState } from 'react';
 import { Card, Dot, EmptyState, ErrorBox, Loading, PageHeader, Stat } from '@/components/ui';
 import { EyeIcon, RevealModal, useRevenuePrivacy } from '@/components/revenue-privacy';
@@ -84,7 +85,7 @@ export default function DashboardPage() {
             >
               <div>
                 <div className="font-medium">{r.alias || r.identity}</div>
-                <div className="text-xs text-muted">{r.health === 'ONLINE' ? 'En ligne' : 'Hors ligne'} · {r.mode}</div>
+                <div className="text-xs text-muted">{healthLabel(r.health)} · {modeLabel(r.mode)}</div>
               </div>
               <Dot online={r.health === 'ONLINE'} />
             </Link>

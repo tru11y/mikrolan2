@@ -78,7 +78,7 @@ function FlotteInner() {
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-64"><Input placeholder="Rechercher (min. 3)…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="w-48"><Select value={health} onChange={(e) => setHealth(e.target.value)}>
-          {HEALTHS.map((h) => <option key={h} value={h}>{h === '' ? 'Toutes les santés' : h}</option>)}
+          {HEALTHS.map((h) => <option key={h} value={h}>{h === '' ? 'Toutes les santés' : healthLabel(h)}</option>)}
         </Select></div>
       </div>
 
