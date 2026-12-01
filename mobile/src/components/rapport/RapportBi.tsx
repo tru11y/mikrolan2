@@ -4,12 +4,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { Row, Skeleton, radius, space, type, weight, withAlpha } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 import { axisTickIndexes, barHeights, growthLabel, peakIndex } from '@/src/lib/rapportPeriod';
+import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/src/lib/format';
 
 const CHART_HEIGHT = 132;
 const NUM = { fontVariant: ['tabular-nums' as const] };
 
-function amount(n: number): string {
-  return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(n).replace(/\s/g, ' ');
+function amount(n: number, lang: string | undefined): string {
+  return formatNumber(n, lang).replace(/\s/g, ' ');
 }
 
 export type ChartPoint = { label: string; revenueXof: number; sales: number };
@@ -46,6 +48,7 @@ export function RapportRevenueCard({
   emptyText: string;
 }) {
   const theme = useTheme();
+  const { i18n } = useTranslation();
   const [picked, setPicked] = useState<number | null>(null);
   const values = points.map((p) => p.revenueXof);
   const heights = barHeights(values, CHART_HEIGHT);
@@ -68,7 +71,7 @@ export function RapportRevenueCard({
               adjustsFontSizeToFit
               style={[NUM, { flexShrink: 1, color: theme.text, fontSize: 44, fontWeight: weight.heavy, letterSpacing: -1 }]}
             >
-              {amount(revenueXof)}
+              {amount(revenueXof, i18n.language)}
             </Text>
             <Text style={{ color: theme.textMuted, fontSize: type.h2, fontWeight: weight.bold }}>F</Text>
           </Row>
@@ -178,6 +181,7 @@ export function RapportPlanTable({
   labels: { plan: string; tickets: string; revenue: string; perDay: (n: string) => string };
 }) {
   const theme = useTheme();
+  const { i18n } = useTranslation();
   const head = { color: theme.textMuted, fontSize: type.caption, fontWeight: weight.bold } as const;
   return (
     <View style={{ gap: space.md }}>
@@ -201,7 +205,7 @@ export function RapportPlanTable({
                 ) : null}
               </View>
               <View style={{ width: 92, alignItems: 'flex-end' }}>
-                <Text style={[NUM, { color: theme.text, fontSize: type.bodyLg, fontWeight: weight.bold }]}>{amount(r.revenueXof)} F</Text>
+                <Text style={[NUM, { color: theme.text, fontSize: type.bodyLg, fontWeight: weight.bold }]}>{amount(r.revenueXof, i18n.language)} F</Text>
                 <Text style={[NUM, { color: theme.textMuted, fontSize: type.caption }]}>{Math.round(r.percent)} %</Text>
               </View>
             </Row>

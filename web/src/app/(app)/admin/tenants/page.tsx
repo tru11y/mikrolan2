@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@/lib/api';
 import { dateFr } from '@/lib/format';
+import { planLabel, tenantStatusLabel } from '@/lib/enumLabels';
 import { Badge, EmptyState, ErrorBox, Input, Loading, PageHeader } from '@/components/ui';
 import { AdminGuard, Table, Td, Th, Tr, statusTone } from '@/components/admin/primitives';
 import type { AdminTenant, Page } from '@/components/admin/types';
@@ -59,10 +60,10 @@ function TenantsInner() {
                   <div className="text-xs text-muted">{t.slug}</div>
                 </Td>
                 <Td>
-                  <Badge tone={statusTone(t.status)}>{t.status}</Badge>
+                  <Badge tone={statusTone(t.status)}>{tenantStatusLabel(t.status)}</Badge>
                 </Td>
                 <Td>
-                  <Badge tone={statusTone(t.plan)}>{t.plan}</Badge>
+                  <Badge tone={statusTone(t.plan)}>{planLabel(t.plan)}</Badge>
                   {t.tierName && <span className="ml-2 text-xs text-muted">{t.tierName}</span>}
                 </Td>
                 <Td>{t.userCount}</Td>

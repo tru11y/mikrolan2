@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost, extractErrorMessage } from '@/lib/api';
 import { Badge, Button, Card, EmptyState, ErrorBox, Input, Loading, PageHeader } from '@/components/ui';
 import { dateFr } from '@/lib/format';
+import { ticketStatusLabel } from '@/lib/enumLabels';
 
 type Page<T> = { items: T[]; nextCursor: string | null };
 
@@ -102,7 +103,7 @@ export default function SupportPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-medium text-fg">{t.subject}</span>
-                    <Badge tone={statusTone(t.status)}>{t.status}</Badge>
+                    <Badge tone={statusTone(t.status)}>{ticketStatusLabel(t.status)}</Badge>
                   </div>
                   <div className="mt-1 text-xs text-muted">
                     {t._count.messages} message{t._count.messages > 1 ? 's' : ''} · {dateFr(t.updatedAt)}
@@ -209,7 +210,7 @@ function TicketThread({ ticketId }: { ticketId: string }) {
     <Card>
       <div className="mb-4 flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold text-fg">{ticket.data.subject}</h2>
-        <Badge tone={statusTone(ticket.data.status)}>{ticket.data.status}</Badge>
+        <Badge tone={statusTone(ticket.data.status)}>{ticketStatusLabel(ticket.data.status)}</Badge>
       </div>
 
       <div className="space-y-3">

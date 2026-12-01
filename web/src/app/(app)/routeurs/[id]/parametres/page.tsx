@@ -175,6 +175,7 @@ export default function RouterParametresPage() {
         <Button onClick={() => saveGeneral.mutate()} loading={saveGeneral.isPending}>
           Enregistrer
         </Button>
+        {saveGeneral.isSuccess && <div className="text-sm text-success">Modifications enregistrées.</div>}
       </Card>
 
       {/* Identifiants */}
@@ -206,6 +207,7 @@ export default function RouterParametresPage() {
         >
           Mettre à jour les identifiants
         </Button>
+        {saveCredentials.isSuccess && <div className="text-sm text-success">Identifiants mis à jour.</div>}
       </Card>
 
       {/* Modèle de ticket */}
@@ -235,6 +237,7 @@ export default function RouterParametresPage() {
         <Button onClick={() => saveTemplate.mutate()} loading={saveTemplate.isPending}>
           Enregistrer le modèle
         </Button>
+        {saveTemplate.isSuccess && <div className="text-sm text-success">Modèle enregistré.</div>}
       </Card>
 
       {/* Accès distant */}
@@ -261,6 +264,8 @@ export default function RouterParametresPage() {
             Révoquer
           </Button>
         </div>
+        {activate.isSuccess && <div className="text-sm text-success">Accès distant activé.</div>}
+        {revoke.isSuccess && <div className="text-sm text-success">Accès distant révoqué.</div>}
       </Card>
 
       {/* Zone danger */}

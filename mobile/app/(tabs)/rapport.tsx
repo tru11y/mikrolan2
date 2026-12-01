@@ -61,7 +61,7 @@ export default function RapportScreen() {
   useBackToDashboard();
   const toast = useToast();
   const theme = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { routerId } = useLocalSearchParams<{ routerId?: string }>();
   const { activeRouterId } = useActiveRouter();
   const navHeight = useBottomNavHeight();
@@ -194,7 +194,7 @@ export default function RapportScreen() {
 
   const salesCount = overview.data?.salesCount ?? 0;
   const summary = salesCount
-    ? `${t('rapport.ticketsCount', { count: salesCount })} · ${t('rapport.avgBasketInline', { amount: fmtXof(overview.data?.averageSaleXof ?? 0) })}`
+    ? `${t('rapport.ticketsCount', { count: salesCount })} · ${t('rapport.avgBasketInline', { amount: fmtXof(overview.data?.averageSaleXof ?? 0, i18n.language) })}`
     : t('rapport.ticketsCount', { count: 0 });
   const toDate = overview.data?.comparison === 'to_date';
   const comparisonText = singleDay
@@ -279,7 +279,7 @@ export default function RapportScreen() {
                 points={points}
                 hourly={singleDay}
                 peakPrefix={t(singleDay ? 'rapport.peakHour' : 'rapport.peakDay')}
-                describePoint={(p) => `${p.label} · ${fmtXof(p.revenueXof)} · ${t('rapport.ticketsCount', { count: p.sales })}`}
+                describePoint={(p) => `${p.label} · ${fmtXof(p.revenueXof, i18n.language)} · ${t('rapport.ticketsCount', { count: p.sales })}`}
                 emptyText={t('rapport.noChartData')}
               />
             </FadeIn>

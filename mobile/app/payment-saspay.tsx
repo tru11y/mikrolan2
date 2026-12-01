@@ -25,6 +25,7 @@ import {
   space,
   type,
   useToast,
+  withAlpha,
 } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 
@@ -271,18 +272,18 @@ export default function PaymentSaspayScreen() {
         {status === 'SUCCESS' ? (
           <View
             style={{
-              backgroundColor: '#dcfce7',
+              backgroundColor: withAlpha(theme.success, 0.15),
               borderRadius: radius.lg,
               padding: space.xl,
               gap: space.md,
               alignItems: 'center',
             }}
           >
-            <Ionicons name="checkmark-circle" size={48} color="#16a34a" />
+            <Ionicons name="checkmark-circle" size={48} color={theme.success} />
             <Title>{t('saspay.success')}</Title>
             <Text
               style={{
-                color: '#166534',
+                color: theme.success,
                 fontSize: type.body,
                 textAlign: 'center',
               }}
@@ -296,14 +297,14 @@ export default function PaymentSaspayScreen() {
         {status === 'FAILED' || status === 'CANCELLED' || status === 'EXPIRED' ? (
           <View
             style={{
-              backgroundColor: '#fee2e2',
+              backgroundColor: withAlpha(theme.danger, 0.15),
               borderRadius: radius.lg,
               padding: space.xl,
               gap: space.md,
               alignItems: 'center',
             }}
           >
-            <Ionicons name="close-circle" size={48} color="#dc2626" />
+            <Ionicons name="close-circle" size={48} color={theme.danger} />
             <Title>
               {status === 'CANCELLED'
                 ? t('saspay.cancelled')
@@ -313,7 +314,7 @@ export default function PaymentSaspayScreen() {
             </Title>
             <Text
               style={{
-                color: '#991b1b',
+                color: theme.danger,
                 fontSize: type.body,
                 textAlign: 'center',
               }}

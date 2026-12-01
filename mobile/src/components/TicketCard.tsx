@@ -39,10 +39,10 @@ export function TicketCard({
   return (
     <View
       style={{
-        backgroundColor: '#FFFFFF',
+        backgroundColor: theme.surface,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: '#E2E8F0',
+        borderColor: theme.border,
         overflow: 'hidden',
       }}
     >
@@ -58,6 +58,7 @@ export function TicketCard({
           gap: 6,
         }}
       >
+        {/* Dark ink on the fixed-orange band: stays readable in both themes. */}
         <View
           style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: '#0F172A' }}
         />
@@ -91,9 +92,9 @@ export function TicketCard({
         {/* Code box */}
         <View
           style={{
-            backgroundColor: '#F8FAFC',
+            backgroundColor: theme.bg,
             borderWidth: 2,
-            borderColor: '#0F172A',
+            borderColor: theme.text,
             borderRadius: 12,
             paddingHorizontal: 14,
             paddingVertical: compact ? 8 : 12,
@@ -104,7 +105,7 @@ export function TicketCard({
         >
           <Text
             style={{
-              color: '#64748B',
+              color: theme.textMuted,
               fontSize: 10,
               fontWeight: '700',
               letterSpacing: 1,
@@ -118,7 +119,7 @@ export function TicketCard({
           >
             <Text
               style={{
-                color: '#0F172A',
+                color: theme.text,
                 fontSize: compact ? 17 : 24,
                 fontWeight: '900',
                 fontFamily: theme.mono,
@@ -130,7 +131,7 @@ export function TicketCard({
             <Ionicons
               name={copied ? 'checkmark' : 'copy-outline'}
               size={16}
-              color={copied ? '#059669' : '#334155'}
+              color={copied ? theme.success : theme.textMuted}
             />
           </Pressable>
         </View>
@@ -139,21 +140,21 @@ export function TicketCard({
         <View
           style={{
             flexDirection: 'row',
-            backgroundColor: '#F1F5F9',
+            backgroundColor: theme.surfaceAlt,
             borderRadius: 12,
             padding: 10,
             width: '100%',
           }}
         >
           <View style={{ flex: 1 }}>
-            <Text style={{ color: '#64748B', fontSize: 10 }}>DURÉE</Text>
-            <Text style={{ color: '#0F172A', fontSize: 12, fontWeight: '700' }}>
+            <Text style={{ color: theme.textMuted, fontSize: 10 }}>DURÉE</Text>
+            <Text style={{ color: theme.text, fontSize: 12, fontWeight: '700' }}>
               {durationLabel}
             </Text>
           </View>
-          <View style={{ flex: 1, borderLeftWidth: 1, borderLeftColor: '#CBD5E1', paddingLeft: 8 }}>
-            <Text style={{ color: '#64748B', fontSize: 10 }}>PRIX</Text>
-            <Text style={{ color: '#059669', fontSize: 12, fontWeight: '700' }}>
+          <View style={{ flex: 1, borderLeftWidth: 1, borderLeftColor: theme.border, paddingLeft: 8 }}>
+            <Text style={{ color: theme.textMuted, fontSize: 10 }}>PRIX</Text>
+            <Text style={{ color: theme.success, fontSize: 12, fontWeight: '700' }}>
               {priceXof.toLocaleString('fr-FR')} FCFA
             </Text>
           </View>
@@ -161,9 +162,10 @@ export function TicketCard({
 
         {/* QR */}
         <View style={{ alignItems: 'center', gap: 6 }}>
+          {/* QR stays fixed dark-on-white so scanners read it reliably in any theme. */}
           <QRCode value={code} size={qrSize} backgroundColor="#FFFFFF" color="#0F172A" />
           {!compact ? (
-            <Text style={{ color: '#64748B', fontSize: 10 }}>
+            <Text style={{ color: theme.textMuted, fontSize: 10 }}>
               Scannez le QR Code pour vous connecter
             </Text>
           ) : null}
@@ -173,7 +175,7 @@ export function TicketCard({
           <View
             style={{
               borderTopWidth: 1,
-              borderTopColor: '#CBD5E1',
+              borderTopColor: theme.border,
               borderStyle: 'dashed',
               paddingTop: 10,
               width: '100%',
@@ -181,11 +183,11 @@ export function TicketCard({
             }}
           >
             {createdAt ? (
-              <Text style={{ color: '#64748B', fontSize: 11 }}>
+              <Text style={{ color: theme.textMuted, fontSize: 11 }}>
                 Généré le : {createdAt.toLocaleString('fr-FR')}
               </Text>
             ) : null}
-            <Text style={{ color: '#64748B', fontSize: 10, fontStyle: 'italic' }}>
+            <Text style={{ color: theme.textMuted, fontSize: 10, fontStyle: 'italic' }}>
               Rendez-vous sur la page de connexion WiFi pour saisir votre code.
             </Text>
           </View>
