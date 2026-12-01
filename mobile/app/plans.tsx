@@ -20,6 +20,7 @@ import {
   type RouterProfile,
 } from '@/src/services/mikrotik-lan/hotspotLan';
 import { useTranslation } from 'react-i18next';
+import { formatNumber } from '@/src/lib/format';
 import { describeError, type FieldErrors } from '@/src/lib/errors';
 import {
   Button,
@@ -55,7 +56,7 @@ export default function PlansScreen() {
     routerId: string;
     onboarding?: string;
   }>();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const qc = useQueryClient();
   const toast = useToast();
@@ -372,7 +373,7 @@ export default function PlansScreen() {
                 borderRadius: 14, paddingVertical: 12,
               }}>
                 <Text style={{ color: theme.success, fontSize: 20, fontWeight: weight.heavy, fontFamily: theme.mono }}>
-                  {Math.round(query.data!.reduce((s, p) => s + p.priceXof, 0) / query.data!.length).toLocaleString('fr-FR')}
+                  {formatNumber(Math.round(query.data!.reduce((s, p) => s + p.priceXof, 0) / query.data!.length), i18n.language)}
                 </Text>
                 <Text style={{ color: theme.textMuted, fontSize: 10 }}>{t('plans.avgPrice')}</Text>
               </View>

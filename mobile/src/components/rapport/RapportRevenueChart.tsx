@@ -15,7 +15,7 @@ export const RapportRevenueChart = memo(function RapportRevenueChart({
   chartWidth: number;
 }) {
   const theme = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   if (!timeSeries.length) return <Empty icon="bar-chart-outline" text={t('rapport.noChartData')} />;
 
@@ -24,7 +24,7 @@ export const RapportRevenueChart = memo(function RapportRevenueChart({
   const data = timeSeries.map((d) => ({
     value: d.revenueXof,
     label: fmtDay(d.date),
-    dataPointText: d.revenueXof > 0 ? fmtXof(d.revenueXof) : undefined,
+    dataPointText: d.revenueXof > 0 ? fmtXof(d.revenueXof, i18n.language) : undefined,
   }));
 
   return (
@@ -66,7 +66,7 @@ export const RapportRevenueChart = memo(function RapportRevenueChart({
                 borderColor: theme.border,
               }}>
                 <Text style={{ color: theme.success, fontSize: 12, fontWeight: '700', fontFamily: theme.mono }}>
-                  {fmtXof(items[0]?.value ?? 0)}
+                  {fmtXof(items[0]?.value ?? 0, i18n.language)}
                 </Text>
               </View>
             ),

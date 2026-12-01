@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { type AnalyticsRouterSummary } from '@/src/lib/api';
 import { fmtGrowth } from '@/src/lib/analyticsFormat';
+import { useTranslation } from 'react-i18next';
 import { Mono, Press, Row, withAlpha } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 import { fmtXof } from './shared';
@@ -17,6 +18,7 @@ export const RapportRouterCard = memo(function RapportRouterCard({
   t: (key: string, opts?: Record<string, unknown>) => string;
 }) {
   const theme = useTheme();
+  const { i18n } = useTranslation();
   const growth = fmtGrowth(r.growthPercent);
   const growthColor = r.growthPercent == null ? theme.textMuted : r.growthPercent >= 0 ? theme.success : theme.danger;
   return (
@@ -39,7 +41,7 @@ export const RapportRouterCard = memo(function RapportRouterCard({
           </View>
         </Row>
         <View style={{ alignItems: 'flex-end', gap: 2 }}>
-          <Mono style={{ color: theme.success, fontSize: 14, fontWeight: '800' }}>{fmtXof(r.revenueXof)}</Mono>
+          <Mono style={{ color: theme.success, fontSize: 14, fontWeight: '800' }}>{fmtXof(r.revenueXof, i18n.language)}</Mono>
           {growth ? <Text style={{ color: growthColor, fontSize: 11, fontWeight: '700' }}>{growth}</Text> : null}
         </View>
       </Row>
