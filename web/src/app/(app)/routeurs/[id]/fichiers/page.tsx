@@ -82,7 +82,7 @@ export default function RouterFichiersPage() {
                     {b.plan.name} · {xof(b.plan.priceXof)} · {dateFr(b.createdAt)}
                   </div>
                   <div className="mt-1 text-xs text-muted">
-                    {b.provisionedCount} disponible(s) · {b.voucherCount} en base ·{' '}
+                    {b.provisionedCount} disponible(s) · {b.voucherCount} enregistré(s) ·{' '}
                     {b.quantity} demandé(s)
                   </div>
                 </div>
