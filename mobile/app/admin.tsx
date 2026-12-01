@@ -105,7 +105,11 @@ export default function AdminScreen() {
 
         <View>
           <Label>{t('admin.section')}</Label>
-          <Row style={{ gap: space.sm, alignItems: 'stretch' }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: space.sm, alignItems: 'stretch' }}
+          >
             {TABS.map((tb) => {
               const active = tab === tb.key;
               const badge = tb.key === 'demandes' && pendingCount > 0 ? pendingCount : null;
@@ -117,10 +121,11 @@ export default function AdminScreen() {
                   onPress={() => setTab(tb.key)}
                   scaleTo={0.95}
                   style={{
-                    flex: 1,
+                    minWidth: 72,
                     backgroundColor: active ? withAlpha(theme.primary, 0.1) : theme.surfaceAlt,
                     borderRadius: radius.md,
                     paddingVertical: space.sm + 2,
+                    paddingHorizontal: space.sm,
                     alignItems: 'center',
                     gap: 3,
                   }}
@@ -153,6 +158,7 @@ export default function AdminScreen() {
                     ) : null}
                   </View>
                   <Text
+                    numberOfLines={1}
                     style={{
                       color: active ? theme.primary : theme.textMuted,
                       fontSize: type.micro - 1,
@@ -164,7 +170,7 @@ export default function AdminScreen() {
                 </Press>
               );
             })}
-          </Row>
+          </ScrollView>
         </View>
 
         {tab === 'apercu' ? <AdminOverviewTab /> : null}
