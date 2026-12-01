@@ -39,7 +39,7 @@ function InvoiceRow({ item }: { item: InvoiceHistoryItem }) {
     >
       <View style={{ flex: 1 }}>
         <Text style={{ color: theme.text, fontWeight: '600', fontSize: 15 }}>
-          {item.tier?.name ?? 'Facture'}
+          {item.tier?.name ?? t('paymentHistory.invoiceFallback')}
         </Text>
         <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>
           {date} · {billingPeriodLabel(t, item.billingPeriod)}
@@ -97,7 +97,7 @@ export default function PaymentHistoryScreen() {
           <Ionicons name="arrow-back" size={24} color={theme.text} />
         </Pressable>
         <Text style={{ color: theme.text, fontSize: 20, fontWeight: '700' }}>
-          Historique des paiements
+          {t('paymentHistory.title')}
         </Text>
       </View>
 
@@ -126,7 +126,7 @@ export default function PaymentHistoryScreen() {
                   marginTop: 12,
                 }}
               >
-                Aucune facture
+                {t('paymentHistory.empty')}
               </Text>
             </View>
           ) : null

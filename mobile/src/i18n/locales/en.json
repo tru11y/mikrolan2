@@ -57,6 +57,11 @@
     "upgradeToPro": "Upgrade to PRO",
     "account": "Account"
   },
+  "paymentHistory": {
+    "title": "Payment history",
+    "empty": "No invoice",
+    "invoiceFallback": "Invoice"
+  },
   "login": {
     "welcome": "Welcome",
     "subtitle": "Manage your MikroTik routers with ease",
@@ -567,6 +572,7 @@
     "platformSubtitle": "Accounts, subscriptions and pricing",
     "section": "Section",
     "overview": "Overview",
+    "fleet": "Fleet",
     "requests": "Requests",
     "accounts": "Accounts",
     "sav": "Support",
@@ -643,6 +649,9 @@
   },
   "support": {
     "title": "Support",
+    "ticketA11y": "Ticket {{subject}}",
+    "supportBadge": "Support",
+    "ticketFallback": "Ticket",
     "myTickets": "My tickets",
     "whatsapp": "Message us on WhatsApp",
     "newTicket": "+ New",
@@ -1296,6 +1305,7 @@
   },
   "routerLinks": {
     "title": "Router links",
+    "menuSubtitle": "One Wi‑Fi ticket valid across several routers",
     "lockedTitle": "Pool your routers",
     "lockedBody": "Link two or more routers so a single Wi‑Fi ticket works across all of them, with a shared quota (data / time). Included in the Enterprise plan.",
     "seePlans": "See plans",
