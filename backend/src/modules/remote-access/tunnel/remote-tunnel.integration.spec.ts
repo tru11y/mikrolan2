@@ -281,6 +281,33 @@ describe('Remote tunnel — integration (real HTTP + ws + TCP echo)', () => {
     expect(code).toBe(CloseCode.REPLACED);
   });
 
+  it('maps REVOKED to its own close code (4410), not WINDOW_EXPIRED', async () => {
+    const ticket = await issue();
+    const c = await connect();
+    c.send(encodeHello(ticket));
+    await c.next(); // READY
+    registry.closeByPeer('peer-1', RemoteTunnelCloseReason.REVOKED);
+    expect(await c.waitClose()).toBe(CloseCode.REVOKED);
+  });
+
+  it('maps ERROR to INTERNAL_ERROR (1011), not WINDOW_EXPIRED', async () => {
+    const ticket = await issue();
+    const c = await connect();
+    c.send(encodeHello(ticket));
+    await c.next(); // READY
+    registry.closeByPeer('peer-1', RemoteTunnelCloseReason.ERROR);
+    expect(await c.waitClose()).toBe(CloseCode.INTERNAL_ERROR);
+  });
+
+  it('maps CLOSED_BY_USER to NORMAL_CLOSURE (1000), not WINDOW_EXPIRED', async () => {
+    const ticket = await issue();
+    const c = await connect();
+    c.send(encodeHello(ticket));
+    await c.next(); // READY
+    registry.closeByPeer('peer-1', RemoteTunnelCloseReason.CLOSED_BY_USER);
+    expect(await c.waitClose()).toBe(CloseCode.NORMAL_CLOSURE);
+  });
+
   it('cuts the session when the access window (expiresAt) elapses', async () => {
     const ticket = await issue(new Date(Date.now() + 400));
     const c = await connect();

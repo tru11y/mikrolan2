@@ -29,6 +29,10 @@ export type FrameType = (typeof FrameType)[keyof typeof FrameType];
  * le client mobile. `BACKEND_CONNECT_FAILED` n'est qu'un code OPEN_ERR.
  */
 export const CloseCode = {
+  // Fermeture normale demandée par l'utilisateur/le client (RFC 6455 1000).
+  NORMAL_CLOSURE: 1000,
+  // Erreur interne inattendue côté serveur (RFC 6455 1011).
+  INTERNAL_ERROR: 1011,
   TICKET_INVALID: 4401,
   IP_MISMATCH: 4403,
   WINDOW_EXPIRED: 4408,
