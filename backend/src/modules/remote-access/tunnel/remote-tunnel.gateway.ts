@@ -370,8 +370,10 @@ class TunnelConnection {
         return CloseCode.IP_MISMATCH;
       case RemoteTunnelCloseReason.EXPIRED:
         return CloseCode.WINDOW_EXPIRED;
-      default:
-        return CloseCode.WINDOW_EXPIRED;
+      case RemoteTunnelCloseReason.CLOSED_BY_USER:
+        return CloseCode.NORMAL_CLOSURE;
+      case RemoteTunnelCloseReason.ERROR:
+        return CloseCode.INTERNAL_ERROR;
     }
   }
 

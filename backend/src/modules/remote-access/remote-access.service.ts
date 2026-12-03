@@ -380,9 +380,12 @@ export class RemoteAccessService {
       peer.accessOpenUntil !== null &&
       peer.accessOpenUntil.getTime() > Date.now();
     // En TUNNEL, accessUrls reste null (l'accès passe par le tunnel WSS, pas
-    // par des ports publics) : jamais de ticket exposé ici.
+    // par des ports publics) : jamais de ticket exposé ici. Le défaut DB de la
+    // colonne est DIRECT (@default(DIRECT)) ; on teste donc != TUNNEL plutôt que
+    // == DIRECT pour que les fenêtres ouvertes avant l'ajout du champ (accessMode
+    // null/unset) retombent sur DIRECT au lieu de masquer l'accès direct.
     const accessUrls =
-      peer.status === 'ACTIVE' && windowOpen && peer.accessMode === AccessMode.DIRECT
+      peer.status === 'ACTIVE' && windowOpen && peer.accessMode !== AccessMode.TUNNEL
         ? this.buildAccessUrls(peer.allocatedPort)
         : null;
 
