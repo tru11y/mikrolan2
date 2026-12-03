@@ -69,6 +69,24 @@ describe('RemoteAccessService access window', () => {
     expect((await expired.run(() => expired.service.status('r1')) as any).accessUrls).toBeNull();
   });
 
+  it('status : accessMode null (fenêtre ouverte avant l’ajout du champ) retombe sur DIRECT', async () => {
+    const legacy = build({
+      accessMode: null as never,
+      accessSourceIp: '1.1.1.1',
+      accessOpenUntil: new Date(Date.now() + 60_000),
+    });
+    expect((await legacy.run(() => legacy.service.status('r1')) as any).accessUrls.webfig.port).toBe(41_000);
+  });
+
+  it('status : accessMode TUNNEL → accessUrls null malgré la fenêtre', async () => {
+    const tun = build({
+      accessMode: 'TUNNEL',
+      accessSourceIp: '1.1.1.1',
+      accessOpenUntil: new Date(Date.now() + 60_000),
+    });
+    expect((await tun.run(() => tun.service.status('r1')) as any).accessUrls).toBeNull();
+  });
+
   it('openAccess : DNAT restreint à l’IP, fenêtre persistée avec expiration', async () => {
     const { service, wg, prisma, run } = build();
     const res = await run(() => service.openAccess('r1', 'u1', '203.0.113.7', 15));
