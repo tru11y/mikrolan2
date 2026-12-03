@@ -38,6 +38,9 @@ export interface PortalView {
 export interface TicketOrderView {
   orderToken: string;
   status: TicketOrderStatus;
+  tenantName: string;
+  /** Pour proposer un nouvel achat ; absent si le portail a été fermé entre-temps. */
+  portalToken: string | null;
   planName: string;
   amountXof: number;
   /** Où envoyer l'acheteur pour payer ; absent une fois la commande sortie de PENDING. */
@@ -58,6 +61,8 @@ const ORDER_VIEW_SELECT = {
   planId: true,
   paymentMethod: true,
   plan: { select: { name: true } },
+  tenant: { select: { name: true } },
+  router: { select: { portalToken: true } },
 } satisfies Prisma.TicketOrderSelect;
 
 type OrderRow = Prisma.TicketOrderGetPayload<{ select: typeof ORDER_VIEW_SELECT }>;
@@ -69,6 +74,8 @@ function toView(
   return {
     orderToken: row.publicToken,
     status: row.status,
+    tenantName: row.tenant.name,
+    portalToken: row.router.portalToken,
     planName: row.plan.name,
     amountXof: row.amountXof,
     paymentUrl: row.status === TicketOrderStatus.PENDING ? row.paymentUrl : null,

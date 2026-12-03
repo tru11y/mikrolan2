@@ -48,6 +48,8 @@ function makeService(overrides: { portalBaseUrl?: string; onlineTicketSales?: bo
       planId: stored.planId,
       paymentMethod: stored.paymentMethod,
       plan: { name: '1 heure' },
+      tenant: { name: 'Open +' },
+      router: { portalToken: PORTAL_TOKEN },
     };
   const prisma = {
     router: { findFirst: jest.fn().mockResolvedValue(ROUTER) },

@@ -7,6 +7,7 @@ import { JekoWebhookController } from './jeko-webhook.controller';
 import { MerchantAccountController } from './merchant-account.controller';
 import { MerchantAccountService } from './merchant-account.service';
 import { PortalController } from './portal.controller';
+import { PortalPageController } from './portal-page.controller';
 import { PortalService } from './portal.service';
 import { PublicPortalController } from './public-portal.controller';
 import { TicketFulfillmentService } from './ticket-fulfillment.service';
@@ -19,6 +20,7 @@ import { TicketOrderService } from './ticket-order.service';
     MerchantAccountController,
     PortalController,
     PublicPortalController,
+    PortalPageController,
     JekoWebhookController,
   ],
   providers: [
