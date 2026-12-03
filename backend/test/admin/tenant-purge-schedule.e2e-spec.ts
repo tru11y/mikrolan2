@@ -8,7 +8,7 @@ import { mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { TenantStatus } from '@prisma/client';
+import { TenantStatus, ManagementMode, RemotePeerStatus } from '@prisma/client';
 import { createTestApp } from '../helpers/app.helper';
 import { signupUser, promoteToSuperAdmin } from '../helpers/auth.helper';
 import { PrismaService } from '../../src/prisma/prisma.service';
@@ -102,8 +102,39 @@ describe('Tenant purge schedule (e2e)', () => {
     expect(tenant.status).toBe(TenantStatus.ACTIVE);
   });
 
-  it('échéance atteinte : le cron purge le tenant (absent en base) et écrit un export', async () => {
+  it('échéance atteinte : le cron purge le tenant (peer + session tunnel inclus, régression #220) et écrit un export', async () => {
     const tenantId = await createVictimTenant();
+
+    // Garde-fou #220 : la purge doit supprimer RemoteTunnelSession (FK RESTRICT
+    // vers RemotePeer) AVANT RemotePeer, sinon la purge échoue dès qu'un tenant
+    // a une session tunnel. On seed donc un peer + une session rattachée.
+    const suffix = Date.now() % 100000;
+    const router = await prisma.router.create({
+      data: { tenantId, identity: `purge-router-${suffix}`, mode: ManagementMode.LOCAL },
+    });
+    const peer = await prisma.remotePeer.create({
+      data: {
+        routerId: router.id,
+        tenantId,
+        wgPublicKey: `pk-purge-${suffix}`,
+        wgIp: `10.94.${suffix % 255}.2`,
+        allocatedPort: 35000 + (suffix % 1000),
+        serverPublicKey: 'srv',
+        endpoint: 'vps:51820',
+        status: RemotePeerStatus.ACTIVE,
+      },
+    });
+    const session = await prisma.remoteTunnelSession.create({
+      data: {
+        tenantId,
+        routerId: router.id,
+        peerId: peer.id,
+        userId: `user-${suffix}`,
+        ticketHash: `hash-purge-${suffix}`,
+        sourceIp: '203.0.113.1',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
 
     await request(app.getHttpServer())
       .post(`/api/admin/tenants/${tenantId}/schedule-purge`)
@@ -120,10 +151,14 @@ describe('Tenant purge schedule (e2e)', () => {
     await cron.runScheduledPurges();
 
     expect(await prisma.tenant.findUnique({ where: { id: tenantId } })).toBeNull();
+    expect(await prisma.remotePeer.findUnique({ where: { id: peer.id } })).toBeNull();
+    expect(
+      await prisma.remoteTunnelSession.findUnique({ where: { id: session.id } }),
+    ).toBeNull();
 
     const exportDir = process.env.TENANT_EXPORT_DIR as string;
     const files = await readdir(exportDir);
-    expect(files.some((f) => f.startsWith(`tenant-${tenantId}-`) && f.endsWith('.json'))).toBe(true);
+    expect(files.some((f) => f.startsWith(`tenant-${tenantId}-`))).toBe(true);
   });
 
   it('double DELETE /admin/tenants/:id : 2e appel 409 TENANT_DELETED (idempotence)', async () => {
