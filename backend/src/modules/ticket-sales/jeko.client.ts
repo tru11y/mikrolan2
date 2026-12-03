@@ -84,7 +84,19 @@ export class JekoClient {
 
   /** Lecture seule : confirme que les clés ouvrent bien ce magasin, sans créer de paiement. */
   async verifyStore(keys: JekoApiKeys, storeId: string): Promise<void> {
-    await this.call(keys, 'GET', `/partner_api/stores/${encodeURIComponent(storeId)}`);
+    const body = await this.call(keys, 'GET', '/partner_api/stores');
+    const stores = Array.isArray(body)
+      ? body
+      : Object.values(body as Record<string, unknown>).find(Array.isArray);
+    if (!stores) throw providerUnavailable('Réponse inattendue du prestataire.');
+    if (!stores.some((s) => (s as { id?: unknown } | null)?.id === storeId)) {
+      throw new BusinessException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        ErrorCode.MERCHANT_ACCOUNT_REJECTED,
+        'Le prestataire de paiement refuse les clés ou le magasin enregistrés.',
+        { providerError: 'store_not_found' },
+      );
+    }
   }
 
   private async call(
