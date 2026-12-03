@@ -28,4 +28,13 @@ export class MetricsController {
   ) {
     return this.metrics.recentClients(query);
   }
+
+  // Santé opérationnelle des chemins critiques (RADIUS, paiements, tunnel).
+  // Réservé ADMIN+ : le @Roles au niveau méthode prime sur le MEMBER de la
+  // classe (RolesGuard.getAllAndOverride([handler, class])).
+  @Roles(UserRole.ADMIN)
+  @Get('health')
+  health() {
+    return this.metrics.health();
+  }
 }
