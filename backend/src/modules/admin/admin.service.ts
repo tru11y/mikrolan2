@@ -269,7 +269,7 @@ export class AdminService {
     });
     if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
     if (id === actor.tenantId) {
-      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_SUSPEND, 'Impossible de supprimer son propre compte.');
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_DELETE, 'Impossible de supprimer son propre compte.');
     }
     await this.tenantPurge.purgeTenant(id);
     // Tracé sur le tenant de l'administrateur : la ligne du compte purgé n'existe plus.
