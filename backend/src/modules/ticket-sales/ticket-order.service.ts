@@ -208,12 +208,24 @@ export class TicketOrderService {
         payerPhone: dto.payerPhone,
       });
     } catch (err) {
+      const rejected =
+        err instanceof BusinessException && err.errorCode === ErrorCode.MERCHANT_ACCOUNT_REJECTED;
+      const refused = rejected || (err instanceof BusinessException && err.context?.refused === true);
+      // Refus net : aucun paiement n'existe. Sinon (délai, panne, réponse illisible) le
+      // paiement a pu être créé : la commande reste PENDING et expirera d'elle-même.
+      // Dans les deux cas la clé est libérée pour qu'un nouvel essai crée une commande neuve.
       await this.prisma.ticketOrder.update({
         where: { id },
-        data: { status: TicketOrderStatus.FAILED },
+        data: {
+          idempotencyKey: `${idempotencyKey}:${id}`,
+          ...(refused ? { status: TicketOrderStatus.FAILED } : {}),
+        },
       });
+      if (!refused) {
+        this.logger.error({ errorCode: 'TICKET_ORDER_PAYMENT_UNCERTAIN', orderId: id });
+      }
       // Clés du tenant refusées : l'acheteur n'a pas à connaître la cause.
-      if (err instanceof BusinessException && err.errorCode === ErrorCode.MERCHANT_ACCOUNT_REJECTED) {
+      if (rejected) {
         this.logger.warn(`Merchant keys rejected for tenant ${router.tenantId}`);
         throw portalUnavailable();
       }
@@ -257,8 +269,16 @@ export class TicketOrderService {
           link: { authMode: RouterLinkAuthMode.RADIUS, status: RouterLinkStatus.ACTIVE },
         },
         select: { linkId: true },
+        orderBy: { createdAt: 'asc' },
       });
-      if (radius) return true;
+      // Même règle que la génération : le ticket passe par RADIUS dès qu'un lien existe,
+      // et n'est distribuable que si tous les routeurs du lien sont provisionnés.
+      if (radius) {
+        const pending = await this.prisma.routerLinkMember.count({
+          where: { linkId: radius.linkId, radiusReadyAt: null },
+        });
+        return pending === 0;
+      }
     }
     if (mode !== ManagementMode.REMOTE) return false;
     const peer = await this.prisma.remotePeer.findFirst({

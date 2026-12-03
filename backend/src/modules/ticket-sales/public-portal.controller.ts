@@ -20,20 +20,24 @@ function requireToken(token: string, errorCode: string): string {
   return token;
 }
 
-/** Parcours d'achat du client final : pas de compte, pas de session. */
+/**
+ * Parcours d'achat du client final : pas de compte, pas de session. Les limites
+ * sont larges car tous les clients d'un hotspot sortent par la même adresse IP ;
+ * la protection repose sur des jetons de 192 bits et plus.
+ */
 @Public()
 @Controller('public')
 export class PublicPortalController {
   constructor(private readonly orders: TicketOrderService) {}
 
   @Get('portal/:portalToken')
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Throttle({ default: { limit: 300, ttl: 60_000 } })
   getPortal(@Param('portalToken') portalToken: string) {
     return this.orders.getPortal(requireToken(portalToken, ErrorCode.PORTAL_NOT_FOUND));
   }
 
   @Post('portal/:portalToken/orders')
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   createOrder(
     @Param('portalToken') portalToken: string,
     @Body(new ZodValidationPipe(createTicketOrderSchema)) dto: CreateTicketOrderDto,
@@ -55,7 +59,7 @@ export class PublicPortalController {
 
   // La page d'attente interroge cette route toutes les quelques secondes.
   @Get('orders/:orderToken')
-  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   getOrder(@Param('orderToken') orderToken: string) {
     return this.orders.getOrder(requireToken(orderToken, ErrorCode.TICKET_ORDER_NOT_FOUND));
   }

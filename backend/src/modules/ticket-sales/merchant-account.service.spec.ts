@@ -19,6 +19,7 @@ const crypto = {
 
 function makeService() {
   const prisma = {
+    ticketOrder: { count: jest.fn().mockResolvedValue(0) },
     merchantAccount: {
       findUnique: jest.fn(),
       upsert: jest.fn().mockImplementation(({ create }) =>
@@ -131,6 +132,18 @@ describe('MerchantAccountService', () => {
     await expect(service.remove('t1', 'u1')).rejects.toMatchObject({
       status: HttpStatus.NOT_FOUND,
     });
+  });
+
+  it('refuse la suppression tant que des paiements sont en cours', async () => {
+    const { service, prisma } = makeService();
+    prisma.ticketOrder.count.mockResolvedValue(2);
+
+    await expect(service.remove('t1', 'u1')).rejects.toMatchObject({
+      status: HttpStatus.CONFLICT,
+      errorCode: ErrorCode.MERCHANT_ACCOUNT_HAS_PENDING_ORDERS,
+    });
+    expect(prisma.merchantAccount.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.ticketOrder.count.mock.calls[0][0].where).toMatchObject({ tenantId: 't1' });
   });
 
   it('remove ne supprime que le compte du tenant', async () => {

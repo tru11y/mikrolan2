@@ -51,7 +51,10 @@ function makeService(overrides: { portalBaseUrl?: string; onlineTicketSales?: bo
     };
   const prisma = {
     router: { findFirst: jest.fn().mockResolvedValue(ROUTER) },
-    routerLinkMember: { findFirst: jest.fn().mockResolvedValue(null) },
+    routerLinkMember: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(0),
+    },
     remotePeer: { findFirst: jest.fn().mockResolvedValue({ id: 'peer-1' }) },
     voucher: { findFirst: jest.fn().mockResolvedValue({ code: 'AB12CD', password: 'AB12CD' }) },
     plan: {
@@ -192,7 +195,25 @@ describe('TicketOrderService', () => {
       expect(jeko.createPaymentRequest).not.toHaveBeenCalled();
     });
 
-    it('marque la commande FAILED quand le prestataire refuse le paiement', async () => {
+    it('marque la commande FAILED et libère la clé quand le prestataire refuse le paiement', async () => {
+      const { service, prisma, jeko } = makeService();
+      jeko.createPaymentRequest.mockRejectedValue(
+        new BusinessException(HttpStatus.BAD_GATEWAY, ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE, 'x', {
+          refused: true,
+        }),
+      );
+
+      await expect(service.createOrder(PORTAL_TOKEN, DTO, IDEM_KEY)).rejects.toMatchObject({
+        status: HttpStatus.BAD_GATEWAY,
+      });
+      const failedId = prisma.ticketOrder.create.mock.calls[0][0].data.id;
+      expect(prisma.ticketOrder.update.mock.calls[0][0].data).toEqual({
+        idempotencyKey: `${IDEM_KEY}:${failedId}`,
+        status: TicketOrderStatus.FAILED,
+      });
+    });
+
+    it('garde la commande PENDING quand la réponse du prestataire est incertaine (délai, panne)', async () => {
       const { service, prisma, jeko } = makeService();
       jeko.createPaymentRequest.mockRejectedValue(
         new BusinessException(HttpStatus.BAD_GATEWAY, ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE, 'x'),
@@ -201,9 +222,18 @@ describe('TicketOrderService', () => {
       await expect(service.createOrder(PORTAL_TOKEN, DTO, IDEM_KEY)).rejects.toMatchObject({
         status: HttpStatus.BAD_GATEWAY,
       });
-      expect(prisma.ticketOrder.update.mock.calls[0][0].data).toEqual({
-        status: TicketOrderStatus.FAILED,
+      expect(prisma.ticketOrder.update.mock.calls[0][0].data).not.toHaveProperty('status');
+    });
+
+    it("refuse de vendre tant qu'un routeur du lien RADIUS n'est pas provisionné", async () => {
+      const { service, prisma } = makeService();
+      prisma.routerLinkMember.findFirst.mockResolvedValue({ linkId: 'link-1' });
+      prisma.routerLinkMember.count.mockResolvedValue(1);
+
+      await expect(service.createOrder(PORTAL_TOKEN, DTO, IDEM_KEY)).rejects.toMatchObject({
+        errorCode: ErrorCode.PORTAL_UNAVAILABLE,
       });
+      expect(prisma.ticketOrder.create).not.toHaveBeenCalled();
     });
 
     it("masque à l'acheteur un refus des clés du tenant", async () => {

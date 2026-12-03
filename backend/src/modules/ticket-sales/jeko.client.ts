@@ -149,7 +149,10 @@ export class JekoClient {
           typeof errorId === 'string' ? { providerError: errorId } : undefined,
         );
       }
-      throw providerUnavailable('Demande refusée par le prestataire de paiement.');
+      throw providerUnavailable(
+        'Demande refusée par le prestataire de paiement.',
+        res.status < 500 ? { refused: true } : undefined,
+      );
     }
     if (parsed === undefined) throw providerUnavailable('Réponse invalide du prestataire.');
     return parsed;
@@ -164,10 +167,15 @@ function isHttpsUrl(value: string): boolean {
   }
 }
 
-function providerUnavailable(message: string): BusinessException {
+/** `refused` : le prestataire a répondu non (4xx), aucun paiement n'existe chez lui. */
+function providerUnavailable(
+  message: string,
+  context?: Record<string, unknown>,
+): BusinessException {
   return new BusinessException(
     HttpStatus.BAD_GATEWAY,
     ErrorCode.PAYMENT_PROVIDER_UNAVAILABLE,
     message,
+    context,
   );
 }

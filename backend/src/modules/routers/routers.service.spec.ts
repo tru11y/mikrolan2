@@ -40,6 +40,7 @@ function makePrisma() {
     $transaction: jest.fn((fn: (tx: unknown) => Promise<void>) =>
       fn({
         session: { deleteMany: jest.fn() },
+        ticketOrder: { deleteMany: jest.fn() },
         voucher: { deleteMany: jest.fn() },
         voucherBatch: { deleteMany: jest.fn() },
         plan: { deleteMany: jest.fn() },
@@ -215,6 +216,7 @@ describe('RoutersService', () => {
       prisma.$transaction.mockImplementation(async (fn: any) => {
         const tx = {
           session: { deleteMany: jest.fn(() => { txCalls.push('session'); }) },
+          ticketOrder: { deleteMany: jest.fn(() => { txCalls.push('ticketOrder'); }) },
           voucher: { deleteMany: jest.fn(() => { txCalls.push('voucher'); }) },
           voucherBatch: { deleteMany: jest.fn(() => { txCalls.push('voucherBatch'); }) },
           plan: { deleteMany: jest.fn(() => { txCalls.push('plan'); }) },

@@ -287,6 +287,8 @@ export class RoutersService {
 
     await this.prisma.$transaction(async (tx) => {
       await tx.session.deleteMany({ where: { routerId } });
+      // FK RESTRICT vers Router et Plan : les commandes en ligne partent avec le routeur.
+      await tx.ticketOrder.deleteMany({ where: { routerId } });
       await tx.voucher.deleteMany({ where: { routerId } });
       await tx.voucherBatch.deleteMany({ where: { routerId } });
       await tx.plan.deleteMany({ where: { routerId } });

@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { AuditAction, MerchantProvider } from '@prisma/client';
+import { AuditAction, MerchantProvider, TicketOrderStatus } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { ErrorCode } from '../../common/error-codes';
@@ -108,6 +108,18 @@ export class MerchantAccountService {
    * marchand doit effacer les clés, pas les laisser dormir en base.
    */
   async remove(tenantId: string, actorId: string): Promise<void> {
+    // Sans les clés, un paiement en cours ne peut plus être confirmé : l'acheteur paierait pour rien.
+    const open = await this.prisma.ticketOrder.count({
+      where: { tenantId, status: TicketOrderStatus.PENDING, providerPaymentId: { not: null } },
+    });
+    if (open > 0) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.MERCHANT_ACCOUNT_HAS_PENDING_ORDERS,
+        'Des paiements sont en cours. Fermez vos portails et réessayez dans 30 minutes.',
+        { pendingOrders: open },
+      );
+    }
     const { count } = await this.prisma.merchantAccount.deleteMany({ where: { tenantId } });
     if (count === 0) {
       throw new BusinessException(
