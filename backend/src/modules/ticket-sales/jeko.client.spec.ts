@@ -118,13 +118,25 @@ describe('JekoClient', () => {
     });
   });
 
-  it('vérifie le magasin par une lecture seule', async () => {
-    respond(200, { id: REQUEST.storeId });
+  it.each([
+    ['tableau', [{ id: REQUEST.storeId }]],
+    ['objet enveloppant', { stores: [{ id: 'autre' }, { id: REQUEST.storeId }] }],
+  ])('vérifie le magasin par une lecture seule de la liste (%s)', async (_label, body) => {
+    respond(200, body);
 
     await client.verifyStore(KEYS, REQUEST.storeId);
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe(`https://api.jeko.test/partner_api/stores/${REQUEST.storeId}`);
+    expect(url).toBe('https://api.jeko.test/partner_api/stores');
     expect(init.method).toBe('GET');
+  });
+
+  it("refuse un magasin absent de la liste du compte", async () => {
+    respond(200, [{ id: 'autre' }]);
+
+    await expect(client.verifyStore(KEYS, REQUEST.storeId)).rejects.toMatchObject({
+      status: HttpStatus.UNPROCESSABLE_ENTITY,
+      errorCode: ErrorCode.MERCHANT_ACCOUNT_REJECTED,
+    });
   });
 });
