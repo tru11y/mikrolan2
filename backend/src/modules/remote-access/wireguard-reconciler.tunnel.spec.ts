@@ -74,7 +74,7 @@ function build() {
     tunnel as never,
     registry as never,
   );
-  return { reconciler, wg, tunnel, registry };
+  return { reconciler, wg, tunnel, registry, prisma };
 }
 
 describe('WireGuardReconciler — TUNNEL handling', () => {
@@ -92,5 +92,18 @@ describe('WireGuardReconciler — TUNNEL handling', () => {
     expect(registry.closeByPeer).toHaveBeenCalledWith('p-tun-exp', expect.anything());
     expect(registry.closeByPeer).not.toHaveBeenCalledWith('p-tun-open', expect.anything());
     expect(tunnel.closeExpiredSessions).toHaveBeenCalled();
+  });
+
+  it('resets an expired window back to the DIRECT default (accessMode + window null)', async () => {
+    const { reconciler, prisma } = build();
+    await reconciler.reconcile();
+    expect(prisma.remotePeer.updateMany).toHaveBeenCalledWith({
+      where: { accessOpenUntil: { lte: expect.any(Date) } },
+      data: {
+        accessOpenUntil: null,
+        accessSourceIp: null,
+        accessMode: AccessMode.DIRECT,
+      },
+    });
   });
 });
