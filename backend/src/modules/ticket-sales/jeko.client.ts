@@ -66,20 +66,34 @@ export class JekoClient {
   async getPaymentRequest(
     keys: JekoApiKeys,
     paymentRequestId: string,
-  ): Promise<{ status: 'pending' | 'success' | 'error'; amountCents?: number }> {
+  ): Promise<
+    | { status: 'pending' | 'error' }
+    | { status: 'success'; amountCents: number; reference: string }
+  > {
     const body = (await this.call(
       keys,
       'GET',
       `/partner_api/payment_requests/${encodeURIComponent(paymentRequestId)}`,
-    )) as { id?: unknown; status?: unknown; amountCents?: unknown };
-    const { status } = body;
-    if (body.id !== paymentRequestId || (status !== 'pending' && status !== 'success' && status !== 'error')) {
+    )) as {
+      id?: unknown;
+      status?: unknown;
+      reference?: unknown;
+      transaction?: { amount?: { amount?: unknown; currency?: unknown } } | null;
+    };
+    const { status, reference } = body;
+    if (body.id !== paymentRequestId) throw providerUnavailable('Réponse inattendue du prestataire.');
+    if (status === 'pending' || status === 'error') return { status };
+    // Un succès sans montant XOF lisible ne vaut pas preuve de paiement.
+    const amount = body.transaction?.amount;
+    if (
+      status !== 'success' ||
+      typeof reference !== 'string' ||
+      typeof amount?.amount !== 'number' ||
+      amount.currency !== 'XOF'
+    ) {
       throw providerUnavailable('Réponse inattendue du prestataire.');
     }
-    return {
-      status,
-      amountCents: typeof body.amountCents === 'number' ? body.amountCents : undefined,
-    };
+    return { status, amountCents: amount.amount, reference };
   }
 
   /** Lecture seule : confirme que les clés ouvrent bien ce magasin, sans créer de paiement. */

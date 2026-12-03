@@ -57,7 +57,7 @@ export class TicketFulfillmentService {
     const now = new Date();
 
     if (payment.status === 'success') {
-      if (payment.amountCents !== undefined && payment.amountCents !== order.amountXof * 100) {
+      if (payment.amountCents !== order.amountXof * 100 || payment.reference !== order.id) {
         this.logger.error({
           errorCode: 'TICKET_ORDER_AMOUNT_MISMATCH',
           orderId: order.id,
