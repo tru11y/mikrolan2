@@ -89,6 +89,9 @@ export class TenantPurgeService {
 
         // Accès distant : les épisodes d'alerte cascadent leurs tentatives.
         add('wgAlertEpisode', (await tx.wgAlertEpisode.deleteMany({ where: { tenantId } })).count);
+        // Les sessions de tunnel référencent le peer (FK RESTRICT) : les purger
+        // avant, sinon le delete de remotePeer viole la contrainte et avorte tout.
+        add('remoteTunnelSession', (await tx.remoteTunnelSession.deleteMany({ where: { peer: { tenantId } } })).count);
         add('remotePeer', (await tx.remotePeer.deleteMany({ where: { tenantId } })).count);
         add('router', (await tx.router.deleteMany({ where: { tenantId } })).count);
 
