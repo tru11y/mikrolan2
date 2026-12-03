@@ -107,7 +107,7 @@ export class RadiusClientsSyncService {
           `    secret = ${secret}`,
           `    nas_type = other`,
           `    shortname = ${name}`,
-          `    require_message_authenticator = no`,
+          `    require_message_authenticator = yes`,
           `}`,
         ].join("\n"),
       );
