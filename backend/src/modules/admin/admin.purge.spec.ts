@@ -4,7 +4,9 @@ import { AdminService } from './admin.service';
 const mockPrisma: Record<string, any> = {
   tenant: { findUnique: jest.fn() },
 };
-const mockTenantPurge = { purgeTenant: jest.fn().mockResolvedValue(undefined) };
+const mockTenantPurge = {
+  purgeTenant: jest.fn().mockResolvedValue({ counts: { tenant: 1 }, exportPath: '/exports/tenant-t1.json' }),
+};
 const mockRouters = { removeForAdmin: jest.fn().mockResolvedValue({ deleted: true }) };
 const eventLog = makeEventLogStub();
 
