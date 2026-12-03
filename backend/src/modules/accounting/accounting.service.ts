@@ -154,8 +154,16 @@ export class AccountingService {
   }
 
   async invoices(page: number, limit: number) {
+    const ctx = getTenantContext();
+    if (!ctx) throw new Error('Contexte tenant manquant');
+
+    // tenantId injecté explicitement dans le where — jamais une confiance
+    // exclusive dans le middleware Prisma (cf. revenue.service.ts §6.1).
+    const where = { tenantId: ctx.tenantId };
+
     const [items, total] = await Promise.all([
       this.prisma.invoice.findMany({
+        where,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
@@ -167,10 +175,9 @@ export class AccountingService {
           createdAt: true,
           billingPeriod: true,
           periodDays: true,
-          idempotencyKey: true,
         },
       }),
-      this.prisma.invoice.count(),
+      this.prisma.invoice.count({ where }),
     ]);
 
     return {
@@ -190,6 +197,7 @@ export class AccountingService {
 
     const vouchers = await this.prisma.voucher.findMany({
       where: {
+        tenantId: ctx.tenantId,
         status: { in: [VoucherStatus.USED, VoucherStatus.ACTIVE] },
         usedAt: { gte: start, lte: end },
       },
@@ -214,7 +222,6 @@ export class AccountingService {
         createdAt: true,
         billingPeriod: true,
         periodDays: true,
-        idempotencyKey: true,
       },
     });
 
@@ -241,7 +248,6 @@ export class AccountingService {
       createdAt: Date;
       billingPeriod: string;
       periodDays: number;
-      idempotencyKey: string;
     },
     seqNum: number,
   ): InvoiceItem {

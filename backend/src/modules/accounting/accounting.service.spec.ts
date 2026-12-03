@@ -1,6 +1,7 @@
 import { AccountingService } from './accounting.service';
 import { RevenueService } from '../revenue/revenue.service';
 import * as tenantCtx from '../../common/context/tenant-context';
+import { generateInvoiceSchema } from './dto/accounting.schemas';
 
 const mockPrisma = {
   voucher: { findMany: jest.fn() },
@@ -137,6 +138,27 @@ describe('AccountingService', () => {
       expect(item.number).toMatch(/^INV-2026-/);
       expect(item.createdAt).toBe(created.toISOString());
     });
+
+    it('scopes queries to the ambient tenant and never selects/exposes idempotencyKey', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([]);
+      mockPrisma.invoice.count.mockResolvedValue(0);
+
+      const result = await service.invoices(1, 20);
+
+      expect(mockPrisma.invoice.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { tenantId: 't1' } }),
+      );
+      expect(mockPrisma.invoice.count).toHaveBeenCalledWith({ where: { tenantId: 't1' } });
+
+      const [[findManyArgs]] = mockPrisma.invoice.findMany.mock.calls;
+      expect(findManyArgs.select).not.toHaveProperty('idempotencyKey');
+      expect(JSON.stringify(result)).not.toContain('idempotencyKey');
+    });
+
+    it('throws when no tenant context is open', async () => {
+      jest.spyOn(tenantCtx, 'getTenantContext').mockReturnValue(undefined);
+      await expect(service.invoices(1, 20)).rejects.toThrow('Contexte tenant manquant');
+    });
   });
 
   describe('generateInvoice', () => {
@@ -175,6 +197,47 @@ describe('AccountingService', () => {
           }),
         }),
       );
+      expect(mockPrisma.voucher.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ tenantId: 't1' }),
+        }),
+      );
+    });
+  });
+
+  describe('generateInvoiceSchema', () => {
+    it('accepts valid ISO dates with periodStart < periodEnd', () => {
+      const r = generateInvoiceSchema.safeParse({
+        periodStart: '2026-06-01T00:00:00.000Z',
+        periodEnd: '2026-07-01T00:00:00.000Z',
+      });
+      expect(r.success).toBe(true);
+    });
+
+    it('rejects empty / non-ISO dates', () => {
+      expect(generateInvoiceSchema.safeParse({ periodStart: '', periodEnd: '' }).success).toBe(false);
+      expect(
+        generateInvoiceSchema.safeParse({ periodStart: '2026-06-01', periodEnd: '2026-07-01' }).success,
+      ).toBe(false);
+    });
+
+    it('rejects periodStart >= periodEnd', () => {
+      expect(
+        generateInvoiceSchema.safeParse({
+          periodStart: '2026-07-01T00:00:00.000Z',
+          periodEnd: '2026-06-01T00:00:00.000Z',
+        }).success,
+      ).toBe(false);
+    });
+
+    it('rejects unknown keys (strict)', () => {
+      expect(
+        generateInvoiceSchema.safeParse({
+          periodStart: '2026-06-01T00:00:00.000Z',
+          periodEnd: '2026-07-01T00:00:00.000Z',
+          tenantId: 'injected',
+        }).success,
+      ).toBe(false);
     });
   });
 });

@@ -8,7 +8,12 @@ import {
   Query,
   Body,
 } from '@nestjs/common';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AccountingService } from './accounting.service';
+import {
+  generateInvoiceSchema,
+  type GenerateInvoiceDto,
+} from './dto/accounting.schemas';
 
 @Roles(UserRole.MEMBER)
 @Controller('accounting')
@@ -45,7 +50,7 @@ export class AccountingController {
   @Roles(UserRole.ADMIN)
   @HttpCode(201)
   generateInvoice(
-    @Body() body: { periodStart: string; periodEnd: string },
+    @Body(new ZodValidationPipe(generateInvoiceSchema)) body: GenerateInvoiceDto,
   ) {
     return this.accounting.generateInvoice(body.periodStart, body.periodEnd);
   }
