@@ -473,13 +473,12 @@ export class RemoteAccessService {
       this.logger.warn(`Open tunnel: stale DNAT removal failed (reconciler will prune): ${err instanceof Error ? err.message : err}`);
     }
 
-    // Coupe les connexions vivantes précédentes du peer puis met à jour la fenêtre.
-    this.tunnelRegistry.closeByPeer(peer.id, RemoteTunnelCloseReason.REPLACED);
-    await this.prisma.remotePeer.update({
-      where: { id: peer.id },
-      data: { accessOpenUntil: expiresAt, accessSourceIp: sourceIp, accessMode: AccessMode.TUNNEL },
-    });
-
+    // Réserve le quota et émet le ticket AVANT toute mutation persistée du peer :
+    // issueTicket contrôle le quota en toute première instruction (aucune écriture
+    // avant un éventuel throw REMOTE_TUNNEL_LIMIT), donc un rejet quota laisse le
+    // peer intact — pas de fenêtre TUNNEL demi-ouverte sans session. On évite une
+    // transaction : removeDnat/closeByPeer sont des effets hors-DB qu'elle ne
+    // rollbackerait pas ; l'ordre issueTicket-d'abord est le seul réellement atomique.
     const issued = await this.tunnel.issueTicket({
       tenantId,
       routerId,
@@ -487,6 +486,13 @@ export class RemoteAccessService {
       userId: actorId,
       sourceIp,
       expiresAt,
+    });
+
+    // Quota acquis : coupe les connexions vivantes précédentes puis ouvre la fenêtre.
+    this.tunnelRegistry.closeByPeer(peer.id, RemoteTunnelCloseReason.REPLACED);
+    await this.prisma.remotePeer.update({
+      where: { id: peer.id },
+      data: { accessOpenUntil: expiresAt, accessSourceIp: sourceIp, accessMode: AccessMode.TUNNEL },
     });
 
     await this.audit(tenantId, actorId, AuditAction.CONNECT, routerId, {
