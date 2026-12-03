@@ -143,10 +143,9 @@ export class TicketVerifierScopeGuard implements CanActivate {
         },
       },
       select: { linkId: true },
-      // Déterminisme : si le routeur est membre de plusieurs liens RADIUS actifs,
-      // retenir le même que la génération de voucher (voucher.service.ts, `asc`),
-      // sinon le scope de vérification pointerait un lien différent et les tickets
-      // du lien de génération seraient « inconnus » depuis ce routeur.
+      // Même tri déterministe que VoucherService (résolution du lien RADIUS) :
+      // si le routeur est membre de plusieurs liens actifs, on doit résoudre le
+      // MÊME linkId, sinon un voucher distribuable renvoie NOT_FOUND.
       orderBy: { createdAt: 'asc' },
     });
 
