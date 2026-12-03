@@ -5,14 +5,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiDelete, apiGet, apiPatch, apiPost, extractErrorMessage } from '@/lib/api';
 import { dateFr } from '@/lib/format';
 import type { RouterSummary } from '@/lib/types';
+import { verifierStatusLabel } from '@/lib/enumLabels';
 import { Badge, Button, EmptyState, ErrorBox, Input, Loading, PageHeader } from '@/components/ui';
 import { AdminGuard, Modal, Select, Table, Td, Th, Tr, statusTone } from '@/components/admin/primitives';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import type { CreateVerifierInput, Page, VerifierItem } from '@/components/admin/types';
 
 function VerificateursInner() {
   const qc = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [resetFor, setResetFor] = useState<VerifierItem | null>(null);
+  const [toDelete, setToDelete] = useState<VerifierItem | null>(null);
 
   const verifiers = useQuery({
     queryKey: ['verifiers'],
@@ -35,9 +38,16 @@ function VerificateursInner() {
       apiPatch(`/ticket-verifiers/${id}/assignment`, { routerId }),
     onSuccess: invalidate,
   });
+  const unassign = useMutation({
+    mutationFn: (id: string) => apiDelete(`/ticket-verifiers/${id}/assignment`),
+    onSuccess: invalidate,
+  });
   const remove = useMutation({
     mutationFn: (id: string) => apiDelete(`/ticket-verifiers/${id}`),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      setToDelete(null);
+      invalidate();
+    },
   });
 
   const items = verifiers.data?.items ?? [];
@@ -50,9 +60,9 @@ function VerificateursInner() {
         action={<Button onClick={() => setCreating(true)}>Nouveau vérificateur</Button>}
       />
 
-      {(setStatus.error || assign.error || remove.error) && (
+      {(setStatus.error || assign.error || unassign.error || remove.error) && (
         <div className="mb-3">
-          <ErrorBox message={extractErrorMessage(setStatus.error || assign.error || remove.error)} />
+          <ErrorBox message={extractErrorMessage(setStatus.error || assign.error || unassign.error || remove.error)} />
         </div>
       )}
 
@@ -82,12 +92,13 @@ function VerificateursInner() {
                     {v.email}
                     {v.name && <div className="text-xs text-muted">{v.name}</div>}
                   </Td>
-                  <Td><Badge tone={statusTone(v.status)}>{v.status}</Badge></Td>
+                  <Td><Badge tone={statusTone(v.status)}>{verifierStatusLabel(v.status)}</Badge></Td>
                   <Td>
                     <Select
                       value={v.assignment?.routerId ?? ''}
                       onChange={(e) => {
                         if (e.target.value) assign.mutate({ id: v.id, routerId: e.target.value });
+                        else if (v.assignment) unassign.mutate(v.id);
                       }}
                     >
                       <option value="">— Aucun —</option>
@@ -110,9 +121,7 @@ function VerificateursInner() {
                       <Button
                         variant="danger"
                         loading={remove.isPending && remove.variables === v.id}
-                        onClick={() => {
-                          if (window.confirm(`Supprimer ${v.email} ?`)) remove.mutate(v.id);
-                        }}
+                        onClick={() => setToDelete(v)}
                       >
                         Supprimer
                       </Button>
@@ -136,6 +145,22 @@ function VerificateursInner() {
         />
       )}
       {resetFor && <ResetModal verifier={resetFor} onClose={() => setResetFor(null)} />}
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title="Supprimer le vérificateur"
+        message={
+          <>
+            Supprimer le vérificateur « <span className="text-fg">{toDelete?.email}</span> » ? Cette
+            action est irréversible.
+          </>
+        }
+        confirmLabel="Supprimer"
+        loading={remove.isPending}
+        error={remove.error ? extractErrorMessage(remove.error) : null}
+        onConfirm={() => toDelete && remove.mutate(toDelete.id)}
+        onCancel={() => setToDelete(null)}
+      />
     </div>
   );
 }

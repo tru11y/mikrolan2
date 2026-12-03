@@ -172,13 +172,15 @@ function StatSquare({
 function StatusLine({ label, state, text }: { label: string; state: 'ok' | 'warn' | 'bad'; text: string }) {
   const theme = useTheme();
   const color = state === 'ok' ? theme.success : state === 'warn' ? theme.warning : theme.danger;
-  const mark = state === 'ok' ? '✅' : state === 'warn' ? '⚠️' : '❌';
+  const markName: IoniconName =
+    state === 'ok' ? 'checkmark-circle' : state === 'warn' ? 'warning' : 'close-circle';
   return (
     <Row>
       <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{label}</Text>
-      <Text style={{ color, fontSize: type.caption, fontWeight: '700' }}>
-        {mark} {text}
-      </Text>
+      <Row style={{ gap: space.xs, justifyContent: 'flex-start' }}>
+        <Ionicons name={markName} size={type.caption} color={color} />
+        <Text style={{ color, fontSize: type.caption, fontWeight: '700' }}>{text}</Text>
+      </Row>
     </Row>
   );
 }
@@ -912,9 +914,19 @@ export default function RouterDetailScreen() {
             </Row>
             {resourceVia === 'remote' && live.ageSec != null ? (
               <Subtitle>
-                {live.data?.stale ? '⚠ ' : ''}
+                {live.data?.stale ? (
+                  <Ionicons name="warning" size={type.caption} color={theme.warning} />
+                ) : null}
+                {live.data?.stale ? ' ' : ''}
                 {t('routerDetail.updatedAgo', { s: live.ageSec })}
-                {live.data?.refreshing || live.isFetching ? ` · ↻ ${t('routerDetail.refreshing')}` : ''}
+                {live.data?.refreshing || live.isFetching ? (
+                  <>
+                    {' · '}
+                    <Ionicons name="refresh" size={type.caption} color={theme.primaryMuted} />
+                    {' '}
+                    {t('routerDetail.refreshing')}
+                  </>
+                ) : null}
                 {live.data?.stale ? ` · ${t('routerDetail.dataNotRefreshed')}` : ''}
               </Subtitle>
             ) : null}
@@ -1054,9 +1066,15 @@ export default function RouterDetailScreen() {
             label={t('routerDetail.actifs')}
             onPress={() => {
               if (!remoteActive && activeSessionsQuery.isError) {
-                const message = extractErrorMessage(activeSessionsQuery.error);
-                toast.error(message);
-                if (message.includes('Identifiants RouterOS')) setShowCreds(true);
+                const described = describeError(activeSessionsQuery.error);
+                toast.error(described.message);
+                if (
+                  described.errorCode === 'ROUTER_CREDS_MISSING' ||
+                  described.errorCode === 'ROUTER_CREDS_INVALID' ||
+                  described.errorCode === 'ROUTER_AUTH_FAILED'
+                ) {
+                  setShowCreds(true);
+                }
                 return;
               }
               router.push({ pathname: '/sessions', params: { routerId: id } });

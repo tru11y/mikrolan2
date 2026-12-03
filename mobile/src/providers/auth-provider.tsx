@@ -29,9 +29,15 @@ import {
 import { deleteLocalCredentials } from '@/src/lib/router-credentials';
 import { clearSeenNotifications } from '@/src/providers/push-notifications-provider';
 import { fetchProfileWithRetry, isTransientError } from '@/src/lib/authRestore';
+import { callWithDeadline } from '@/src/lib/hardTimeout';
 import NetInfo from '@react-native-community/netinfo';
 
 WebBrowser.maybeCompleteAuthSession();
+
+// Échéance dure du chargement du profil au démarrage : au-delà, la promesse est
+// rejetée (abort natif) pour que la séquence de bootstrap se termine toujours et
+// ne laisse jamais un spinner plein écran infini si le serveur ne répond pas.
+const BOOTSTRAP_TIMEOUT_MS = 15000;
 
 const GOOGLE_WEB_CLIENT_ID = Constants.expoConfig?.extra?.googleWebClientId as string | undefined;
 const GOOGLE_ANDROID_CLIENT_ID = Constants.expoConfig?.extra?.googleAndroidClientId as string | undefined;
@@ -51,6 +57,17 @@ async function clearAllLocalRouterCredentials(): Promise<void> {
 type AuthContextValue = {
   isReady: boolean;
   isAuthenticated: boolean;
+  /**
+   * Session valide (jetons présents) dont le profil n'a pas encore pu être
+   * rechargé faute de réseau : on retente au retour de la connexion. Les
+   * gardes de navigation affichent un écran de chargement au lieu de renvoyer
+   * au login, pour ne pas simuler une déconnexion sur une coupure passagère.
+   */
+  isRestoring: boolean;
+  /** Le bootstrap a échoué/expiré : afficher un état d'erreur + Réessayer. */
+  bootFailed: boolean;
+  /** Relance la séquence de bootstrap (chargement du profil). */
+  retryBootstrap: () => void;
   isBusy: boolean;
   me: Me | null;
   isPro: boolean;
@@ -94,6 +111,8 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [isBusy, setIsBusy] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const [restorePending, setRestorePending] = useState(false);
+  const [bootFailed, setBootFailed] = useState(false);
+  const [bootAttempt, setBootAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [apiBaseUrl, setApiBaseUrlState] = useState(getApiBaseUrl());
 
@@ -141,12 +160,23 @@ export function AuthProvider({ children }: PropsWithChildren) {
           setMe(null);
           return;
         }
-        setMe(await fetchProfileWithRetry(() => api.auth.me()));
+        // Échéance dure : si /auth/me ne répond jamais (serveur injoignable,
+        // connexion suspendue après coupure), on rejette au lieu de rester bloqué.
+        setMe(
+          await fetchProfileWithRetry(() =>
+            callWithDeadline((signal) => api.auth.meWithSignal(signal), BOOTSTRAP_TIMEOUT_MS),
+          ),
+        );
       } catch (e) {
         reportSilent('auth.restore-session', e);
         if (isTransientError(e)) {
           // Réseau coupé ou serveur indisponible : on garde les jetons et on retentera au retour du réseau.
-          if (mounted) setRestorePending(true);
+          // On expose aussi un échec explicite pour offrir un bouton Réessayer
+          // plutôt qu'un spinner infini quand le réseau du téléphone fonctionne.
+          if (mounted) {
+            setRestorePending(true);
+            setBootFailed(true);
+          }
         } else {
           await clearAuthTokens();
         }
@@ -159,7 +189,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return () => {
       mounted = false;
     };
-  }, [router]);
+  }, [router, bootAttempt]);
+
+  const retryBootstrap = (): void => {
+    setBootFailed(false);
+    setRestorePending(false);
+    setIsReady(false);
+    setBootAttempt((n) => n + 1);
+  };
 
   useEffect(() => {
     if (!restorePending || me) return;
@@ -171,6 +208,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           if (!active) return;
           setMe(profile);
           setRestorePending(false);
+          setBootFailed(false);
         })
         .catch(async (e) => {
           if (isTransientError(e) || !active) return;
@@ -331,6 +369,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
     () => ({
       isReady,
       isAuthenticated: Boolean(me),
+      isRestoring: restorePending && !me,
+      bootFailed: bootFailed && !me,
+      retryBootstrap,
       isBusy,
       me,
       isPro: entitlement.tier === 'PRO',
@@ -354,7 +395,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       refreshProfile,
       updateApiBaseUrl,
     }),
-    [apiBaseUrl, entitlement, error, isBusy, isReady, me, needsLegalConsent, promptGoogle],
+    [apiBaseUrl, bootFailed, entitlement, error, isBusy, isReady, me, needsLegalConsent, promptGoogle, restorePending],
   );
 
   return (

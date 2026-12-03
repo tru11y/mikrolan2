@@ -26,6 +26,10 @@ interface Step {
   descKey: string;
 }
 
+// Decorative per-step accent palette: a 4-hue rainbow with no theme-token
+// equivalent (the theme has a single purple primary, no blue). These vivid
+// mid-tones stay legible on both the dark and light backgrounds — they are only
+// used at full saturation for the icon/active dot and at 0.1 alpha for the halo.
 const STEPS: Step[] = [
   { icon: 'wifi-outline', color: '#3B82F6', titleKey: 'onboarding.step1Title', descKey: 'onboarding.step1Desc' },
   { icon: 'hardware-chip-outline', color: '#10B981', titleKey: 'onboarding.step2Title', descKey: 'onboarding.step2Desc' },

@@ -23,6 +23,7 @@ import {
   Banner,
   Button,
   Card,
+  ConfirmDialog,
   FadeIn,
   Field,
   Mono,
@@ -138,8 +139,10 @@ export default function AccountScreen() {
   const [profileMsg, setProfileMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
   async function selectCountry(c: typeof COUNTRIES[number]) {
+    const previousCountry = country;
     setCountry(c.name);
     setShowCountryPicker(false);
+    setProfileMsg(null);
     i18n.changeLanguage(c.lang);
     AsyncStorage.setItem('mikrolan_language', c.lang).catch(swallow('account.language-persist'));
     try {
@@ -147,6 +150,9 @@ export default function AccountScreen() {
       await refreshProfile();
     } catch (err) {
       reportSilent('account.country-autosave', err);
+      // L'enregistrement a échoué : ne pas laisser l'UI afficher un faux succès.
+      setCountry(previousCountry);
+      setProfileMsg({ tone: 'danger', text: extractErrorMessage(err) });
     }
   }
 
@@ -179,7 +185,9 @@ export default function AccountScreen() {
   }
 
   const [loggingOutAll, setLoggingOutAll] = useState(false);
+  const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
   async function logoutAllSessions() {
+    setConfirmLogoutAll(false);
     setLoggingOutAll(true);
     try { await api.auth.logoutAllSessions(); } catch (err) { reportSilent('account.logout-all', err); }
     await logout();
@@ -472,7 +480,7 @@ export default function AccountScreen() {
             iconColor={theme.textMuted}
             title={t('account.logoutAll')}
             subtitle={loggingOutAll ? t('account.loggingOut') : undefined}
-            onPress={logoutAllSessions}
+            onPress={() => setConfirmLogoutAll(true)}
           />
         </SectionCard>
 
@@ -514,8 +522,8 @@ export default function AccountScreen() {
               <SettingRow
                 icon="git-network-outline"
                 iconColor={theme.primary}
-                title="Liens de routeurs"
-                subtitle="Mutualiser plusieurs routeurs sur un hotspot (quota partagé)"
+                title={t('routerLinks.title')}
+                subtitle={t('routerLinks.menuSubtitle')}
                 onPress={() => router.push('/router-links')}
               />
               <SectionSep />
@@ -615,6 +623,18 @@ export default function AccountScreen() {
         </View>
       </ScrollView>
       <BottomNav active="account" />
+
+      <ConfirmDialog
+        visible={confirmLogoutAll}
+        icon="log-out-outline"
+        title={t('account.logoutAllConfirmTitle')}
+        message={t('account.logoutAllConfirmMessage')}
+        confirmLabel={t('account.logoutAll')}
+        cancelLabel={t('common.cancel')}
+        busy={loggingOutAll}
+        onConfirm={logoutAllSessions}
+        onCancel={() => setConfirmLogoutAll(false)}
+      />
     </View>
   );
 }

@@ -221,6 +221,19 @@ export type RemoteAccessUrls = {
   winbox: { host: string; port: number; address: string };
 };
 
+/** Mode d'accès distant : ports hauts directs (desktop) vs tunnel WSS 443 (mobile WiFi filtrant). */
+export type AccessMode = 'DIRECT' | 'TUNNEL';
+
+export type TunnelService = { name: 'webfig' | 'ssh' | 'winbox'; id: 1 | 2 | 3 };
+
+/** Autorisation d'ouverture de tunnel renvoyée par open-access en mode TUNNEL. */
+export type RemoteTunnelGrant = {
+  url: string;
+  ticket: string;
+  ticketExpiresInSec: number;
+  services: TunnelService[];
+};
+
 export type RemoteStatus = {
   status: 'ACTIVE' | 'REVOKED' | 'PENDING' | 'ERROR' | 'NONE';
   wgIp?: string;
@@ -229,6 +242,15 @@ export type RemoteStatus = {
   provisionedAt?: string | null;
   revokedAt?: string | null;
   accessUrls?: RemoteAccessUrls | null;
+  accessMode?: AccessMode;
+  accessOpenUntil?: string | null;
+};
+
+export type OpenAccessResult = {
+  expiresAt: string;
+  accessMode: AccessMode;
+  accessUrls: RemoteAccessUrls | null;
+  tunnel?: RemoteTunnelGrant | null;
 };
 
 export type PlanStatus = 'ACTIVE' | 'ARCHIVED';
@@ -697,6 +719,7 @@ export type UserProfile = {
   rateLimit: string | null;
 };
 
+export type RouterInterface = { name: string; type: string; running?: boolean };
 export type HotspotServer = { id: string; name: string; interface: string };
 export type HotspotSettings = {
   idleTimeoutMinutes: number | null;
@@ -1150,6 +1173,13 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<Me>>('/auth/me');
       return unwrap(res);
     },
+    // Variante dédiée au bootstrap : accepte un AbortSignal (échéance dure).
+    // Séparée de `me` pour ne pas altérer sa signature utilisée comme queryFn
+    // React Query (qui reçoit un QueryFunctionContext, pas un AbortSignal).
+    async meWithSignal(signal: AbortSignal): Promise<Me> {
+      const res = await apiClient.get<ApiEnvelope<Me>>('/auth/me', { signal });
+      return unwrap(res);
+    },
     async updateProfile(payload: {
       name?: string | null;
       country?: string | null;
@@ -1341,6 +1371,26 @@ export const api = {
       >(`/routers/${id}/remote/open-access`);
       return unwrap(res);
     },
+    /**
+     * Ouvre une fenêtre d'accès distant en mode explicite.
+     * - DIRECT : ports hauts VPS (anciens APK, desktop) → `accessUrls`.
+     * - TUNNEL : accès uniquement par le 443 (WiFi filtrant) → `tunnel` (ticket).
+     */
+    async openAccess(
+      id: string,
+      durationMinutes: number,
+      mode: AccessMode,
+    ): Promise<OpenAccessResult> {
+      const res = await apiClient.post<ApiEnvelope<OpenAccessResult>>(
+        `/routers/${id}/remote/open-access`,
+        { durationMinutes, mode },
+      );
+      return unwrap(res);
+    },
+    /** Ferme la fenêtre d'accès distant (et la session tunnel côté backend). */
+    async closeAccess(id: string): Promise<void> {
+      await apiClient.post<ApiEnvelope<unknown>>(`/routers/${id}/remote/close-access`);
+    },
     async revokeRemote(id: string): Promise<{ revoked: boolean }> {
       const res = await apiClient.post<ApiEnvelope<{ revoked: boolean }>>(
         `/routers/${id}/remote/revoke`,
@@ -1397,6 +1447,12 @@ export const api = {
     ): Promise<{ deleted: boolean }> {
       const res = await apiClient.delete<ApiEnvelope<{ deleted: boolean }>>(
         `/routers/${id}/hotspot/user-profiles/${encodeURIComponent(profileId)}`,
+      );
+      return unwrap(res);
+    },
+    async listInterfaces(id: string): Promise<RouterInterface[]> {
+      const res = await apiClient.get<ApiEnvelope<RouterInterface[]>>(
+        `/routers/${id}/hotspot/interfaces`,
       );
       return unwrap(res);
     },

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import { api, extractErrorMessage } from '@/src/lib/api';
 import {
   Banner,
@@ -10,6 +11,7 @@ import {
   Card,
   Field,
   Label,
+  SegmentedOption,
   space,
   Subtitle,
   Title,
@@ -32,6 +34,19 @@ export default function HotspotSetupScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [manualIface, setManualIface] = useState(false);
+
+  const interfaces = useQuery({
+    queryKey: ['router-interfaces', routerId],
+    queryFn: () => api.routers.listInterfaces(routerId),
+    enabled: !!routerId,
+    retry: false,
+  });
+  const ifaceList = interfaces.data ?? [];
+  // Le dropdown est utilisable tant qu'on a au moins une interface et que
+  // l'opérateur n'a pas choisi la saisie manuelle. Sinon : champ texte libre.
+  const showManualField =
+    manualIface || interfaces.isError || (!interfaces.isLoading && ifaceList.length === 0);
 
   async function configure() {
     setError(null);
@@ -46,7 +61,10 @@ export default function HotspotSetupScreen() {
         interface: iface.trim(),
         network: network.trim() || undefined,
       });
-      setDone(t('hotspotSetup.hotspotConfigured', { gateway: res.gateway, network: res.network }));
+      // On masque volontairement passerelle/réseau/CIDR : jargon réseau
+      // inutile au revendeur, le routeur est simplement « prêt ».
+      void res;
+      setDone(t('hotspotSetup.hotspotConfigured'));
     } catch (e) {
       setError(extractErrorMessage(e));
     } finally {
@@ -68,13 +86,46 @@ export default function HotspotSetupScreen() {
         {done ? <Banner tone="success">{done}</Banner> : null}
 
         <Card>
-          <Field
-            label={t('hotspotSetup.interface')}
-            value={iface}
-            onChangeText={setIface}
-            placeholder={t('hotspotSetup.interfacePlaceholder')}
-            autoCapitalize="none"
-          />
+          <Label>{t('hotspotSetup.interface')}</Label>
+          {interfaces.isLoading ? (
+            <Subtitle>{t('hotspotSetup.interfacesLoading')}</Subtitle>
+          ) : null}
+          {interfaces.isError ? (
+            <Banner tone="warning">{t('hotspotSetup.interfacesError')}</Banner>
+          ) : null}
+          {!interfaces.isLoading && !interfaces.isError && ifaceList.length === 0 ? (
+            <Banner tone="warning">{t('hotspotSetup.interfacesEmpty')}</Banner>
+          ) : null}
+          {!showManualField && ifaceList.length > 0 ? (
+            <View style={{ gap: space.sm }}>
+              {ifaceList.map((it) => (
+                <SegmentedOption
+                  key={it.name}
+                  active={iface === it.name}
+                  onPress={() => setIface(it.name)}
+                  title={it.name}
+                  desc={
+                    it.running
+                      ? `${it.type} · ${t('hotspotSetup.interfaceRunning')}`
+                      : it.type
+                  }
+                />
+              ))}
+              <Button
+                title={t('hotspotSetup.interfaceManual')}
+                variant="ghost"
+                onPress={() => setManualIface(true)}
+              />
+            </View>
+          ) : (
+            <Field
+              value={iface}
+              onChangeText={setIface}
+              placeholder={t('hotspotSetup.interfacePlaceholder')}
+              autoCapitalize="none"
+            />
+          )}
+          <Subtitle>{t('hotspotSetup.interfaceHelp')}</Subtitle>
           <Field
             label={t('hotspotSetup.network')}
             value={network}

@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
+import { RadiusClientsSyncService } from './radius-clients-sync.service';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { EventLogService } from '../events/event-log.service';
@@ -83,6 +84,7 @@ export class RouterLinkService {
     private readonly eventLog: EventLogService,
     private readonly config: ConfigService<AppConfig, true>,
     private readonly subscriptions: SubscriptionsService,
+    private readonly clientsSync: RadiusClientsSyncService,
   ) {}
 
   private wgServerIp(): string {
@@ -433,7 +435,14 @@ export class RouterLinkService {
       }
     }
 
-    return this.reconcileDistributable(linkId);
+    // Enrôle les NAS (radiusReadyAt) côté FreeRADIUS : écrit clients.conf + reload.
+    // Sans ça, FreeRADIUS rejette les Access-Request avant d'appeler l'API.
+    const pushed = await this.syncRadiusClients(linkId, 'activate');
+
+    // Fail-closed : si clients.conf n'a pas été poussé, les NAS sont inconnus de
+    // FreeRADIUS. On NE rend PAS les vouchers distribuables (tickets vendus mais
+    // inutilisables). Un resync ultérieur rétablira la distribuabilité.
+    return this.reconcileDistributable(linkId, pushed);
   }
 
   /**
@@ -471,6 +480,33 @@ export class RouterLinkService {
       where: { linkId },
       data: { radiusDistributable: false },
     });
+
+    // Retire les NAS de ce lien de clients.conf (radiusReadyAt remis à null ci-dessus).
+    await this.syncRadiusClients(linkId, 'deactivate');
+  }
+
+  /**
+   * Pousse clients.conf vers FreeRADIUS. Échec NON bloquant pour les autres étapes
+   * (la base reste la source de vérité, un resync peut être rejoué), mais on
+   * retourne false pour que l'appelant garde les vouchers non distribuables.
+   * On log l'erreur (jamais le secret).
+   */
+  private async syncRadiusClients(
+    linkId: string,
+    stage: 'activate' | 'deactivate',
+  ): Promise<boolean> {
+    try {
+      await this.clientsSync.sync();
+      return true;
+    } catch (err) {
+      this.logger.error({
+        errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+        linkId,
+        stage: `${stage}:clients-sync`,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
   }
 
   /**
@@ -479,6 +515,7 @@ export class RouterLinkService {
    */
   private async reconcileDistributable(
     linkId: string,
+    radiusPushed = true,
   ): Promise<{ total: number; ready: number }> {
     const [total, ready] = await Promise.all([
       this.prisma.routerLinkMember.count({ where: { linkId } }),
@@ -486,7 +523,7 @@ export class RouterLinkService {
         where: { linkId, radiusReadyAt: { not: null } },
       }),
     ]);
-    const allReady = total > 0 && total === ready;
+    const allReady = radiusPushed && total > 0 && total === ready;
     await this.prisma.voucher.updateMany({
       where: { linkId },
       data: { radiusDistributable: allReady },
@@ -496,9 +533,9 @@ export class RouterLinkService {
 
   /**
    * Garantit qu'un secret RADIUS chiffré existe pour ce routeur. S'il est absent,
-   * en génère un fort, le chiffre (CryptoService) et le persiste. Point d'ancrage
-   * infra : la génération de clients.conf côté VPS (PR3) doit être régénérée après
-   * création d'un nouveau secret — non codé ici.
+   * en génère un fort, le chiffre (CryptoService) et le persiste. La propagation
+   * vers FreeRADIUS (clients.conf) est faite par RadiusClientsSyncService, appelé
+   * en fin d'activateLink/deactivateLink.
    */
   private async ensureRouterSecret(routerId: string): Promise<string> {
     const router = await this.prisma.router.findFirst({
@@ -513,10 +550,9 @@ export class RouterLinkService {
       where: { id: routerId },
       data: { radiusSecretEncrypted: this.crypto.encrypt(secret) },
     });
-    this.logger.warn({
+    this.logger.log({
       event: 'radius.router_secret_generated',
       routerId,
-      note: 'clients.conf (infra PR3) doit être régénéré pour ce NAS',
     });
     return secret;
   }

@@ -128,3 +128,11 @@ export function extractErrorMessage(error: unknown): string {
   }
   return error instanceof Error ? error.message : 'Erreur inconnue';
 }
+
+export function extractErrorCode(error: unknown): string | null {
+  if (axios.isAxiosError(error)) {
+    const data = error.response?.data as { errorCode?: string } | undefined;
+    return data?.errorCode ?? null;
+  }
+  return null;
+}

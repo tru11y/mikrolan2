@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@/lib/api';
 import { dateFr, xof } from '@/lib/format';
+import { healthLabel, modeLabel } from '@/lib/enumLabels';
 import { Badge, Card, EmptyState, ErrorBox, Input, Loading, PageHeader, Stat } from '@/components/ui';
 import { AdminGuard, Select, Table, Td, Th, Tr, statusTone } from '@/components/admin/primitives';
 import type { FleetRouter, Page, PlatformMetrics, RevenueHistoryItem } from '@/components/admin/types';
@@ -77,7 +78,7 @@ function FlotteInner() {
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-64"><Input placeholder="Rechercher (min. 3)…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="w-48"><Select value={health} onChange={(e) => setHealth(e.target.value)}>
-          {HEALTHS.map((h) => <option key={h} value={h}>{h === '' ? 'Toutes les santés' : h}</option>)}
+          {HEALTHS.map((h) => <option key={h} value={h}>{h === '' ? 'Toutes les santés' : healthLabel(h)}</option>)}
         </Select></div>
       </div>
 
@@ -112,9 +113,9 @@ function FlotteInner() {
                     <div className="text-xs text-muted">{r.model ?? '—'}{tel?.rosVersion ? ` · ${tel.rosVersion}` : ''}</div>
                   </Td>
                   <Td>{r.tenant.name}</Td>
-                  <Td><Badge tone="muted">{r.mode}</Badge></Td>
+                  <Td><Badge tone="muted">{modeLabel(r.mode)}</Badge></Td>
                   <Td>
-                    <Badge tone={statusTone(r.health)}>{r.health}</Badge>
+                    <Badge tone={statusTone(r.health)}>{healthLabel(r.health)}</Badge>
                     {r.syncFailCount > 0 && <span className="ml-2 text-xs text-danger">{r.syncFailCount} échecs</span>}
                   </Td>
                   <Td className="text-muted">{tel?.cpuPercent != null ? `${tel.cpuPercent}%` : '—'} / {ram}</Td>

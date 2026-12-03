@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import {
   Button,
@@ -30,6 +31,7 @@ import {
   type HttpErrorView,
   type VerdictView,
 } from '@/src/lib/verifierMapping';
+import { fmtPlanDuration } from '@/src/lib/ticketVerification';
 import { reportSilent } from '@/src/lib/report';
 
 type ScreenState =
@@ -40,6 +42,7 @@ type ScreenState =
 export default function VerifyScreen() {
   const theme = useTheme();
   const router = useRouter();
+  const { t } = useTranslation();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<ScreenState>({ kind: 'idle' });
@@ -86,14 +89,14 @@ export default function VerifyScreen() {
           contentContainerStyle={{ padding: space.lg, gap: space.md }}
           keyboardShouldPersistTaps="handled"
         >
-          <Title>Vérifier un ticket</Title>
-          <Subtitle>Saisissez le code du client.</Subtitle>
+          <Title>{t('verifier.verifyTitle')}</Title>
+          <Subtitle>{t('verifier.verifySubtitle')}</Subtitle>
 
           {!blocking && (
             <Card>
               <Field
-                label="Code du ticket"
-                placeholder="EX. ABC12345"
+                label={t('verifier.codeLabel')}
+                placeholder={t('verifier.codePlaceholder')}
                 value={code}
                 onChangeText={setCode}
                 autoCapitalize="characters"
@@ -107,11 +110,11 @@ export default function VerifyScreen() {
               />
               <View style={{ marginTop: space.md }}>
                 <Button
-                  title={busy ? 'Vérification…' : 'Vérifier'}
+                  title={busy ? t('verifier.verifying') : t('verifier.verify')}
                   onPress={verify}
                   loading={busy}
                   disabled={!canSubmit}
-                  accessibilityLabel="Vérifier le ticket"
+                  accessibilityLabel={t('verifier.verifyA11y')}
                 />
               </View>
             </Card>
@@ -121,29 +124,29 @@ export default function VerifyScreen() {
             <Card>
               <View style={{ gap: space.sm }}>
                 <Text style={{ color: toneColor(state.view.tone), fontSize: type.body, fontWeight: '700' }}>
-                  {state.view.title}
+                  {t(state.view.title)}
                 </Text>
                 {state.view.subtitle && (
                   <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                    {state.view.subtitle}
+                    {t(state.view.subtitle)}
                   </Text>
                 )}
                 {state.result.ticket && state.result.status === 'VALID' && (
                   <View style={{ gap: space.xs }}>
                     <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                      Forfait : {state.result.ticket.planName}
+                      {t('verifier.plan', { name: state.result.ticket.planName })}
                     </Text>
                     <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                      Durée : {state.result.ticket.durationMinutes} min
+                      {t('verifier.duration', { value: fmtPlanDuration(state.result.ticket.durationMinutes) })}
                     </Text>
                   </View>
                 )}
                 <Text style={{ color: toneColor(state.view.tone), fontWeight: '700' }}>
-                  {state.view.actionLabel}
+                  {t(state.view.actionLabel)}
                 </Text>
                 <View style={{ marginTop: space.sm, gap: space.sm }}>
                   <Button
-                    title="Vérifier un autre ticket"
+                    title={t('verifier.verifyAnother')}
                     variant="ghost"
                     onPress={reset}
                   />
@@ -156,13 +159,13 @@ export default function VerifyScreen() {
             <Card>
               <View style={{ gap: space.sm }}>
                 <Text style={{ color: toneColor(state.view.tone), fontSize: type.body, fontWeight: '700' }}>
-                  {state.view.title}
+                  {t(state.view.title)}
                 </Text>
                 <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                  {state.view.subtitle}
+                  {t(state.view.subtitle)}
                 </Text>
                 {!state.view.blocking && (
-                  <Button title="Réessayer" variant="ghost" onPress={reset} />
+                  <Button title={t('verifier.retry')} variant="ghost" onPress={reset} />
                 )}
               </View>
             </Card>
@@ -170,7 +173,7 @@ export default function VerifyScreen() {
 
           <View style={{ marginTop: space.lg }}>
             <Button
-              title="Mon compte"
+              title={t('verifier.myAccount')}
               variant="ghost"
               onPress={() => router.push('/(verifier)/account')}
             />
