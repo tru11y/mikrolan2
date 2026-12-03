@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { writeFile, rename } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { dirname } from "node:path";
 import { ManagementMode, RouterLinkAuthMode } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -35,6 +36,11 @@ const SPOOL_FILE = "/opt/mikrolan2/backend/run/radius-clients.req";
 export class RadiusClientsSyncService {
   private readonly logger = new Logger(RadiusClientsSyncService.name);
 
+  // Sérialise les sync() concurrents (plusieurs activate/deactivate en parallèle) :
+  // le spool est une ressource unique, deux régénérations simultanées pourraient
+  // s'entrelacer. La file garantit un ordre total et le dernier état gagne.
+  private queue: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
@@ -46,7 +52,17 @@ export class RadiusClientsSyncService {
    * reconstruit toujours l'intégralité du fichier depuis la base (pas de delta).
    * No-op si RADIUS désactivé. Retourne le nombre de NAS écrits.
    */
-  async sync(): Promise<number> {
+  sync(): Promise<number> {
+    const run = this.queue.then(
+      () => this.doSync(),
+      () => this.doSync(),
+    );
+    // La file ne doit jamais rester rejetée (sinon elle bloquerait les sync suivants).
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async doSync(): Promise<number> {
     if (!this.config.get("RADIUS_ENABLED", { infer: true })) {
       return 0;
     }
@@ -127,7 +143,10 @@ export class RadiusClientsSyncService {
    * que par l'API et root.
    */
   private async spool(content: string): Promise<void> {
-    const tmp = `${SPOOL_FILE}.${process.pid}.tmp`;
+    // Tmp unique par appel (pid + aléa) : même si deux écritures se chevauchaient,
+    // elles ne partagent jamais le même fichier temporaire (pas de rename ENOENT ni
+    // de contenu entrelacé). Le rename final reste atomique.
+    const tmp = `${SPOOL_FILE}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
     await writeFile(tmp, content, { mode: 0o600 });
     await rename(tmp, SPOOL_FILE);
     this.logger.debug({ event: "radius.clients_spooled", dir: dirname(SPOOL_FILE) });

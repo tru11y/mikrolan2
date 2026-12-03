@@ -178,6 +178,19 @@ export class RouterLinkService {
       { op: 'addMembers', routerIds: uniqueRouterIds },
       { tenantId, userId: actorId },
     );
+
+    if (
+      link.authMode === RouterLinkAuthMode.RADIUS &&
+      link.status === RouterLinkStatus.ACTIVE
+    ) {
+      // Le NAS ajouté n'est pas encore provisionné (radiusReadyAt nul) : l'invariant
+      // « tous les membres prêts » est rompu. Fail-closed : repasse les vouchers du
+      // lien en non-distribuables jusqu'à une ré-activation qui provisionnera le
+      // nouveau membre. Sans ça, des tickets resteraient faussement distribuables
+      // vers un routeur que FreeRADIUS ne connaît pas.
+      await this.reconcileDistributable(id);
+    }
+
     return this.getLink(tenantId, id);
   }
 
@@ -585,10 +598,29 @@ export class RouterLinkService {
       return this.crypto.decrypt(router.radiusSecretEncrypted);
     }
     const secret = randomBytes(24).toString('base64url');
-    await this.prisma.router.update({
-      where: { id: routerId },
+    // CAS : ne poser le secret que s'il est ENCORE nul. Deux activateLink
+    // concurrents (deux liens partageant ce routeur) ne doivent pas générer deux
+    // secrets divergents — sinon celui poussé sur le MikroTik peut différer de la
+    // base (et de clients.conf), et l'authentification RADIUS casse.
+    const written = await this.prisma.router.updateMany({
+      where: { id: routerId, radiusSecretEncrypted: null },
       data: { radiusSecretEncrypted: this.crypto.encrypt(secret) },
     });
+    if (written.count === 0) {
+      // Un concurrent a posé le secret entre le read et le write : on adopte le sien.
+      const winner = await this.prisma.router.findFirst({
+        where: { id: routerId },
+        select: { radiusSecretEncrypted: true },
+      });
+      if (winner?.radiusSecretEncrypted) {
+        return this.crypto.decrypt(winner.radiusSecretEncrypted);
+      }
+      throw new BusinessException(
+        HttpStatus.NOT_FOUND,
+        ErrorCode.ROUTER_NOT_FOUND,
+        'Routeur introuvable — il a peut-être été supprimé.',
+      );
+    }
     this.logger.log({
       event: 'radius.router_secret_generated',
       routerId,
