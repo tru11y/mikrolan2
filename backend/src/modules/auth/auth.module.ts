@@ -7,9 +7,10 @@ import { MfaService } from './mfa.service';
 import { LoginThrottleService } from './login-throttle.service';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { AuthEventsModule } from './auth-events.module';
+import { TenantPurgeModule } from '../tenant/tenant-purge.module';
 
 @Module({
-  imports: [JwtModule.register({}), SubscriptionsModule, AuthEventsModule],
+  imports: [JwtModule.register({}), SubscriptionsModule, AuthEventsModule, TenantPurgeModule],
   controllers: [AuthController],
   providers: [AuthService, TokenService, MfaService, LoginThrottleService],
 })
