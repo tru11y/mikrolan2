@@ -1,7 +1,9 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import { RemotePeerStatus } from '@prisma/client';
+import { AccessMode, RemotePeerStatus } from '@prisma/client';
 import { RemoteAccessService } from './remote-access.service';
 import { BusinessException } from '../../common/exceptions/business.exception';
+import { ErrorCode } from '../../common/error-codes';
+import { HttpStatus } from '@nestjs/common';
 
 jest.mock('../../common/context/tenant-context', () => ({
   getTenantContext: jest.fn(() => ({ tenantId: 't1', userId: 'u1', role: 'ADMIN' })),
@@ -68,20 +70,23 @@ function setup(overrides: { handshakes?: Record<string, number>; tcpReachable?: 
   }) };
   const eventLog = makeEventLogStub();
 
+  const tunnel = { issueTicket: jest.fn(), revokeOpenSessions: jest.fn() };
+  const tunnelRegistry = { closeByPeer: jest.fn() };
+
   const service = new RemoteAccessService(
     prisma as any,
     subs as any,
     wg as any,
     config as any,
     eventLog as any,
-    { issueTicket: jest.fn(), revokeOpenSessions: jest.fn() } as any,
-    { closeByPeer: jest.fn() } as any,
+    tunnel as any,
+    tunnelRegistry as any,
   );
 
   // Mock tcpProbe
   (service as any).tcpProbe = jest.fn().mockResolvedValue(overrides.tcpReachable ?? false);
 
-  return { service, prisma, wg, eventLog };
+  return { service, prisma, wg, eventLog, tunnel, tunnelRegistry };
 }
 
 describe('RemoteAccessService.activate', () => {
@@ -143,6 +148,53 @@ describe('RemoteAccessService.cancelProvision', () => {
     const { service, prisma } = setup();
     prisma.remotePeer.findFirst.mockResolvedValue({ ...PEER_PENDING, status: RemotePeerStatus.ACTIVE });
     await expect(service.cancelProvision('r1', 'u1')).rejects.toThrow(BusinessException);
+  });
+});
+
+describe('RemoteAccessService.openAccess (TUNNEL)', () => {
+  const PEER_ACTIVE = {
+    ...PEER_PENDING,
+    status: RemotePeerStatus.ACTIVE,
+    accessMode: AccessMode.DIRECT,
+    accessOpenUntil: null,
+    accessSourceIp: null,
+  };
+
+  it('leaves the peer unchanged when issueTicket throws REMOTE_TUNNEL_LIMIT', async () => {
+    const { service, prisma, tunnel, tunnelRegistry } = setup();
+    prisma.remotePeer.findFirst.mockResolvedValue(PEER_ACTIVE);
+    tunnel.issueTicket.mockRejectedValue(
+      new BusinessException(HttpStatus.TOO_MANY_REQUESTS, ErrorCode.REMOTE_TUNNEL_LIMIT, 'quota'),
+    );
+
+    await expect(
+      service.openAccess('r1', 'u1', '203.0.113.5', 30, 'TUNNEL'),
+    ).rejects.toThrow(BusinessException);
+
+    // Aucune fenêtre TUNNEL résiduelle : le peer n'est pas muté, pas de socket coupé.
+    expect(prisma.remotePeer.update).not.toHaveBeenCalled();
+    expect(tunnelRegistry.closeByPeer).not.toHaveBeenCalled();
+  });
+
+  it('opens the window after issueTicket succeeds', async () => {
+    const { service, prisma, tunnel, tunnelRegistry } = setup();
+    prisma.remotePeer.findFirst.mockResolvedValue(PEER_ACTIVE);
+    tunnel.issueTicket.mockResolvedValue({
+      ticket: 'tkt',
+      ticketExpiresInSec: 60,
+      session: { id: 'sess-1' },
+    });
+
+    const result = await service.openAccess('r1', 'u1', '203.0.113.5', 30, 'TUNNEL');
+
+    expect(result.accessMode).toBe('TUNNEL');
+    expect(tunnel.issueTicket).toHaveBeenCalledTimes(1);
+    expect(tunnelRegistry.closeByPeer).toHaveBeenCalledTimes(1);
+    expect(prisma.remotePeer.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ accessMode: AccessMode.TUNNEL }),
+      }),
+    );
   });
 });
 
