@@ -63,7 +63,7 @@ const DAY_MS = 86_400_000;
  * Résumé rendu par `TenantPurgeService.purgeTenant` (contrat partagé) :
  * nombre de lignes supprimées par table + chemin de l'export RGPD. Déclaré ici
  * car l'appelant est responsable de l'audit (le service de purge n'en écrit
- * aucun). Lu défensivement : tant qu'il reste best-effort, l'audit n'échoue pas.
+ * aucun).
  */
 export interface TenantPurgeSummary {
   counts: Record<string, number>;
@@ -289,13 +289,13 @@ export class AdminService {
     if (id === actor.tenantId) {
       throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_DELETE, 'Impossible de supprimer son propre compte.');
     }
-    const summary = (await this.tenantPurge.purgeTenant(id)) as unknown as TenantPurgeSummary | undefined;
+    const summary: TenantPurgeSummary = await this.tenantPurge.purgeTenant(id);
     // Tracé sur le tenant de l'administrateur : la ligne du compte purgé n'existe plus.
     await this.audit(actor.tenantId, actor.userId, AuditAction.DELETE, 'Tenant', id, {
       slug: tenant.slug,
       purged: true,
-      counts: summary?.counts ?? {},
-      exportPath: summary?.exportPath ?? null,
+      counts: summary.counts,
+      exportPath: summary.exportPath,
     });
     return { purged: true };
   }

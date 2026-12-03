@@ -34,17 +34,15 @@ export class PurgeScheduleCron {
 
     for (const tenant of due) {
       try {
-        const summary = (await this.tenantPurge.purgeTenant(tenant.id)) as unknown as
-          | TenantPurgeSummary
-          | undefined;
+        const summary: TenantPurgeSummary = await this.tenantPurge.purgeTenant(tenant.id);
         await this.eventLog.success(
           AuditAction.DELETE,
           'Tenant',
           tenant.id,
           {
             slug: tenant.slug,
-            counts: summary?.counts ?? {},
-            exportPath: summary?.exportPath ?? null,
+            counts: summary.counts,
+            exportPath: summary.exportPath,
             viaSchedule: true,
           },
           { tenantId: tenant.purgeScheduledByTenantId ?? undefined, userId: 'system-purge' },
