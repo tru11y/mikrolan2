@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+const isOctet = (v: string): boolean => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n <= 255;
+};
+const isIpv4 = (ip: string): boolean =>
+  ip.split('.').length === 4 && ip.split('.').every(isOctet);
+
 export const configureHotspotSchema = z
   .object({
     // RouterOS interface (or bridge) the hotspot runs on, e.g. "bridge", "wlan1".
@@ -13,10 +20,16 @@ export const configureHotspotSchema = z
     network: z
       .string()
       .regex(/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/, { message: 'Invalid CIDR' })
+      .refine((v) => {
+        const [ip, prefix] = v.split('/');
+        const p = Number(prefix);
+        return isIpv4(ip) && Number.isInteger(p) && p >= 0 && p <= 32;
+      }, { message: 'Invalid CIDR' })
       .optional(),
     dns: z
       .string()
       .regex(/^(\d{1,3}\.){3}\d{1,3}$/, { message: 'Invalid DNS' })
+      .refine(isIpv4, { message: 'Invalid DNS' })
       .optional(),
   })
   .strict();
