@@ -10,6 +10,7 @@ function makePrisma() {
       findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     routerLink: {
       findFirst: jest.fn(),
@@ -131,6 +132,33 @@ describe('activateLink', () => {
     expect(res).toEqual({ total: 2, ready: 2 });
   });
 
+  it('ensureRouterSecret : CAS null-guard, et adopte le secret du gagnant en cas de course', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue(radiusLink);
+    prisma.routerLinkMember.findMany.mockResolvedValue([member('m1', 'r1')]);
+    // 1er read : pas de secret → tentative de pose ; 2e read (après count=0) : le secret du concurrent.
+    prisma.router.findFirst
+      .mockResolvedValueOnce({ radiusSecretEncrypted: null })
+      .mockResolvedValueOnce({ radiusSecretEncrypted: 'enc(winner)' });
+    // CAS perdu : un concurrent a déjà posé le secret.
+    prisma.router.updateMany.mockResolvedValue({ count: 0 });
+    prisma.routerLinkMember.count
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(1);
+    const remote = { run: jest.fn().mockResolvedValue(true) };
+
+    await build(prisma, remote).activateLink('link-1');
+
+    // Pose conditionnelle sur secret ENCORE nul (jamais un update inconditionnel).
+    expect(prisma.router.updateMany).toHaveBeenCalledWith({
+      where: { id: 'r1', radiusSecretEncrypted: null },
+      data: { radiusSecretEncrypted: expect.any(String) },
+    });
+    expect(prisma.router.update).not.toHaveBeenCalled();
+    // Course perdue → relit et adopte le secret du gagnant (2 reads).
+    expect(prisma.router.findFirst).toHaveBeenCalledTimes(2);
+  });
+
   it("l'échec d'un membre n'empêche pas les autres (per-router) et bloque la distribuabilité", async () => {
     const prisma = makePrisma();
     prisma.routerLink.findFirst.mockResolvedValue(radiusLink);
@@ -181,8 +209,9 @@ describe('activateLink', () => {
 
     await build(prisma, remote).activateLink('link-1');
 
-    expect(prisma.router.update).toHaveBeenCalledWith({
-      where: { id: 'r1' },
+    // Pose CAS (conditionnelle sur secret encore nul), pas un update inconditionnel.
+    expect(prisma.router.updateMany).toHaveBeenCalledWith({
+      where: { id: 'r1', radiusSecretEncrypted: null },
       data: { radiusSecretEncrypted: expect.stringMatching(/^enc\(/) },
     });
   });
@@ -317,6 +346,36 @@ describe('addMembers', () => {
     expect(prisma.routerLinkMember.createMany).toHaveBeenCalledWith({
       data: [{ linkId: 'link-1', tenantId: 't1', routerId: 'r1' }],
       skipDuplicates: true,
+    });
+  });
+
+  it('lien DIRECT : pas de reconcile de distribuabilité', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst
+      .mockResolvedValueOnce({ id: 'link-1', authMode: RouterLinkAuthMode.DIRECT, status: 'ACTIVE' })
+      .mockResolvedValueOnce({ id: 'link-1', authMode: RouterLinkAuthMode.DIRECT, routers: [] });
+    prisma.router.findMany.mockResolvedValue([{ id: 'r1' }]);
+
+    await build(prisma).addMembers('t1', 'u1', 'link-1', ['r1']);
+    expect(prisma.voucher.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('lien RADIUS actif : fail-closed — le nouveau NAS non prêt rend les vouchers non distribuables', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst
+      .mockResolvedValueOnce({ id: 'link-1', authMode: RouterLinkAuthMode.RADIUS, status: 'ACTIVE' }) // assertOwnLink
+      .mockResolvedValueOnce({ id: 'link-1', authMode: RouterLinkAuthMode.RADIUS, routers: [] }); // getLink
+    prisma.router.findMany.mockResolvedValue([{ id: 'r1' }]);
+    prisma.router.findFirst.mockResolvedValue({ mode: ManagementMode.REMOTE }); // assertRouterAllowedInRadiusLink
+    // reconcileDistributable : total=1, ready=0 → allReady=false
+    prisma.routerLinkMember.count
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(0);
+
+    await build(prisma).addMembers('t1', 'u1', 'link-1', ['r1']);
+    expect(prisma.voucher.updateMany).toHaveBeenCalledWith({
+      where: { linkId: 'link-1' },
+      data: { radiusDistributable: false },
     });
   });
 });
