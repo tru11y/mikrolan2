@@ -6,7 +6,18 @@ import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPatch, apiPost, extractErrorMessage } from '@/lib/api';
 import { dateFr, xof } from '@/lib/format';
+import {
+  billingPeriodLabel,
+  healthLabel,
+  modeLabel,
+  paymentStatusLabel,
+  planLabel,
+  roleLabel,
+  subscriptionStatusLabel,
+  tenantStatusLabel,
+} from '@/lib/enumLabels';
 import { Badge, Button, Card, EmptyState, ErrorBox, Loading, PageHeader } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import {
   AdminGuard,
   Modal,
@@ -15,7 +26,6 @@ import {
   Td,
   Th,
   Tr,
-  Textarea,
   statusTone,
 } from '@/components/admin/primitives';
 import type {
@@ -26,6 +36,26 @@ import type {
   SubscriptionPlan,
   TenantStatus,
 } from '@/components/admin/types';
+
+const DIAG_LABELS: Record<string, string> = {
+  boardName: 'Modèle',
+  rosVersion: 'Version RouterOS',
+  uptime: 'Durée de fonctionnement',
+  cpuPercent: 'CPU',
+  cpuLoad: 'Charge CPU',
+  memoryUsedMb: 'Mémoire utilisée (Mo)',
+  memoryTotalMb: 'Mémoire totale (Mo)',
+  sessionCount: 'Sessions actives',
+  health: 'État',
+  temperature: 'Température',
+  voltage: 'Tension',
+};
+
+function diagLabel(key: string): string {
+  if (DIAG_LABELS[key]) return DIAG_LABELS[key];
+  const spaced = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
 
 function TenantDetailInner({ id }: { id: string }) {
   const qc = useQueryClient();
@@ -70,7 +100,7 @@ function TenantDetailInner({ id }: { id: string }) {
         <Card>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-lg font-semibold">Compte</h2>
-            <Badge tone={statusTone(t.status)}>{t.status}</Badge>
+            <Badge tone={statusTone(t.status)}>{tenantStatusLabel(t.status)}</Badge>
           </div>
           <dl className="space-y-1.5 text-sm">
             <Row label="Slug" value={t.slug} />
@@ -105,10 +135,10 @@ function TenantDetailInner({ id }: { id: string }) {
           </div>
           {sub ? (
             <dl className="space-y-1.5 text-sm">
-              <Row label="Plan" value={<Badge tone={statusTone(sub.plan)}>{sub.plan}</Badge>} />
-              <Row label="Statut" value={<Badge tone={statusTone(sub.status)}>{sub.status}</Badge>} />
+              <Row label="Plan" value={<Badge tone={statusTone(sub.plan)}>{planLabel(sub.plan)}</Badge>} />
+              <Row label="Statut" value={<Badge tone={statusTone(sub.status)}>{subscriptionStatusLabel(sub.status)}</Badge>} />
               <Row label="Formule" value={sub.tier ? `${sub.tier.name} · ${xof(sub.tier.monthlyXof)}/mois` : '—'} />
-              <Row label="Périodicité" value={sub.billingPeriod ?? '—'} />
+              <Row label="Périodicité" value={billingPeriodLabel(sub.billingPeriod)} />
               <Row label="Fin de période" value={dateFr(sub.currentPeriodEnd)} />
             </dl>
           ) : (
@@ -138,8 +168,8 @@ function TenantDetailInner({ id }: { id: string }) {
                     {u.email}
                     {u.name && <div className="text-xs text-muted">{u.name}</div>}
                   </Td>
-                  <Td><Badge tone="muted">{u.role}</Badge></Td>
-                  <Td><Badge tone={statusTone(u.status)}>{u.status}</Badge></Td>
+                  <Td><Badge tone="muted">{roleLabel(u.role)}</Badge></Td>
+                  <Td><Badge tone={statusTone(u.status)}>{tenantStatusLabel(u.status)}</Badge></Td>
                   <Td className="text-muted">{dateFr(u.lastLoginAt)}</Td>
                 </Tr>
               ))}
@@ -195,9 +225,9 @@ function TenantDetailInner({ id }: { id: string }) {
             {t.invoices.map((inv) => (
               <Tr key={inv.id}>
                 <Td>{xof(inv.amount)}</Td>
-                <Td><Badge tone={statusTone(inv.status)}>{inv.status}</Badge></Td>
+                <Td><Badge tone={statusTone(inv.status)}>{paymentStatusLabel(inv.status)}</Badge></Td>
                 <Td>{inv.tier?.name ?? '—'}</Td>
-                <Td>{inv.billingPeriod}</Td>
+                <Td>{billingPeriodLabel(inv.billingPeriod)}</Td>
                 <Td className="text-muted">{dateFr(inv.createdAt)}</Td>
                 <Td className="text-muted">{dateFr(inv.paidAt)}</Td>
               </Tr>
@@ -231,6 +261,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 
 function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenantRouter }) {
   const [diagOpen, setDiagOpen] = useState(false);
+  const [confirmReboot, setConfirmReboot] = useState(false);
   const diag = useQuery({
     queryKey: ['admin', 'router-diag', tenantId, router.id],
     queryFn: () => apiGet<Record<string, string>>(`/admin/tenants/${tenantId}/routers/${router.id}/diagnostics`),
@@ -246,6 +277,7 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
         confirmToken: token.confirmToken,
       });
     },
+    onSuccess: () => setConfirmReboot(false),
   });
 
   return (
@@ -255,22 +287,31 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
           {router.alias || router.identity}
           <div className="text-xs text-muted">{router.model ?? '—'}</div>
         </Td>
-        <Td><Badge tone="muted">{router.mode}</Badge></Td>
-        <Td><Badge tone={statusTone(router.health)}>{router.health}</Badge></Td>
+        <Td><Badge tone="muted">{modeLabel(router.mode)}</Badge></Td>
+        <Td><Badge tone={statusTone(router.health)}>{healthLabel(router.health)}</Badge></Td>
         <Td className="text-muted">{dateFr(router.lastHeartbeat)}</Td>
         <Td className="text-right">
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDiagOpen(true)}>Diagnostics</Button>
-            <Button
-              variant="danger"
-              loading={reboot.isPending}
-              onClick={() => {
-                if (window.confirm(`Redémarrer ${router.alias || router.identity} ?`)) reboot.mutate();
-              }}
-            >
+            <Button variant="danger" loading={reboot.isPending} onClick={() => setConfirmReboot(true)}>
               Redémarrer
             </Button>
           </div>
+          <ConfirmDialog
+            open={confirmReboot}
+            title="Redémarrer le routeur"
+            message={
+              <>
+                Redémarrer « <span className="text-fg">{router.alias || router.identity}</span> » ? Les
+                sessions en cours seront interrompues.
+              </>
+            }
+            confirmLabel="Redémarrer"
+            loading={reboot.isPending}
+            error={reboot.error ? extractErrorMessage(reboot.error) : null}
+            onConfirm={() => reboot.mutate()}
+            onCancel={() => setConfirmReboot(false)}
+          />
           {reboot.isSuccess && <div className="mt-1 text-xs text-success">Redémarrage demandé.</div>}
           {reboot.error && <div className="mt-1 text-xs text-danger">{extractErrorMessage(reboot.error)}</div>}
         </Td>
@@ -286,7 +327,7 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
               <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-3">
                 {Object.entries(diag.data ?? {}).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-2">
-                    <span className="text-muted">{k}</span>
+                    <span className="text-muted">{diagLabel(k)}</span>
                     <span className="text-fg">{v}</span>
                   </div>
                 ))}
@@ -318,7 +359,6 @@ function SubscriptionModal({
   const [plan, setPlan] = useState<SubscriptionPlan>(current?.plan ?? 'FREE');
   const [status, setStatus] = useState(current?.status ?? 'ACTIVE');
   const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>(current?.billingPeriod ?? 'MONTHLY');
-  const [note, setNote] = useState('');
 
   const mut = useMutation({
     mutationFn: () =>
@@ -334,13 +374,13 @@ function SubscriptionModal({
     <Modal open={open} title="Modifier l'abonnement" onClose={onClose}>
       <div className="space-y-4">
         <Select label="Plan" value={plan} onChange={(e) => setPlan(e.target.value as SubscriptionPlan)}>
-          <option value="FREE">FREE</option>
-          <option value="PRO">PRO</option>
+          <option value="FREE">{planLabel('FREE')}</option>
+          <option value="PRO">{planLabel('PRO')}</option>
         </Select>
         <Select label="Statut" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="ACTIVE">ACTIVE</option>
-          <option value="PAST_DUE">PAST_DUE</option>
-          <option value="CANCELED">CANCELED</option>
+          <option value="ACTIVE">{subscriptionStatusLabel('ACTIVE')}</option>
+          <option value="PAST_DUE">{subscriptionStatusLabel('PAST_DUE')}</option>
+          <option value="CANCELED">{subscriptionStatusLabel('CANCELED')}</option>
         </Select>
         <Select
           label="Périodicité"
@@ -350,7 +390,6 @@ function SubscriptionModal({
           <option value="MONTHLY">Mensuel</option>
           <option value="ANNUAL">Annuel</option>
         </Select>
-        <Textarea label="Note (optionnel)" value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
         {mut.error && <ErrorBox message={extractErrorMessage(mut.error)} />}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Annuler</Button>

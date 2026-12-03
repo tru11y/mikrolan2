@@ -190,6 +190,28 @@ function parseTimeoutMinutes(value?: string): number | null {
   return short ? Number(short[1]) : null;
 }
 
+/**
+ * Picks which hotspot server to operate on. Prefers the one named exactly
+ * `serverName` (mikrolan's own, created by `configureHotspot`). Routers
+ * onboarded without that step expose their native server under another name —
+ * MikroTik's default is `hotspot1` — so when the exact name is absent we fall
+ * back to the router's real server: the sole one when there is only one,
+ * otherwise the first by alphabetical name (deterministic and stable). Returns
+ * `undefined` only when the router has no hotspot server at all.
+ */
+export function resolveHotspotServer(
+  rows: ApiRow[],
+  serverName: string,
+): ApiRow | undefined {
+  const exact = rows.find((s) => s.name === serverName);
+  if (exact) return exact;
+  const named = rows.filter((r) => r.name);
+  if (named.length <= 1) return named[0];
+  return [...named].sort((a, b) =>
+    (a.name ?? '').localeCompare(b.name ?? ''),
+  )[0];
+}
+
 /** Resolves the `/ip/hotspot/profile` name backing a given server. */
 export async function profileNameForServer(
   c: RouterOsApiClient,
@@ -199,7 +221,7 @@ export async function profileNameForServer(
     '/ip/hotspot/print',
     '=.proplist=.id,name,profile',
   ]);
-  const server = servers.find((s) => s.name === serverName);
+  const server = resolveHotspotServer(servers, serverName);
   if (!server?.profile) {
     throw new Error(`Hotspot server "${serverName}" not found`);
   }
@@ -215,7 +237,7 @@ async function hotspotInterface(
     '/ip/hotspot/print',
     '=.proplist=.id,name,interface',
   ]);
-  const server = servers.find((s) => s.name === serverName);
+  const server = resolveHotspotServer(servers, serverName);
   if (!server?.interface) {
     throw new Error(`Hotspot server "${serverName}" not found`);
   }
@@ -339,6 +361,35 @@ export async function listHotspotServers(
       name: r.name ?? '',
       interface: r.interface ?? '',
     }));
+}
+
+export interface RouterInterface {
+  name: string;
+  type: string;
+  running?: boolean;
+}
+
+/**
+ * Lists the router's interfaces for the hotspot « Interface » dropdown.
+ * Minimal projection only (name/type/running) — no MAC/address/infra detail.
+ */
+export async function listInterfaces(
+  c: RouterOsApiClient,
+): Promise<RouterInterface[]> {
+  const rows = await c.command([
+    '/interface/print',
+    '=.proplist=name,type,running',
+  ]);
+  return rows
+    .filter((r) => r.name)
+    .map((r) => {
+      const iface: RouterInterface = {
+        name: r.name ?? '',
+        type: r.type ?? '',
+      };
+      if (r.running !== undefined) iface.running = r.running === 'true';
+      return iface;
+    });
 }
 
 /** Adds a hotspot user (voucher). Returns the RouterOS `.id`. */
@@ -553,7 +604,7 @@ export async function ensureRadiusClient(
 
 /**
  * Passe le profil hotspot `profileName` en délégation RADIUS (use-radius=yes,
- * radius-accounting=yes, interim-update). Throw si le profil est absent.
+ * radius-accounting=yes, radius-interim-update). Throw si le profil est absent.
  */
 export async function ensureHotspotUsesRadius(
   c: RouterOsApiClient,
@@ -572,7 +623,9 @@ export async function ensureHotspotUsesRadius(
     ...attrs({
       'use-radius': 'yes',
       'radius-accounting': 'yes',
-      'interim-update': o.interimUpdate ?? '30s',
+      // RouterOS : le paramètre du profil hotspot est `radius-interim-update`
+      // (et non `interim-update`, qui est rejeté « unknown parameter »).
+      'radius-interim-update': o.interimUpdate ?? '30s',
     }),
   ]);
 }
@@ -604,7 +657,11 @@ export async function hotspotProfileUsesRadius(
     '/ip/hotspot/profile/print',
     '=.proplist=.id,name,use-radius',
   ]);
-  return rows.find((r) => r.name === profileName)?.['use-radius'] === 'yes';
+  // L'API RouterOS renvoie les booléens en `true`/`false` (le CLI affiche
+  // yes/no). On accepte les deux pour ne pas faire échouer la confirmation
+  // après un `set use-radius=yes` pourtant appliqué.
+  const value = rows.find((r) => r.name === profileName)?.['use-radius'];
+  return value === 'yes' || value === 'true';
 }
 
 export function listActive(c: RouterOsApiClient): Promise<ApiRow[]> {

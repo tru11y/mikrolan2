@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiPost, extractErrorMessage } from '@/lib/api';
 import { bytes, dateFr } from '@/lib/format';
+import { modeLabel, stalenessLabel, wgPeerStatusLabel } from '@/lib/enumLabels';
 import { Badge, Button, EmptyState, ErrorBox, Input, Loading, PageHeader, Stat } from '@/components/ui';
 import { AdminGuard, Modal, Select, Table, Td, Th, Tr, Textarea, statusTone } from '@/components/admin/primitives';
 import type { WgPeerRow, WgPeersResponse } from '@/components/admin/types';
@@ -54,7 +55,7 @@ function WireguardInner() {
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-64"><Input placeholder="Rechercher (min. 3)…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="w-56"><Select value={staleness} onChange={(e) => setStaleness(e.target.value)}>
-          {STALENESS.map((v) => <option key={v} value={v}>{v === '' ? 'Toutes fraîcheurs' : v}</option>)}
+          {STALENESS.map((v) => <option key={v} value={v}>{v === '' ? 'Toutes fraîcheurs' : stalenessLabel(v)}</option>)}
         </Select></div>
       </div>
 
@@ -84,12 +85,12 @@ function WireguardInner() {
               <Tr key={p.id}>
                 <Td>
                   {p.router.alias || p.router.identity}
-                  <div className="text-xs text-muted">{p.router.mode}</div>
+                  <div className="text-xs text-muted">{modeLabel(p.router.mode)}</div>
                 </Td>
                 <Td>{p.tenant.name}</Td>
                 <Td>
-                  <Badge tone={statusTone(p.status)}>{p.status}</Badge>
-                  {p.staleness !== 'OK' && <span className="ml-1"><Badge tone={statusTone(p.staleness)}>{p.staleness}</Badge></span>}
+                  <Badge tone={statusTone(p.status)}>{wgPeerStatusLabel(p.status)}</Badge>
+                  {p.staleness !== 'OK' && <span className="ml-1"><Badge tone={statusTone(p.staleness)}>{stalenessLabel(p.staleness)}</Badge></span>}
                 </Td>
                 <Td className="font-mono text-xs">{p.wgIp}:{p.allocatedPort}</Td>
                 <Td className="text-muted">{bytes(p.rxBytes ?? 0)} / {bytes(p.txBytes ?? 0)}</Td>

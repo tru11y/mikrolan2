@@ -13,6 +13,7 @@ import {
   Prisma,
   RemotePeerStatus,
   RouterLinkAuthMode,
+  RouterLinkStatus,
   EventOutcome,
   SessionStatus,
   VoucherBatchStatus,
@@ -282,11 +283,22 @@ export class VoucherService {
     let radiusLinkId: string | null = null;
     let radiusReady = false;
     if (radiusEnabled) {
+      // Un routeur peut appartenir à plusieurs liens (ex. un lien DIRECT mono-NAS
+      // ET un lien RADIUS en quota partagé). On cible explicitement le lien RADIUS
+      // actif : un `findFirst` sans filtre choisirait un lien arbitraire et pourrait
+      // générer en DIRECT un voucher qui aurait dû être distribuable sur le lien.
       const membership = await this.prisma.routerLinkMember.findFirst({
-        where: { routerId },
-        select: { linkId: true, link: { select: { authMode: true } } },
+        where: {
+          routerId,
+          link: {
+            authMode: RouterLinkAuthMode.RADIUS,
+            status: RouterLinkStatus.ACTIVE,
+          },
+        },
+        select: { linkId: true },
+        orderBy: { createdAt: 'asc' },
       });
-      if (membership && membership.link.authMode === RouterLinkAuthMode.RADIUS) {
+      if (membership) {
         radiusLinkId = membership.linkId;
         const [total, ready] = await Promise.all([
           this.prisma.routerLinkMember.count({ where: { linkId: radiusLinkId } }),
@@ -813,7 +825,11 @@ export class VoucherService {
     if (!voucher) {
       throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.VOUCHER_NOT_FOUND, 'Ce code n\'a pas été émis pour ce routeur.');
     }
-    return toPublicVoucher(voucher);
+    // Ne jamais exposer `password` via ce lookup (role MEMBER) : la réimpression
+    // du secret passe par le flux `reprint` journalisé (OWNER). L'appelant connaît
+    // déjà le code, qui suffit à identifier le ticket.
+    const { password: _password, ...rest } = voucher;
+    return toPublicVoucher(rest);
   }
 
   async verifyVoucherForOperator(dto: VerifyVoucherDto) {
@@ -1325,9 +1341,17 @@ export class VoucherService {
     const alphabet = opts.codeFormat === 'NUMERIC' ? NUMERIC : ALPHANUMERIC;
     // Plans créés avant le plancher d'entropie : jamais de code plus court que le minimum.
     const length = Math.max(opts.codeLength || 8, MIN_CODE_LENGTH[opts.codeFormat]);
-    const b = randomBytes(length);
+    // Rejection sampling : on écarte les octets ≥ au plus grand multiple de
+    // alphabet.length ≤ 256 pour supprimer le biais de modulo (entropie uniforme).
+    const n = alphabet.length;
+    const limit = Math.floor(256 / n) * n;
     let s = '';
-    for (let i = 0; i < length; i += 1) s += alphabet[b[i] % alphabet.length];
+    while (s.length < length) {
+      const b = randomBytes(length - s.length + 8);
+      for (let i = 0; i < b.length && s.length < length; i += 1) {
+        if (b[i] < limit) s += alphabet[b[i] % n];
+      }
+    }
     return (opts.codePrefix || '') + s;
   }
 }

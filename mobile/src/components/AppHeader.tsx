@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/src/lib/api';
@@ -22,6 +23,7 @@ export const HEADER_HEIGHT = 56;
  */
 export const AppHeader = memo(function AppHeader({ title, back }: { title: string; back?: boolean }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { activeRouterId } = useActiveRouter();
@@ -38,7 +40,7 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
 
   const activeRouter = routerQuery.data;
   const routerName = activeRouter?.alias || activeRouter?.identity || '';
-  const health = routerHealth(activeRouter?.health ?? 'UNKNOWN');
+  const health = routerHealth(t, activeRouter?.health ?? 'UNKNOWN');
   const healthColor = toneColor(health.tone);
 
   return (
@@ -61,7 +63,7 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
       >
         {back ? (
           <Pressable
-            accessibilityLabel="Retour"
+            accessibilityLabel={t('common.back')}
             onPress={() => router.back()}
             hitSlop={8}
             style={{
@@ -135,7 +137,7 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
           <NotificationBell />
           {!isPro ? (
             <Pressable
-              accessibilityLabel="Passer à PRO"
+              accessibilityLabel={t('appHeader.upgradeToPro')}
               onPress={() => router.push('/pro')}
               style={{
                 flexDirection: 'row',
@@ -160,7 +162,7 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
             </Pressable>
           ) : null}
           <Pressable
-            accessibilityLabel="Compte"
+            accessibilityLabel={t('appHeader.account')}
             onPress={() => router.push('/(tabs)/account')}
             hitSlop={5}
             style={{

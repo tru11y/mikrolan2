@@ -72,10 +72,11 @@ function TicketRow({
   onPress: () => void;
 }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   return (
     <Press
       accessibilityRole="button"
-      accessibilityLabel={`Ticket ${ticket.subject}`}
+      accessibilityLabel={t('support.ticketA11y', { subject: ticket.subject })}
       onPress={onPress}
       style={{
         backgroundColor: theme.surface,
@@ -115,6 +116,7 @@ function TicketRow({
 
 function MessageBubble({ msg }: { msg: TicketMessage }) {
   const theme = useTheme();
+  const { t } = useTranslation();
   const isAdmin = msg.isAdmin;
   return (
     <View
@@ -135,7 +137,7 @@ function MessageBubble({ msg }: { msg: TicketMessage }) {
       >
         {isAdmin ? (
           <Text style={{ color: theme.primary, fontSize: 10, fontWeight: '700', marginBottom: 4 }}>
-            Support
+            {t('support.supportBadge')}
           </Text>
         ) : null}
         <Text style={{ color: isAdmin ? theme.text : theme.primaryText, fontSize: type.body }}>
@@ -193,7 +195,7 @@ function TicketDetail({
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
     >
-      <AppHeader title={ticket?.subject ?? 'Ticket'} back />
+      <AppHeader title={ticket?.subject ?? t('support.ticketFallback')} back />
       {query.isLoading ? (
         <View style={{ padding: space.lg, gap: space.md }}>
           {[0, 1, 2].map((i) => (

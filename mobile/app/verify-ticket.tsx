@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { api, type VoucherVerificationResult } from '@/src/lib/api';
 import { reportSilent } from '@/src/lib/report';
 import { describeError } from '@/src/lib/errors';
-import { fmtDateFull } from '@/src/lib/format';
+import { fmtDateFull, formatNumber } from '@/src/lib/format';
 import { effectiveState, fmtDayTime, fmtPlanDuration, fmtRemaining, remainingMs, verdictSpec, type VerdictSpec } from '@/src/lib/ticketVerification';
 import {
   Button,
@@ -43,6 +43,14 @@ function fmtBytes(raw: string): string {
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} Go`;
 }
 
+// Masque l'adresse MAC : on garde juste le dernier octet pour confirmer
+// l'appareil sans exposer l'identifiant matériel complet au vérificateur.
+function maskMac(mac: string): string {
+  const parts = mac.split(':');
+  if (parts.length < 2) return '••';
+  return parts.map((p, i) => (i === parts.length - 1 ? p : '••')).join(':');
+}
+
 function InfoRow({ label, value, color }: { label: string; value: string; color?: string }) {
   const theme = useTheme();
   return (
@@ -63,7 +71,7 @@ function InfoRow({ label, value, color }: { label: string; value: string; color?
 
 export default function VerifyTicketScreen() {
   const theme = useTheme();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { routerId } = useLocalSearchParams<{ routerId: string }>();
   const navHeight = useBottomNavHeight();
 
@@ -141,15 +149,12 @@ export default function VerifyTicketScreen() {
         }}
       >
         <View>
-          <Title>Vérifier un ticket</Title>
-          <Subtitle>
-            Saisissez le code présenté par le client pour confirmer qu&rsquo;il est
-            authentique et encore valable.
-          </Subtitle>
+          <Title>{t('verifyTicket.title')}</Title>
+          <Subtitle>{t('verifyTicket.subtitle')}</Subtitle>
         </View>
 
         <Card style={{ gap: space.md }}>
-          <Label>Code du ticket</Label>
+          <Label>{t('verifyTicket.codeLabel')}</Label>
           <Row style={{ gap: space.sm, alignItems: 'stretch' }}>
             <View
               style={{
@@ -170,9 +175,9 @@ export default function VerifyTicketScreen() {
                 returnKeyType="search"
                 autoCapitalize="characters"
                 autoCorrect={false}
-                placeholder="Ex. 1h4F9QXZ"
+                placeholder={t('verifyTicket.codePlaceholder')}
                 placeholderTextColor={theme.textMuted}
-                accessibilityLabel="Code du ticket à vérifier"
+                accessibilityLabel={t('verifyTicket.codeInputA11y')}
                 style={{
                   color: theme.text,
                   fontFamily: theme.mono,
@@ -252,7 +257,7 @@ export default function VerifyTicketScreen() {
                 {r.routerName ? <InfoRow label={t('verifyTicket.router')} value={r.routerName} /> : null}
                 <InfoRow
                   label={t('verifyTicket.plan')}
-                  value={`${r.planName} · ${fmtPlanDuration(r.durationMinutes)} · ${r.priceXof.toLocaleString('fr-FR')} FCFA`}
+                  value={`${r.planName} · ${fmtPlanDuration(r.durationMinutes)} · ${formatNumber(r.priceXof, i18n.language)} FCFA`}
                 />
                 {fmtDayTime(r.createdAt) ? <InfoRow label={t('verifyTicket.createdAt')} value={fmtDayTime(r.createdAt) as string} /> : null}
                 <InfoRow
@@ -323,8 +328,7 @@ export default function VerifyTicketScreen() {
                 ) : null}
                 <InfoRow label={t('verifyTicket.downloaded')} value={fmtBytes(s.bytesIn)} />
                 <InfoRow label={t('verifyTicket.uploaded')} value={fmtBytes(s.bytesOut)} />
-                {s.macAddress ? <InfoRow label={t('verifyTicket.mac')} value={s.macAddress} /> : null}
-                {s.ipAddress ? <InfoRow label={t('verifyTicket.ip')} value={s.ipAddress} /> : null}
+                {s.macAddress ? <InfoRow label={t('verifyTicket.mac')} value={maskMac(s.macAddress)} /> : null}
               </View>
             ) : null}
 

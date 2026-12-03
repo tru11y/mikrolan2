@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, extractErrorMessage } from '@/lib/api';
+import { modeLabel } from '@/lib/enumLabels';
 import { Dot, ErrorBox, Loading } from '@/components/ui';
 import type { RouterLite } from './types';
 
@@ -52,7 +53,7 @@ export function RouterPicker({
           >
             <Dot online={r.health === 'ONLINE'} />
             <span>{r.alias || r.identity}</span>
-            <span className="text-xs text-muted">{r.mode}</span>
+            <span className="text-xs text-muted">{modeLabel(r.mode)}</span>
           </button>
         );
       })}

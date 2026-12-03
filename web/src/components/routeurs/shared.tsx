@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Badge, Dot } from '@/components/ui';
+import { healthLabel as healthLabelFor, modeLabel } from '@/lib/enumLabels';
 import type { ManagementMode, RouterHealth } from '@/lib/types';
 
 // ── Types locaux (non présents dans @/lib/types ; ne pas éditer types.ts) ────
@@ -206,16 +207,7 @@ export function isOnline(health: RouterHealth): boolean {
 }
 
 export function healthLabel(health: RouterHealth): string {
-  switch (health) {
-    case 'ONLINE':
-      return 'En ligne';
-    case 'OFFLINE':
-      return 'Hors ligne';
-    case 'DEGRADED':
-      return 'Dégradé';
-    default:
-      return 'Inconnu';
-  }
+  return healthLabelFor(health);
 }
 
 export function fmtDuration(minutes: number): string {
@@ -300,7 +292,7 @@ const TABS: Tab[] = [
   { seg: 'sessions', label: 'Sessions' },
   { seg: 'forfaits', label: 'Forfaits' },
   { seg: 'tickets', label: 'Tickets' },
-  { seg: 'fichiers', label: 'Fichiers' },
+  { seg: 'fichiers', label: 'Lots de tickets' },
   { seg: 'rapport', label: 'Rapport' },
   { seg: 'parametres', label: 'Paramètres' },
 ];
@@ -309,25 +301,28 @@ export function RouterTabs({ routerId }: { routerId: string }) {
   const pathname = usePathname();
   const base = `/routeurs/${routerId}`;
   return (
-    <nav className="mb-6 flex gap-1 overflow-x-auto border-b border-border">
-      {TABS.map((tab) => {
-        const href = tab.seg ? `${base}/${tab.seg}` : base;
-        const active = tab.seg ? pathname.startsWith(href) : pathname === base;
-        return (
-          <Link
-            key={tab.seg || 'overview'}
-            href={href}
-            className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition ${
-              active
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted hover:text-fg'
-            }`}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <div className="relative mb-6">
+      <nav className="flex gap-1 overflow-x-auto border-b border-border">
+        {TABS.map((tab) => {
+          const href = tab.seg ? `${base}/${tab.seg}` : base;
+          const active = tab.seg ? pathname.startsWith(href) : pathname === base;
+          return (
+            <Link
+              key={tab.seg || 'overview'}
+              href={href}
+              className={`whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition ${
+                active
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-muted hover:text-fg'
+              }`}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </nav>
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-bg sm:hidden" aria-hidden="true" />
+    </div>
   );
 }
 
@@ -337,7 +332,7 @@ export function RouterMetaBadges({ router }: { router: RouterItem }) {
       <Dot online={isOnline(router.health)} />
       <span>{healthLabel(router.health)}</span>
       <span>·</span>
-      <Badge tone={router.mode === 'REMOTE' ? 'primary' : 'muted'}>{router.mode}</Badge>
+      <Badge tone={router.mode === 'REMOTE' ? 'primary' : 'muted'}>{modeLabel(router.mode)}</Badge>
     </div>
   );
 }

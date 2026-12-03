@@ -332,12 +332,6 @@ export default function InternetSharingScreen() {
                 </Text>{' '}
                 {t('internetSharing.bridgeModeExplanation2')}
               </Text>
-              <Text style={{ color: theme.warning, fontSize: 11 }}>
-                {t('internetSharing.terminalCommand')}{' '}
-                <Text style={{ fontFamily: theme.mono, color: theme.text }}>
-                  /interface bridge settings set use-ip-firewall=yes
-                </Text>
-              </Text>
             </View>
           ) : null}
         </View>

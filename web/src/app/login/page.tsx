@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { extractErrorMessage } from '@/lib/api';
+import { extractErrorCode, extractErrorMessage } from '@/lib/api';
 import { Button, Card, ErrorBox, Input } from '@/components/ui';
 
 export default function LoginPage() {
@@ -14,6 +15,7 @@ export default function LoginPage() {
   const [totpCode, setTotp] = useState('');
   const [needTotp, setNeedTotp] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -23,14 +25,22 @@ export default function LoginPage() {
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setInfo(null);
     setBusy(true);
     try {
       await login(email, password, needTotp ? totpCode : undefined);
       router.replace('/');
     } catch (err) {
-      const msg = extractErrorMessage(err);
-      if (/totp|mfa|2fa|code/i.test(msg)) setNeedTotp(true);
-      setError(msg);
+      const code = extractErrorCode(err);
+      if (code === 'AUTH_MFA_REQUIRED') {
+        setNeedTotp(true);
+        setInfo('Authentification à deux facteurs requise. Saisissez le code de votre application.');
+      } else if (code === 'AUTH_MFA_INVALID') {
+        setNeedTotp(true);
+        setError('Code 2FA invalide. Réessayez.');
+      } else {
+        setError(extractErrorMessage(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -51,6 +61,11 @@ export default function LoginPage() {
         <form onSubmit={onSubmit} className="space-y-4">
           <Input label="Email" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required />
           <Input label="Mot de passe" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          {info && (
+            <div className="rounded-xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm text-primary">
+              {info}
+            </div>
+          )}
           {needTotp && (
             <Input label="Code 2FA" inputMode="numeric" value={totpCode} onChange={(e) => setTotp(e.target.value)} placeholder="123456" />
           )}
@@ -59,6 +74,17 @@ export default function LoginPage() {
             Se connecter
           </Button>
         </form>
+        <div className="mt-5 flex flex-col gap-1.5 text-center text-sm">
+          <Link href="/forgot-password" className="text-primary hover:underline">
+            Mot de passe oublié ?
+          </Link>
+          <span className="text-muted">
+            Pas encore de compte ?{' '}
+            <Link href="/signup" className="text-primary hover:underline">
+              Créer un compte
+            </Link>
+          </span>
+        </div>
       </Card>
     </main>
   );
