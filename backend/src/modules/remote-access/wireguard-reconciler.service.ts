@@ -121,7 +121,11 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
     await this.tunnel.closeExpiredSessions();
     await this.prisma.remotePeer.updateMany({
       where: { accessOpenUntil: { lte: new Date() } },
-      data: { accessOpenUntil: null, accessSourceIp: null },
+      data: {
+        accessOpenUntil: null,
+        accessSourceIp: null,
+        accessMode: AccessMode.DIRECT,
+      },
     });
   }
 
