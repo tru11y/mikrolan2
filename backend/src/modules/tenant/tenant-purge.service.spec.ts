@@ -71,6 +71,9 @@ describe('TenantPurgeService.purgeTenant', () => {
       expect(calls.indexOf(child)).toBeGreaterThanOrEqual(0);
       expect(calls.indexOf(child)).toBeLessThan(tenantIdx);
     }
+    // FK RESTRICT : les sessions de tunnel doivent partir avant leur peer.
+    expect(calls.indexOf('remoteTunnelSession.deleteMany')).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf('remoteTunnelSession.deleteMany')).toBeLessThan(calls.indexOf('remotePeer.deleteMany'));
   });
 
   it('agrège les compteurs de lignes supprimées par table', async () => {
