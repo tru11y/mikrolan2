@@ -29,8 +29,13 @@ function makeService() {
   const vouchers = {
     generate: jest.fn().mockImplementation(() => {
       seenTenant = getTenantContext()?.tenantId;
-      return Promise.resolve({ pushedByServer: true, vouchers: [{ id: 'v1', provisioned: true }] });
+      return Promise.resolve({
+        batchId: 'b1',
+        pushedByServer: true,
+        vouchers: [{ id: 'v1', provisioned: true }],
+      });
     }),
+    removeBatch: jest.fn().mockResolvedValue(undefined),
   };
   const service = new TicketFulfillmentService(
     prisma as never,
@@ -75,7 +80,10 @@ describe('TicketFulfillmentService', () => {
 
       await service.checkPayment(ORDER);
 
-      expect(prisma.ticketOrder.updateMany).not.toHaveBeenCalled();
+      expect(prisma.ticketOrder.updateMany.mock.calls[0][0].data).toEqual({
+        lastCheckedAt: expect.any(Date),
+      });
+      expect(prisma.ticketOrder.updateMany).toHaveBeenCalledTimes(1);
     });
 
     it.each([
@@ -136,9 +144,10 @@ describe('TicketFulfillmentService', () => {
 
     it("compte un échec et change de clé à l'essai suivant quand le routeur ne répond pas", async () => {
       const { service, prisma, vouchers, updates } = makeService();
-      vouchers.generate.mockResolvedValueOnce({ pushedByServer: true, vouchers: [] });
+      vouchers.generate.mockResolvedValueOnce({ batchId: 'b0', pushedByServer: true, vouchers: [] });
 
       await expect(service.fulfill('order-1')).resolves.toBe(false);
+      expect(vouchers.removeBatch).toHaveBeenCalledWith('b0');
       expect(updates()[1].data).toEqual({ fulfillAttempts: { increment: 1 } });
 
       prisma.ticketOrder.findUnique.mockResolvedValue({ ...ORDER, fulfillAttempts: 1 });

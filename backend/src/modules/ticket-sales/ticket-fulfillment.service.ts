@@ -47,7 +47,11 @@ export class TicketFulfillmentService {
    * seule, qui fait passer la commande à PAID.
    */
   async checkPayment(order: PayableOrder): Promise<void> {
-    if (!order.providerPaymentId) return;
+    if (!order.providerPaymentId) {
+      // Création du paiement restée sans réponse : rien à interroger, à rapprocher à la main.
+      this.logger.error({ errorCode: 'TICKET_ORDER_NO_PAYMENT_ID', orderId: order.id });
+      return;
+    }
     const merchant = await this.merchants.loadCredentials(order.tenantId);
     const payment = await this.jeko.getPaymentRequest(merchant.credentials, order.providerPaymentId);
     const now = new Date();
@@ -59,6 +63,11 @@ export class TicketFulfillmentService {
           orderId: order.id,
           expectedCents: order.amountXof * 100,
           paidCents: payment.amountCents,
+        });
+        // Horodatée pour suivre le cycle normal (expiration) au lieu de bloquer la file.
+        await this.prisma.ticketOrder.updateMany({
+          where: { id: order.id, status: TicketOrderStatus.PENDING },
+          data: { lastCheckedAt: now },
         });
         return;
       }
@@ -108,7 +117,7 @@ export class TicketFulfillmentService {
     let voucherId: string | null = null;
     let retryable = true;
     try {
-      const result = await tenantStore.run({}, () => {
+      const result = await tenantStore.run({}, async () => {
         setTenantContext({
           tenantId: order.tenantId,
           userId: 'system-ticket-sales',
@@ -116,12 +125,18 @@ export class TicketFulfillmentService {
         });
         // Clé propre à l'essai : rejouer le même essai rend son ticket, un nouvel
         // essai après échec en crée un autre.
-        return this.vouchers.generate(
+        const generated = await this.vouchers.generate(
           order.routerId,
           { planId: order.planId, quantity: 1 },
           `ticket-order:${order.id}:${order.fulfillAttempts}`,
           GenerationType.AUTO,
         );
+        // Essai raté : on retire son ticket mort pour ne pas encombrer le stock du tenant.
+        const inProgress = '__replay' in generated && generated.__replay === 'in_progress';
+        if (!inProgress && !generated.vouchers?.some((v) => v.provisioned)) {
+          await this.vouchers.removeBatch(generated.batchId).catch(() => undefined);
+        }
+        return generated;
       });
       // Génération encore en cours côté routeur : on repassera sans compter d'échec.
       if ('__replay' in result && result.__replay === 'in_progress') return false;
