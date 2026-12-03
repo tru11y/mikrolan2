@@ -226,6 +226,12 @@ model Tenant {
   remoteAccessVersion       String?
   remoteAccessAcceptedById  String?
   timezone                  String?                    @default("Africa/Abidjan")
+  // Suppression planifiée réversible (grace period) : date d'exécution par le
+  // cron de purge, et tenant super-admin qui l'a programmée (pour attribuer
+  // l'audit du cron — la ligne du tenant purgé disparaît). Pas de relation :
+  // on ne garde que l'id, le tenant super-admin survit à la purge.
+  purgeScheduledAt          DateTime?
+  purgeScheduledByTenantId  String?
   users                     User[]
   routers                   Router[]
   subscription              Subscription?
@@ -250,6 +256,8 @@ model Tenant {
   // par curseur : sans cet index, chaque page est un seq scan de la table.
   @@index([createdAt])
   @@index([status])
+  // Le cron de purge balaie les tenants dont l'échéance est atteinte.
+  @@index([purgeScheduledAt])
 }
 
 // ─── USER (email global unique → résout le tenant au login) ─

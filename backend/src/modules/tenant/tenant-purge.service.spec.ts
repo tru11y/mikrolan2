@@ -9,7 +9,7 @@ describe('TenantPurgeService.purgeTenant', () => {
       get: (_t, model: string) => ({
         deleteMany: jest.fn(async () => {
           calls.push(`${model}.deleteMany`);
-          return { count: 0 };
+          return { count: 2 };
         }),
         delete: jest.fn(async () => {
           calls.push(`${model}.delete`);
@@ -19,10 +19,20 @@ describe('TenantPurgeService.purgeTenant', () => {
     },
   );
 
+  // Les grosses tables (session, voucher) sont vidées hors transaction : findMany
+  // renvoie vide d'emblée → la boucle de drainage s'arrête sans rien supprimer.
+  const emptyChunkDelegate = {
+    findMany: jest.fn(async () => [] as { id: string }[]),
+    deleteMany: jest.fn(async () => ({ count: 0 })),
+  };
+
   const prisma = {
+    session: emptyChunkDelegate,
+    voucher: emptyChunkDelegate,
     $transaction: jest.fn(async (fn: (c: unknown) => Promise<void>) => fn(tx)),
   };
   const routers = { teardownTenantRemoteAccess: jest.fn().mockResolvedValue(undefined) };
+  const rgpdExport = { exportTenant: jest.fn().mockResolvedValue('/exports/tenant-t1.json') };
 
   beforeEach(() => {
     calls.length = 0;
@@ -30,11 +40,15 @@ describe('TenantPurgeService.purgeTenant', () => {
   });
 
   function build() {
-    return new TenantPurgeService(prisma as any, routers as any);
+    return new TenantPurgeService(prisma as any, routers as any, rgpdExport as any);
   }
 
-  it('coupe WireGuard avant la transaction puis supprime la ligne tenant en dernier', async () => {
+  it('exporte puis coupe WireGuard avant la transaction puis supprime la ligne tenant en dernier', async () => {
     const order: string[] = [];
+    rgpdExport.exportTenant.mockImplementation(async () => {
+      order.push('export');
+      return '/exports/tenant-t1.json';
+    });
     routers.teardownTenantRemoteAccess.mockImplementation(async () => {
       order.push('wg-teardown');
     });
@@ -43,10 +57,11 @@ describe('TenantPurgeService.purgeTenant', () => {
       await fn(tx);
     });
 
-    await build().purgeTenant('t1');
+    const res = await build().purgeTenant('t1');
 
-    expect(order).toEqual(['wg-teardown', 'tx-start']);
+    expect(order).toEqual(['export', 'wg-teardown', 'tx-start']);
     expect(calls[calls.length - 1]).toBe('tenant.delete');
+    expect(res.exportPath).toBe('/exports/tenant-t1.json');
   });
 
   it('supprime les enfants FK (ticketMessage, remotePeer, user) avant le tenant', async () => {
@@ -56,5 +71,11 @@ describe('TenantPurgeService.purgeTenant', () => {
       expect(calls.indexOf(child)).toBeGreaterThanOrEqual(0);
       expect(calls.indexOf(child)).toBeLessThan(tenantIdx);
     }
+  });
+
+  it('agrège les compteurs de lignes supprimées par table', async () => {
+    const res = await build().purgeTenant('t1');
+    expect(res.counts.user).toBe(2);
+    expect(res.counts.tenant).toBe(1);
   });
 });

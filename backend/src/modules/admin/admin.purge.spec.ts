@@ -4,7 +4,9 @@ import { AdminService } from './admin.service';
 const mockPrisma: Record<string, any> = {
   tenant: { findUnique: jest.fn() },
 };
-const mockTenantPurge = { purgeTenant: jest.fn().mockResolvedValue(undefined) };
+const mockTenantPurge = {
+  purgeTenant: jest.fn().mockResolvedValue({ counts: { tenant: 1 }, exportPath: '/exports/tenant-t1.json' }),
+};
 const mockRouters = { removeForAdmin: jest.fn().mockResolvedValue({ deleted: true }) };
 const eventLog = makeEventLogStub();
 
@@ -27,7 +29,7 @@ beforeEach(() => jest.clearAllMocks());
 
 describe('AdminService.purgeTenant', () => {
   it('purge le compte et trace sur le tenant de l’administrateur', async () => {
-    mockPrisma.tenant.findUnique.mockResolvedValue({ id: 't1', slug: 'acme' });
+    mockPrisma.tenant.findUnique.mockResolvedValue({ id: 't1', slug: 'acme', status: 'ACTIVE' });
 
     await expect(build().purgeTenant('t1', actor)).resolves.toEqual({ purged: true });
 
@@ -41,15 +43,15 @@ describe('AdminService.purgeTenant', () => {
     );
   });
 
-  it('refuse un compte introuvable (404), rien n’est purgé', async () => {
+  it('rejette en 409 un compte déjà purgé (idempotence), rien n’est re-purgé', async () => {
     mockPrisma.tenant.findUnique.mockResolvedValue(null);
 
-    await expect(build().purgeTenant('t1', actor)).rejects.toMatchObject({ status: 404 });
+    await expect(build().purgeTenant('t1', actor)).rejects.toMatchObject({ status: 409 });
     expect(mockTenantPurge.purgeTenant).not.toHaveBeenCalled();
   });
 
   it('refuse de supprimer son propre compte (403)', async () => {
-    mockPrisma.tenant.findUnique.mockResolvedValue({ id: 'platform', slug: 'p' });
+    mockPrisma.tenant.findUnique.mockResolvedValue({ id: 'platform', slug: 'p', status: 'ACTIVE' });
 
     await expect(build().purgeTenant('platform', actor)).rejects.toMatchObject({ status: 403 });
     expect(mockTenantPurge.purgeTenant).not.toHaveBeenCalled();
