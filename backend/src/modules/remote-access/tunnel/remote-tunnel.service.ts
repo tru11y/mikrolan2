@@ -1,5 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   Prisma,
   RemotePeer,
@@ -42,14 +42,6 @@ export type ConsumeResult =
 
 function sha256Hex(input: Buffer | string): string {
   return createHash('sha256').update(input).digest('hex');
-}
-
-/** Comparaison à temps constant de deux empreintes hex de même longueur. */
-function constantTimeEqualHex(a: string, b: string): boolean {
-  const ba = Buffer.from(a, 'hex');
-  const bb = Buffer.from(b, 'hex');
-  if (ba.length !== bb.length || ba.length === 0) return false;
-  return timingSafeEqual(ba, bb);
 }
 
 /**
@@ -124,13 +116,15 @@ export class RemoteTunnelService {
       return { ok: false, code: CloseCode.TICKET_INVALID };
     }
 
+    // Le lookup indexé se fait sur le hash du secret présenté : une ligne trouvée
+    // prouve déjà l'égalité du hash. Aucune valeur secrète en clair n'est comparée
+    // ici (le secret est le ticket, dont la seule trace est son SHA-256), donc pas
+    // de comparaison à temps constant à rejouer : elle serait sur deux valeurs
+    // identiques et n'apporterait aucune protection.
     const session = await this.prisma.remoteTunnelSession.findUnique({
       where: { ticketHash },
     });
     if (!session) return { ok: false, code: CloseCode.TICKET_INVALID };
-    if (!constantTimeEqualHex(session.ticketHash, ticketHash)) {
-      return { ok: false, code: CloseCode.TICKET_INVALID };
-    }
     // Usage unique : déjà consommé ou déjà fermé.
     if (session.connectedAt !== null || session.closedAt !== null) {
       return { ok: false, code: CloseCode.TICKET_INVALID };
