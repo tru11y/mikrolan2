@@ -32,7 +32,7 @@ function makePrisma() {
       count: jest.fn().mockResolvedValue(0),
       delete: jest.fn(),
     },
-    remotePeer: { findFirst: jest.fn().mockResolvedValue(null), deleteMany: jest.fn() },
+    remotePeer: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
     plan: { deleteMany: jest.fn() },
     voucher: { deleteMany: jest.fn() },
     session: { deleteMany: jest.fn() },
@@ -65,7 +65,7 @@ function makeSubs() {
 }
 
 function makeWg() {
-  return { removePeer: jest.fn(), removeDnat: jest.fn() } as unknown;
+  return { removePeer: jest.fn().mockResolvedValue(undefined), removeDnat: jest.fn().mockResolvedValue(undefined) } as unknown;
 }
 
 function makeService() {
@@ -74,14 +74,30 @@ function makeService() {
   const subs = makeSubs() as any;
   const wg = makeWg() as any;
   const eventLog = makeEventLogStub();
+  const tunnelRegistry = { closeByPeer: jest.fn() } as any;
   return {
-    service: new RoutersService(prisma, crypto, subs, wg, eventLog as any, { closeByPeer: jest.fn() } as any),
+    service: new RoutersService(prisma, crypto, subs, wg, eventLog as any, tunnelRegistry),
     prisma,
     subs,
     crypto,
+    wg,
     eventLog,
+    tunnelRegistry,
   };
 }
+
+const PEER = {
+  id: 'peer-1',
+  routerId: 'r1',
+  tenantId: 'tenant-1',
+  wgPublicKey: 'pubkey-abc',
+  wgIp: '10.8.0.2',
+  allocatedPort: 40000,
+  webfigPort: 80,
+  sshPort: 22,
+  winboxPort: 8291,
+  accessSourceIp: '203.0.113.5',
+};
 
 const ROUTER = {
   id: 'r1',
@@ -234,6 +250,32 @@ describe('RoutersService', () => {
       const telemetryIdx = txCalls.indexOf('routerTelemetry');
       const routerIdx = txCalls.indexOf('router');
       expect(telemetryIdx).toBeLessThan(routerIdx);
+    });
+  });
+
+  describe('teardownTenantRemoteAccess — teardown WireGuard réel', () => {
+    it('retire le peer de l’interface wg vivante (miroir de addPeer) après closeByPeer', async () => {
+      const { service, prisma, wg, tunnelRegistry } = makeService();
+      prisma.remotePeer.findMany.mockResolvedValue([PEER]);
+      const order: string[] = [];
+      tunnelRegistry.closeByPeer.mockImplementation(() => order.push('closeByPeer'));
+      wg.removePeer.mockImplementation(async () => { order.push('removePeer'); });
+
+      await service.teardownTenantRemoteAccess('tenant-1');
+
+      expect(tunnelRegistry.closeByPeer).toHaveBeenCalledWith('peer-1', 'REVOKED');
+      expect(wg.removePeer).toHaveBeenCalledWith('pubkey-abc');
+      expect(wg.removeDnat).toHaveBeenCalled();
+      expect(order).toEqual(['closeByPeer', 'removePeer']);
+    });
+
+    it('idempotent : peer déjà absent (removePeer échoue) → pas d’exception, échec journalisé', async () => {
+      const { service, prisma, wg, eventLog } = makeService();
+      prisma.remotePeer.findMany.mockResolvedValue([PEER]);
+      wg.removePeer.mockRejectedValue(new Error('peer not found'));
+
+      await expect(service.teardownTenantRemoteAccess('tenant-1')).resolves.toBeUndefined();
+      expect(eventLog.warning).toHaveBeenCalled();
     });
   });
 });

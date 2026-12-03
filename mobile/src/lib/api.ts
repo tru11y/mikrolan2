@@ -2036,6 +2036,25 @@ export const api = {
       );
       return unwrap(res);
     },
+    /** Programme une suppression définitive réversible (grace period J+X). */
+    async schedulePurge(
+      id: string,
+      days: number,
+    ): Promise<{ id: string; name: string; status: TenantStatus; purgeScheduledAt: string | null }> {
+      const res = await apiClient.post<
+        ApiEnvelope<{ id: string; name: string; status: TenantStatus; purgeScheduledAt: string | null }>
+      >(`/admin/tenants/${id}/schedule-purge`, { days });
+      return unwrap(res);
+    },
+    /** Annule une suppression planifiée (réintégration du compte). */
+    async cancelSchedulePurge(
+      id: string,
+    ): Promise<{ id: string; name: string; status: TenantStatus }> {
+      const res = await apiClient.delete<
+        ApiEnvelope<{ id: string; name: string; status: TenantStatus }>
+      >(`/admin/tenants/${id}/schedule-purge`);
+      return unwrap(res);
+    },
     /** Suppression définitive d'un routeur d'un compte client. */
     async removeTenantRouter(
       tenantId: string,
@@ -2629,6 +2648,8 @@ export type AdminTenantDetail = {
   slug: string;
   status: TenantStatus;
   createdAt: string;
+  /** Échéance de suppression planifiée (grace period), null si aucune. */
+  purgeScheduledAt: string | null;
   subscription: {
     plan: SubscriptionPlan;
     status: string;

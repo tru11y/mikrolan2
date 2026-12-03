@@ -12,6 +12,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
+import { z } from 'zod';
 import { AlwaysAllowed } from '../../common/decorators/always-allowed.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -67,6 +68,10 @@ import {
   type RebootConfirmDto,
 } from './dto/admin.schemas';
 
+/** Grace period : fenêtre de 1 à 90 jours avant purge définitive. */
+const schedulePurgeSchema = z.object({ days: z.number().int().min(1).max(90) });
+type SchedulePurgeDto = z.infer<typeof schedulePurgeSchema>;
+
 /**
  * Back-office plateforme.
  *
@@ -119,6 +124,27 @@ export class AdminController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.admin.purgeTenant(id, actor);
+  }
+
+  /** Programme une suppression définitive réversible (grace period). */
+  @Post('tenants/:id/schedule-purge')
+  @HttpCode(200)
+  scheduleTenantPurge(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(schedulePurgeSchema)) dto: SchedulePurgeDto,
+  ) {
+    return this.admin.scheduleTenantPurge(id, actor, dto.days);
+  }
+
+  /** Annule une suppression planifiée (réintégration du compte). */
+  @Delete('tenants/:id/schedule-purge')
+  @HttpCode(200)
+  cancelScheduledPurge(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.admin.cancelScheduledPurge(id, actor);
   }
 
   @Patch('tenants/:id/subscription')

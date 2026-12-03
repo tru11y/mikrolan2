@@ -60,6 +60,17 @@ export interface Page<T> {
 const DAY_MS = 86_400_000;
 
 /**
+ * Résumé rendu par `TenantPurgeService.purgeTenant` (contrat partagé) :
+ * nombre de lignes supprimées par table + chemin de l'export RGPD. Déclaré ici
+ * car l'appelant est responsable de l'audit (le service de purge n'en écrit
+ * aucun).
+ */
+export interface TenantPurgeSummary {
+  counts: Record<string, number>;
+  exportPath: string;
+}
+
+/**
  * Back-office de la plateforme.
  *
  * Toutes les lectures d'ici traversent volontairement l'isolation par tenant :
@@ -146,6 +157,7 @@ export class AdminService {
         slug: true,
         status: true,
         createdAt: true,
+        purgeScheduledAt: true,
         subscription: {
           select: {
             plan: true,
@@ -265,16 +277,129 @@ export class AdminService {
   private async purgeTenantInner(id: string, actor: { userId: string; tenantId: string }) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id },
-      select: { id: true, slug: true },
+      select: { id: true, slug: true, status: true },
     });
-    if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
+    // Idempotence anti-double-clic : `eventLog.guard` ne dédoublonne pas (il ne
+    // fait que tracer l'échec), donc un second DELETE arrivant après la 1re
+    // purge — ligne supprimée (tenant absent) ou marquée DELETED — est rejeté
+    // en 409 avant de relancer la purge.
+    if (!tenant || tenant.status === TenantStatus.DELETED) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a déjà été supprimé.');
+    }
     if (id === actor.tenantId) {
       throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_DELETE, 'Impossible de supprimer son propre compte.');
     }
-    await this.tenantPurge.purgeTenant(id);
+    const summary: TenantPurgeSummary = await this.tenantPurge.purgeTenant(id);
     // Tracé sur le tenant de l'administrateur : la ligne du compte purgé n'existe plus.
-    await this.audit(actor.tenantId, actor.userId, AuditAction.DELETE, 'Tenant', id, { slug: tenant.slug, purged: true });
+    await this.audit(actor.tenantId, actor.userId, AuditAction.DELETE, 'Tenant', id, {
+      slug: tenant.slug,
+      purged: true,
+      counts: summary.counts,
+      exportPath: summary.exportPath,
+    });
     return { purged: true };
+  }
+
+  /**
+   * Suppression planifiée réversible (grace period) : suspend le compte et fixe
+   * une échéance de purge que le cron exécutera. Réversible via
+   * `cancelScheduledPurge` tant que l'échéance n'est pas atteinte.
+   */
+  scheduleTenantPurge(
+    id: string,
+    actor: { userId: string; tenantId: string },
+    days: number,
+  ) {
+    return this.eventLog.guard(
+      { action: AuditAction.SUSPEND, entityType: 'Tenant', entityId: id, metadata: { scheduledPurge: true, days }, actor: { tenantId: id, userId: actor.userId } },
+      () => this.scheduleTenantPurgeInner(id, actor, days),
+    );
+  }
+
+  private async scheduleTenantPurgeInner(
+    id: string,
+    actor: { userId: string; tenantId: string },
+    days: number,
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true, status: true },
+    });
+    if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
+    if (id === actor.tenantId) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_DELETE, 'Impossible de programmer la suppression de son propre compte.');
+    }
+    if (tenant.status === TenantStatus.DELETED) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a déjà été supprimé.');
+    }
+
+    const scheduledAt = new Date(Date.now() + days * DAY_MS);
+    const updated = await this.prisma.tenant.update({
+      where: { id },
+      data: {
+        status: TenantStatus.SUSPENDED,
+        purgeScheduledAt: scheduledAt,
+        purgeScheduledByTenantId: actor.tenantId,
+      },
+      select: { id: true, name: true, status: true, purgeScheduledAt: true },
+    });
+
+    // Suspension immédiate : on coupe les sessions ouvertes comme pour une
+    // suspension manuelle.
+    await this.prisma.refreshToken.updateMany({
+      where: { user: { tenantId: id }, revoked: false },
+      data: { revoked: true },
+    });
+
+    await this.audit(id, actor.userId, AuditAction.SUSPEND, 'Tenant', id, {
+      scheduledPurgeAt: scheduledAt.toISOString(),
+      days,
+    });
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      status: updated.status,
+      purgeScheduledAt: updated.purgeScheduledAt?.toISOString() ?? null,
+    };
+  }
+
+  /** Réintégration : annule une suppression planifiée et réactive le compte. */
+  cancelScheduledPurge(id: string, actor: { userId: string; tenantId: string }) {
+    return this.eventLog.guard(
+      { action: AuditAction.RESTORE, entityType: 'Tenant', entityId: id, actor: { tenantId: id, userId: actor.userId } },
+      () => this.cancelScheduledPurgeInner(id, actor),
+    );
+  }
+
+  private async cancelScheduledPurgeInner(id: string, actor: { userId: string; tenantId: string }) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true, status: true, purgeScheduledAt: true },
+    });
+    if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
+    if (tenant.status === TenantStatus.DELETED) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a déjà été supprimé.');
+    }
+    // Ne réactiver que si une purge était bien planifiée : sinon on
+    // débloquerait par erreur une suspension décidée pour un autre motif.
+    if (tenant.purgeScheduledAt === null) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.NO_SCHEDULED_PURGE, 'Aucune suppression planifiée pour ce compte.');
+    }
+
+    const updated = await this.prisma.tenant.update({
+      where: { id },
+      data: {
+        status: TenantStatus.ACTIVE,
+        purgeScheduledAt: null,
+        purgeScheduledByTenantId: null,
+      },
+      select: { id: true, name: true, status: true },
+    });
+
+    await this.audit(id, actor.userId, AuditAction.RESTORE, 'Tenant', id, { scheduledPurgeCancelled: true });
+
+    return updated;
   }
 
   /** Suppression définitive d'un routeur d'un compte client par le SUPER_ADMIN. */
