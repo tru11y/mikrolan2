@@ -24,7 +24,11 @@ function makeService() {
   const merchants = {
     loadCredentials: jest.fn().mockResolvedValue({ storeId: 's1', credentials: KEYS }),
   };
-  const jeko = { getPaymentRequest: jest.fn().mockResolvedValue({ status: 'success' }) };
+  const jeko = {
+    getPaymentRequest: jest
+      .fn()
+      .mockResolvedValue({ status: 'success', amountCents: 20_000, reference: 'order-1' }),
+  };
   let seenTenant: string | undefined;
   const vouchers = {
     generate: jest.fn().mockImplementation(() => {
@@ -74,9 +78,12 @@ describe('TicketFulfillmentService', () => {
       expect(vouchers.generate).not.toHaveBeenCalled();
     });
 
-    it('refuse un paiement dont le montant ne correspond pas à la commande', async () => {
+    it.each([
+      ['le montant', { amountCents: 100, reference: 'order-1' }],
+      ['la référence', { amountCents: 20_000, reference: 'autre-commande' }],
+    ])('refuse un paiement dont %s ne correspond pas à la commande', async (_label, payment) => {
       const { service, jeko, prisma } = makeService();
-      jeko.getPaymentRequest.mockResolvedValue({ status: 'success', amountCents: 100 });
+      jeko.getPaymentRequest.mockResolvedValue({ status: 'success', ...payment });
 
       await service.checkPayment(ORDER);
 

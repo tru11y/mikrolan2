@@ -110,6 +110,40 @@ describe('JekoClient', () => {
     });
   });
 
+  it("lit le statut, le montant et la référence d'un paiement réussi", async () => {
+    respond(200, {
+      id: 'pr-1',
+      reference: 'order-1',
+      status: 'success',
+      transaction: { amount: { amount: 10_000, currency: 'XOF' }, fees: { amount: 200, currency: 'XOF' } },
+    });
+
+    await expect(client.getPaymentRequest(KEYS, 'pr-1')).resolves.toEqual({
+      status: 'success',
+      amountCents: 10_000,
+      reference: 'order-1',
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://api.jeko.test/partner_api/payment_requests/pr-1');
+  });
+
+  it('rend un paiement en attente sans exiger de transaction', async () => {
+    respond(200, { id: 'pr-1', reference: 'order-1', status: 'pending' });
+
+    await expect(client.getPaymentRequest(KEYS, 'pr-1')).resolves.toEqual({ status: 'pending' });
+  });
+
+  it.each([
+    ['sans montant', { id: 'pr-1', reference: 'order-1', status: 'success' }],
+    ['dans une autre devise', { id: 'pr-1', reference: 'order-1', status: 'success', transaction: { amount: { amount: 100, currency: 'EUR' } } }],
+    ["d'un autre paiement", { id: 'pr-2', reference: 'order-1', status: 'pending' }],
+  ])('refuse une réponse de statut %s', async (_label, body) => {
+    respond(200, body);
+
+    await expect(client.getPaymentRequest(KEYS, 'pr-1')).rejects.toMatchObject({
+      status: HttpStatus.BAD_GATEWAY,
+    });
+  });
+
   it('traite une panne réseau comme une indisponibilité', async () => {
     fetchMock.mockRejectedValue(new Error('ECONNRESET'));
 
