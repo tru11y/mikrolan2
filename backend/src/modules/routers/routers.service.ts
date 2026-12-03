@@ -6,7 +6,7 @@ import {
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { EventLogService, describeFailure } from '../events/event-log.service';
-import { AuditAction, ManagementMode, Prisma, RemoteTunnelCloseReason } from '@prisma/client';
+import { AuditAction, ManagementMode, Prisma, RemotePeer, RemoteTunnelCloseReason } from '@prisma/client';
 import { TunnelSessionRegistry } from '../remote-access/tunnel/tunnel-session.registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -260,6 +260,57 @@ export class RoutersService {
   }
 
   /**
+   * Suppression définitive d'un routeur par le SUPER_ADMIN, qui agit hors du
+   * tenant propriétaire. Vérifie l'appartenance pour qu'un id de routeur d'un
+   * autre compte ne puisse pas être supprimé via l'URL.
+   */
+  async removeForAdmin(tenantId: string, routerId: string) {
+    const router = await this.prisma.router.findFirst({
+      where: { id: routerId, tenantId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!router) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.ROUTER_NOT_FOUND, 'Routeur introuvable — il a peut-être été supprimé.');
+    return this.eventLog.track(
+      { action: AuditAction.DELETE, entityType: 'Router', entityId: routerId, metadata: { tenantId, via: 'admin' } },
+      async () => {
+        await this.hardCleanup(routerId);
+        return { deleted: true };
+      },
+    );
+  }
+
+  /**
+   * Coupe l'accès distant (peer WireGuard + DNAT) de tous les routeurs d'un
+   * tenant, sans toucher à la base. Best-effort : un échec est journalisé puis
+   * ignoré pour ne pas bloquer la purge du compte (cf. purgeTenant).
+   */
+  async teardownTenantRemoteAccess(tenantId: string): Promise<void> {
+    const peers = await this.prisma.remotePeer.findMany({ where: { tenantId } });
+    for (const peer of peers) {
+      await this.teardownPeerWireguard(peer);
+    }
+  }
+
+  /** Ferme le tunnel, retire le peer WireGuard et ses DNAT. Best-effort : échec loggé, on continue. */
+  private async teardownPeerWireguard(peer: RemotePeer): Promise<void> {
+    this.tunnelRegistry.closeByPeer(peer.id, RemoteTunnelCloseReason.REVOKED);
+    try {
+      await this.wg.removePeer(peer.wgPublicKey);
+      await this.wg.removeDnat(peer.wgIp, peer.allocatedPort, {
+        webfigPort: peer.webfigPort,
+        sshPort: peer.sshPort,
+        winboxPort: peer.winboxPort,
+      }, peer.accessSourceIp);
+    } catch (err) {
+      this.logger.warn(`WireGuard cleanup failed (proceeding): ${err instanceof Error ? err.message : err}`);
+      await this.eventLog.warning(AuditAction.DELETE, 'Router', peer.routerId, {
+        ...describeFailure(err),
+        errorCode: ErrorCode.WG_PEER_REMOVAL_FAILED,
+      });
+    }
+  }
+
+  /**
    * Full hard delete: WG peer + DNAT iptables + every DB row tied to this
    * router. Shared by remove() and create() (stale soft-deleted cleanup).
    */
@@ -267,25 +318,13 @@ export class RoutersService {
     const peer = await this.prisma.remotePeer.findFirst({
       where: { routerId },
     });
-    if (peer) {
-      this.tunnelRegistry.closeByPeer(peer.id, RemoteTunnelCloseReason.REVOKED);
-      try {
-        await this.wg.removePeer(peer.wgPublicKey);
-        await this.wg.removeDnat(peer.wgIp, peer.allocatedPort, {
-          webfigPort: peer.webfigPort,
-          sshPort: peer.sshPort,
-          winboxPort: peer.winboxPort,
-        }, peer.accessSourceIp);
-      } catch (err) {
-        this.logger.warn(`WireGuard cleanup failed (proceeding): ${err instanceof Error ? err.message : err}`);
-        await this.eventLog.warning(AuditAction.DELETE, 'Router', routerId, {
-          ...describeFailure(err),
-          errorCode: ErrorCode.WG_PEER_REMOVAL_FAILED,
-        });
-      }
-    }
+    if (peer) await this.teardownPeerWireguard(peer);
 
     await this.prisma.$transaction(async (tx) => {
+      // FK RESTRICT : ces enfants référencent routerId et bloqueraient le
+      // delete du routeur ou de son peer s'ils subsistaient.
+      await tx.routerLinkMember.deleteMany({ where: { routerId } });
+      await tx.ticketVerifierAssignment.deleteMany({ where: { routerId } });
       await tx.session.deleteMany({ where: { routerId } });
       await tx.voucher.deleteMany({ where: { routerId } });
       await tx.voucherBatch.deleteMany({ where: { routerId } });

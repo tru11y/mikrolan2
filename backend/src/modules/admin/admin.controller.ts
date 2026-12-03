@@ -111,6 +111,16 @@ export class AdminController {
     return this.admin.setTenantStatus(id, actor, dto);
   }
 
+  /** Suppression définitive (hard delete) d'un compte client et de toutes ses données. */
+  @Delete('tenants/:id')
+  @HttpCode(200)
+  purgeTenant(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.admin.purgeTenant(id, actor);
+  }
+
   @Patch('tenants/:id/subscription')
   @HttpCode(200)
   patchSubscription(
@@ -202,6 +212,16 @@ export class AdminController {
     @Query(new ZodValidationPipe(listTenantRoutersQuerySchema)) query: ListTenantRoutersQueryDto,
   ) {
     return this.admin.listTenantRouters(id, query);
+  }
+
+  /** Suppression définitive d'un routeur d'un compte client par le SUPER_ADMIN. */
+  @Delete('tenants/:tenantId/routers/:routerId')
+  @HttpCode(200)
+  removeTenantRouter(
+    @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @Param('routerId', ParseUUIDPipe) routerId: string,
+  ) {
+    return this.admin.removeRouter(tenantId, routerId);
   }
 
   // ── Validation / rejet de facture ─────────────────────

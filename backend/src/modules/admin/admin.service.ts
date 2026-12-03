@@ -28,6 +28,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { EventLogService, categoryOf, entityTypesOf } from '../events/event-log.service';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
+import { RoutersService } from '../routers/routers.service';
+import { TenantPurgeService } from '../tenant/tenant-purge.service';
 import { monthlyPrice } from '../subscriptions/tiers.service';
 import type {
   ListAuditQueryDto,
@@ -75,6 +77,8 @@ export class AdminService {
     private readonly subscriptions: SubscriptionsService,
     private readonly cache: CacheService,
     private readonly remoteRouter: RemoteRouterService,
+    private readonly routers: RoutersService,
+    private readonly tenantPurge: TenantPurgeService,
     private readonly eventLog: EventLogService,
   ) {}
 
@@ -244,6 +248,38 @@ export class AdminService {
     );
 
     return updated;
+  }
+
+  /**
+   * Suppression DÉFINITIVE d'un compte client (hard delete), distincte de la
+   * suspension réversible (`setTenantStatus`). Purge toutes ses données et
+   * libère ses identifiants uniques (slug, e-mails) : un retour repart de zéro.
+   */
+  purgeTenant(id: string, actor: { userId: string; tenantId: string }) {
+    return this.eventLog.guard(
+      { action: AuditAction.DELETE, entityType: 'Tenant', entityId: id, metadata: { via: 'admin-purge' }, actor: { tenantId: actor.tenantId, userId: actor.userId } },
+      () => this.purgeTenantInner(id, actor),
+    );
+  }
+
+  private async purgeTenantInner(id: string, actor: { userId: string; tenantId: string }) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true, slug: true },
+    });
+    if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
+    if (id === actor.tenantId) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_DELETE, 'Impossible de supprimer son propre compte.');
+    }
+    await this.tenantPurge.purgeTenant(id);
+    // Tracé sur le tenant de l'administrateur : la ligne du compte purgé n'existe plus.
+    await this.audit(actor.tenantId, actor.userId, AuditAction.DELETE, 'Tenant', id, { slug: tenant.slug, purged: true });
+    return { purged: true };
+  }
+
+  /** Suppression définitive d'un routeur d'un compte client par le SUPER_ADMIN. */
+  removeRouter(tenantId: string, routerId: string) {
+    return this.routers.removeForAdmin(tenantId, routerId);
   }
 
   // ── Utilisateurs ───────────────────────────────────────

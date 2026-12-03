@@ -27,7 +27,7 @@ const actor = { userId: 'admin-1', tenantId: 'platform' };
 const mockEventLog = makeEventLogStub();
 
 function buildService() {
-  return new AdminService(mockPrisma as any, mockNotifications as any, mockSubscriptions as any, { get: jest.fn(), set: jest.fn(), del: jest.fn() } as any, {} as any, mockEventLog as any);
+  return new AdminService(mockPrisma as any, mockNotifications as any, mockSubscriptions as any, { get: jest.fn(), set: jest.fn(), del: jest.fn() } as any, {} as any, {} as any, {} as any, mockEventLog as any);
 }
 
 beforeEach(() => jest.clearAllMocks());
