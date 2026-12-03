@@ -131,6 +131,19 @@ export class MerchantAccountService {
     await this.jeko.verifyStore(credentials, storeId);
   }
 
+  /** Webhook entrant : retrouve le tenant et le secret de signature par le jeton d'URL. */
+  async loadByWebhookToken(
+    webhookToken: string,
+  ): Promise<{ tenantId: string; webhookSecret: string } | null> {
+    const row = await this.prisma.merchantAccount.findUnique({
+      where: { webhookToken },
+      select: { tenantId: true, credEncrypted: true },
+    });
+    if (!row) return null;
+    const { webhookSecret } = JSON.parse(this.crypto.decrypt(row.credEncrypted)) as MerchantCredentials;
+    return { tenantId: row.tenantId, webhookSecret };
+  }
+
   /** Usage interne (création de paiement) : jamais exposé par un contrôleur. */
   async loadCredentials(
     tenantId: string,

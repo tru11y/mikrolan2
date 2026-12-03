@@ -725,6 +725,11 @@ model TicketOrder {
   expiresAt         DateTime
   paidAt            DateTime?
   fulfilledAt       DateTime?
+  // Dernière interrogation du prestataire : sert à répartir le suivi entre commandes.
+  lastCheckedAt     DateTime?
+  // Livraison du ticket : nombre d'essais échoués et date du prochain essai autorisé.
+  fulfillAttempts   Int               @default(0)
+  nextFulfillAt     DateTime?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
 

@@ -1,6 +1,14 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PlanStatus, Prisma, TicketOrderStatus } from '@prisma/client';
+import {
+  ManagementMode,
+  PlanStatus,
+  Prisma,
+  RemotePeerStatus,
+  RouterLinkAuthMode,
+  RouterLinkStatus,
+  TicketOrderStatus,
+} from '@prisma/client';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { ErrorCode } from '../../common/error-codes';
 import { BusinessException } from '../../common/exceptions/business.exception';
@@ -35,9 +43,13 @@ export interface TicketOrderView {
   /** Où envoyer l'acheteur pour payer ; absent une fois la commande sortie de PENDING. */
   paymentUrl: string | null;
   expiresAt: Date;
+  /** Identifiants hotspot, présents une fois le ticket livré. */
+  ticket: { code: string; password: string } | null;
 }
 
 const ORDER_VIEW_SELECT = {
+  tenantId: true,
+  voucherId: true,
   publicToken: true,
   status: true,
   amountXof: true,
@@ -50,7 +62,10 @@ const ORDER_VIEW_SELECT = {
 
 type OrderRow = Prisma.TicketOrderGetPayload<{ select: typeof ORDER_VIEW_SELECT }>;
 
-function toView(row: OrderRow): TicketOrderView {
+function toView(
+  row: OrderRow,
+  ticket: TicketOrderView['ticket'] = null,
+): TicketOrderView {
   return {
     orderToken: row.publicToken,
     status: row.status,
@@ -58,6 +73,7 @@ function toView(row: OrderRow): TicketOrderView {
     amountXof: row.amountXof,
     paymentUrl: row.status === TicketOrderStatus.PENDING ? row.paymentUrl : null,
     expiresAt: row.expiresAt,
+    ticket,
   };
 }
 
@@ -151,6 +167,8 @@ export class TicketOrderService {
     const merchant = await this.merchants.loadCredentials(router.tenantId).catch(() => {
       throw portalUnavailable();
     });
+    // Ne jamais encaisser un ticket que le serveur ne saura pas créer sur le routeur.
+    if (!(await this.canDeliver(router.id, router.mode))) throw portalUnavailable();
 
     const id = randomUUID();
     const publicToken = randomBytes(32).toString('base64url');
@@ -222,7 +240,32 @@ export class TicketOrderService {
         'Commande introuvable.',
       );
     }
-    return toView(row);
+    if (row.status !== TicketOrderStatus.FULFILLED || !row.voucherId) return toView(row);
+    const ticket = await this.prisma.voucher.findFirst({
+      where: { id: row.voucherId, tenantId: row.tenantId },
+      select: { code: true, password: true },
+    });
+    return toView(row, ticket);
+  }
+
+  /** Livraison possible sans le téléphone du tenant : lien RADIUS actif ou accès distant actif. */
+  private async canDeliver(routerId: string, mode: ManagementMode): Promise<boolean> {
+    if (this.config.get('RADIUS_ENABLED', { infer: true })) {
+      const radius = await this.prisma.routerLinkMember.findFirst({
+        where: {
+          routerId,
+          link: { authMode: RouterLinkAuthMode.RADIUS, status: RouterLinkStatus.ACTIVE },
+        },
+        select: { linkId: true },
+      });
+      if (radius) return true;
+    }
+    if (mode !== ManagementMode.REMOTE) return false;
+    const peer = await this.prisma.remotePeer.findFirst({
+      where: { routerId, status: RemotePeerStatus.ACTIVE },
+      select: { id: true },
+    });
+    return peer !== null;
   }
 
   private async resolvePortal(portalToken: string) {
@@ -231,6 +274,7 @@ export class TicketOrderService {
       select: {
         id: true,
         tenantId: true,
+        mode: true,
         identity: true,
         alias: true,
         tenant: { select: { name: true } },

@@ -62,6 +62,26 @@ export class JekoClient {
     return { id, redirectUrl };
   }
 
+  /** État d'une demande de paiement, lu chez le prestataire avec les clés du tenant. */
+  async getPaymentRequest(
+    keys: JekoApiKeys,
+    paymentRequestId: string,
+  ): Promise<{ status: 'pending' | 'success' | 'error'; amountCents?: number }> {
+    const body = (await this.call(
+      keys,
+      'GET',
+      `/partner_api/payment_requests/${encodeURIComponent(paymentRequestId)}`,
+    )) as { id?: unknown; status?: unknown; amountCents?: unknown };
+    const { status } = body;
+    if (body.id !== paymentRequestId || (status !== 'pending' && status !== 'success' && status !== 'error')) {
+      throw providerUnavailable('Réponse inattendue du prestataire.');
+    }
+    return {
+      status,
+      amountCents: typeof body.amountCents === 'number' ? body.amountCents : undefined,
+    };
+  }
+
   /** Lecture seule : confirme que les clés ouvrent bien ce magasin, sans créer de paiement. */
   async verifyStore(keys: JekoApiKeys, storeId: string): Promise<void> {
     await this.call(keys, 'GET', `/partner_api/stores/${encodeURIComponent(storeId)}`);
