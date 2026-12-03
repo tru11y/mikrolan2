@@ -375,11 +375,16 @@ export class AdminService {
   private async cancelScheduledPurgeInner(id: string, actor: { userId: string; tenantId: string }) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, purgeScheduledAt: true },
     });
     if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
     if (tenant.status === TenantStatus.DELETED) {
       throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a déjà été supprimé.');
+    }
+    // Ne réactiver que si une purge était bien planifiée : sinon on
+    // débloquerait par erreur une suspension décidée pour un autre motif.
+    if (tenant.purgeScheduledAt === null) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.NO_SCHEDULED_PURGE, 'Aucune suppression planifiée pour ce compte.');
     }
 
     const updated = await this.prisma.tenant.update({
