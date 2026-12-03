@@ -40,6 +40,11 @@ export class TunnelStream {
 
   // Sens client→routeur.
   private pendingWindow = 0;
+  // Octets reçus du client AVANT que la socket routeur soit connectée (un client
+  // qui parle en premier — handshake WebFig/Winbox — envoie des DATA dès qu'il a
+  // du crédit initial, avant OPEN_OK). Bornés par le crédit client (INITIAL_CREDIT),
+  // rejoués dans l'ordre à la connexion. Jamais perdus.
+  private preConnectQueue: Buffer[] = [];
 
   bytesUp = 0; // client → routeur
   bytesDown = 0; // routeur → client
@@ -62,8 +67,17 @@ export class TunnelStream {
 
       socket.once('connect', () => {
         clearTimeout(timer);
+        if (this.closed) {
+          socket.destroy();
+          return resolve();
+        }
         this.socket = socket;
         this.bind(socket);
+        // Rejoue les octets reçus avant la connexion, dans l'ordre, via le même
+        // chemin que le flux normal (crédit client réapprovisionné à l'écriture).
+        const queued = this.preConnectQueue;
+        this.preConnectQueue = [];
+        for (const chunk of queued) this.writeToSocket(chunk);
         resolve();
       });
       socket.once('error', (err) => {
@@ -92,6 +106,18 @@ export class TunnelStream {
 
   /** DATA reçu du client → écrit vers le routeur ; régule le crédit client. */
   onData(data: Buffer): void {
+    if (this.closed) return;
+    if (!this.socket) {
+      // Socket pas encore connectée : on conserve (borné par le crédit client)
+      // et on rejouera à la connexion. Ne jamais réapprovisionner maintenant.
+      this.preConnectQueue.push(data);
+      return;
+    }
+    this.writeToSocket(data);
+  }
+
+  /** Écrit vers la socket routeur et régule le crédit client (accepted/drain). */
+  private writeToSocket(data: Buffer): void {
     if (this.closed || !this.socket) return;
     this.bytesUp += data.length;
     const accepted = this.socket.write(data);
@@ -177,6 +203,7 @@ export class TunnelStream {
     }
     this.outQueue = [];
     this.outQueueBytes = 0;
+    this.preConnectQueue = [];
     try {
       this.send(encodeClose(this.streamId));
     } catch {
@@ -196,5 +223,6 @@ export class TunnelStream {
     }
     this.outQueue = [];
     this.outQueueBytes = 0;
+    this.preConnectQueue = [];
   }
 }
