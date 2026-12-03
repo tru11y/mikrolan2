@@ -94,6 +94,11 @@ export default function AdminTenantScreen() {
   const [routerToDelete, setRouterToDelete] = useState<{ id: string; name: string } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  // Suppression planifiée réversible (grace period).
+  const [scheduleDays, setScheduleDays] = useState(7);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [cancelScheduleOpen, setCancelScheduleOpen] = useState(false);
+
   const purgeMutation = useMutation({
     mutationFn: () => api.admin.purgeTenant(id!),
     onSuccess: async () => {
@@ -108,6 +113,33 @@ export default function AdminTenantScreen() {
       router.back();
     },
     onError: (e) => setPurgeError(describeError(e).message),
+  });
+
+  const invalidateTenantLists = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['admin-tenant', id] }),
+      queryClient.invalidateQueries({ queryKey: ['admin', 'tenants'] }),
+      queryClient.invalidateQueries({ queryKey: ['admin', 'metrics'] }),
+    ]);
+
+  const scheduleMutation = useMutation({
+    mutationFn: (days: number) => api.admin.schedulePurge(id!, days),
+    onSuccess: async () => {
+      setScheduleError(null);
+      await invalidateTenantLists();
+      toast.success(tr('adminTenant.schedulePurgeDone', { defaultValue: 'Suppression planifiée' }));
+    },
+    onError: (e) => setScheduleError(describeError(e).message),
+  });
+
+  const cancelScheduleMutation = useMutation({
+    mutationFn: () => api.admin.cancelSchedulePurge(id!),
+    onSuccess: async () => {
+      setCancelScheduleOpen(false);
+      await invalidateTenantLists();
+      toast.success(tr('adminTenant.cancelScheduleDone', { defaultValue: 'Suppression annulée' }));
+    },
+    onError: (e) => toast.error(describeError(e).message),
   });
 
   const deleteRouterMutation = useMutation({
@@ -230,6 +262,60 @@ export default function AdminTenantScreen() {
                     variant="ghost"
                     onPress={openEditSub}
                   />
+
+                  {t.purgeScheduledAt ? (
+                    <View style={{ gap: space.sm }}>
+                      <Banner tone="danger">
+                        {tr('adminTenant.scheduledPurgeBanner', {
+                          date: new Date(t.purgeScheduledAt).toLocaleDateString('fr-FR'),
+                          defaultValue: `Suppression planifiée le ${new Date(t.purgeScheduledAt).toLocaleDateString('fr-FR')}`,
+                        })}
+                      </Banner>
+                      <Button
+                        title={tr('adminTenant.cancelSchedule', { defaultValue: 'Annuler la suppression planifiée' })}
+                        variant="ghost"
+                        loading={cancelScheduleMutation.isPending}
+                        onPress={() => setCancelScheduleOpen(true)}
+                      />
+                    </View>
+                  ) : (
+                    <View style={{ gap: space.xs }}>
+                      <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                        {tr('adminTenant.schedulePurgeLabel', { defaultValue: 'Planifier la suppression (J+X)' })}
+                      </Text>
+                      {scheduleError ? <Banner tone="danger">{scheduleError}</Banner> : null}
+                      <Row style={{ gap: space.sm }}>
+                        {[7, 30].map((d) => (
+                          <TouchableOpacity
+                            key={d}
+                            onPress={() => setScheduleDays(d)}
+                            accessibilityLabel={tr('adminTenant.scheduleDaysOption', { days: d, defaultValue: `${d} jours` })}
+                            style={{
+                              flex: 1,
+                              paddingVertical: space.sm,
+                              borderRadius: radius.md,
+                              backgroundColor: scheduleDays === d ? theme.primary : theme.surface,
+                              alignItems: 'center',
+                            }}
+                          >
+                            <Text style={{ color: scheduleDays === d ? '#fff' : theme.text, fontWeight: '600' }}>
+                              {tr('adminTenant.scheduleDaysOption', { days: d, defaultValue: `J+${d}` })}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </Row>
+                      <Button
+                        title={tr('adminTenant.schedulePurge', {
+                          days: scheduleDays,
+                          defaultValue: `Planifier la suppression (J+${scheduleDays})`,
+                        })}
+                        variant="ghost"
+                        loading={scheduleMutation.isPending}
+                        onPress={() => { setScheduleError(null); scheduleMutation.mutate(scheduleDays); }}
+                      />
+                    </View>
+                  )}
+
                   <Button
                     title={tr('adminTenant.purgeAccount', { defaultValue: 'Supprimer définitivement le compte' })}
                     variant="danger"
@@ -556,6 +642,20 @@ export default function AdminTenantScreen() {
         busy={deleteRouterMutation.isPending}
         onConfirm={() => { if (routerToDelete) deleteRouterMutation.mutate(routerToDelete.id); }}
         onCancel={() => setRouterToDelete(null)}
+      />
+
+      <ConfirmDialog
+        visible={cancelScheduleOpen}
+        icon="refresh-outline"
+        tone="primary"
+        title={tr('adminTenant.cancelScheduleTitle', { defaultValue: 'Annuler la suppression planifiée ?' })}
+        message={tr('adminTenant.cancelScheduleMessage', {
+          defaultValue: 'Le compte sera réactivé et ne sera pas supprimé.',
+        })}
+        confirmLabel={tr('adminTenant.cancelScheduleConfirm', { defaultValue: 'Réintégrer le compte' })}
+        busy={cancelScheduleMutation.isPending}
+        onConfirm={() => cancelScheduleMutation.mutate()}
+        onCancel={() => setCancelScheduleOpen(false)}
       />
     </View>
   );
