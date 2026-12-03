@@ -412,3 +412,61 @@ describe('deactivateLink', () => {
     });
   });
 });
+
+describe('removeMember', () => {
+  const RADIUS_ACTIVE = {
+    id: 'link-1',
+    authMode: RouterLinkAuthMode.RADIUS,
+    status: 'ACTIVE',
+  };
+
+  it('démantèle la délégation RADIUS du NAS retiré puis resync (lien RADIUS actif)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue(RADIUS_ACTIVE);
+    prisma.router.findFirst.mockResolvedValue({ mode: ManagementMode.REMOTE });
+    const remote = { run: jest.fn().mockResolvedValue(undefined) };
+
+    await build(prisma, remote).removeMember('t1', 'actor', 'link-1', 'r1');
+
+    // use-radius coupé sur le routeur retiré
+    expect(remote.run).toHaveBeenCalled();
+    // membre supprimé
+    expect(prisma.routerLinkMember.deleteMany).toHaveBeenCalledWith({
+      where: { linkId: 'link-1', tenantId: 't1', routerId: 'r1' },
+    });
+    // clients.conf re-poussé (NAS retiré de FreeRADIUS) + distribuabilité recalculée
+    expect(clientsSync.sync).toHaveBeenCalled();
+    expect(prisma.voucher.updateMany).toHaveBeenCalled();
+  });
+
+  it('ne touche ni au routeur ni à FreeRADIUS pour un lien DIRECT', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue({
+      id: 'link-1',
+      authMode: RouterLinkAuthMode.DIRECT,
+      status: 'ACTIVE',
+    });
+    const remote = { run: jest.fn() };
+
+    await build(prisma, remote).removeMember('t1', 'actor', 'link-1', 'r1');
+
+    expect(remote.run).not.toHaveBeenCalled();
+    expect(clientsSync.sync).not.toHaveBeenCalled();
+    expect(prisma.routerLinkMember.deleteMany).toHaveBeenCalled();
+  });
+
+  it('ne démantèle pas un lien RADIUS non actif (ARCHIVED)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue({
+      id: 'link-1',
+      authMode: RouterLinkAuthMode.RADIUS,
+      status: 'ARCHIVED',
+    });
+    const remote = { run: jest.fn() };
+
+    await build(prisma, remote).removeMember('t1', 'actor', 'link-1', 'r1');
+
+    expect(remote.run).not.toHaveBeenCalled();
+    expect(clientsSync.sync).not.toHaveBeenCalled();
+  });
+});

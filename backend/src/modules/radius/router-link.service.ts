@@ -6,6 +6,7 @@ import {
   ManagementMode,
   Prisma,
   RouterLinkAuthMode,
+  RouterLinkStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -186,7 +187,37 @@ export class RouterLinkService {
     id: string,
     routerId: string,
   ): Promise<RouterLinkView> {
-    await this.assertOwnLink(tenantId, id);
+    const link = await this.assertOwnLink(tenantId, id);
+    // Si le lien délègue au RADIUS et est actif, le NAS retiré doit être démantelé :
+    // couper use-radius sur le routeur (sinon il reste configuré pour un serveur qui
+    // ne le connaît plus) puis le retirer de clients.conf. Sans ça FreeRADIUS garde un
+    // NAS fantôme et les vouchers restent faussement distribuables.
+    const teardownRadius =
+      link.authMode === RouterLinkAuthMode.RADIUS &&
+      link.status === RouterLinkStatus.ACTIVE;
+    if (teardownRadius) {
+      const router = await this.prisma.router.findFirst({
+        where: { id: routerId, tenantId, deletedAt: null },
+        select: { mode: true },
+      });
+      if (router?.mode === ManagementMode.REMOTE) {
+        try {
+          await this.remote.run(routerId, async (c) => {
+            const profile = await profileNameForServer(c, HS_SERVER);
+            await disableHotspotRadius(c, profile);
+          });
+        } catch (err) {
+          this.logger.warn({
+            errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+            linkId: id,
+            routerId,
+            stage: 'removeMember',
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+
     await this.prisma.routerLinkMember.deleteMany({
       where: { linkId: id, tenantId, routerId },
     });
@@ -197,6 +228,14 @@ export class RouterLinkService {
       { op: 'removeMember', routerId },
       { tenantId, userId: actorId },
     );
+
+    if (teardownRadius) {
+      // clients.conf ne lit plus ce NAS (membre supprimé) ; recalcule la
+      // distribuabilité des vouchers sur les membres restants.
+      const pushed = await this.syncRadiusClients(id, 'deactivate');
+      await this.reconcileDistributable(id, pushed);
+    }
+
     return this.getLink(tenantId, id);
   }
 
@@ -283,10 +322,10 @@ export class RouterLinkService {
   private async assertOwnLink(
     tenantId: string,
     id: string,
-  ): Promise<{ id: string; authMode: RouterLinkAuthMode }> {
+  ): Promise<{ id: string; authMode: RouterLinkAuthMode; status: RouterLinkStatus }> {
     const link = await this.prisma.routerLink.findFirst({
       where: { id, tenantId },
-      select: { id: true, authMode: true },
+      select: { id: true, authMode: true, status: true },
     });
     if (!link) throw this.linkNotFound();
     return link;
