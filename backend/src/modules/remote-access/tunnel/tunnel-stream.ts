@@ -45,6 +45,7 @@ export class TunnelStream {
   // du crédit initial, avant OPEN_OK). Bornés par le crédit client (INITIAL_CREDIT),
   // rejoués dans l'ordre à la connexion. Jamais perdus.
   private preConnectQueue: Buffer[] = [];
+  private preConnectBytes = 0;
 
   bytesUp = 0; // client → routeur
   bytesDown = 0; // routeur → client
@@ -77,6 +78,7 @@ export class TunnelStream {
         // chemin que le flux normal (crédit client réapprovisionné à l'écriture).
         const queued = this.preConnectQueue;
         this.preConnectQueue = [];
+        this.preConnectBytes = 0;
         for (const chunk of queued) this.writeToSocket(chunk);
         resolve();
       });
@@ -108,9 +110,16 @@ export class TunnelStream {
   onData(data: Buffer): void {
     if (this.closed) return;
     if (!this.socket) {
-      // Socket pas encore connectée : on conserve (borné par le crédit client)
-      // et on rejouera à la connexion. Ne jamais réapprovisionner maintenant.
+      // Socket pas encore connectée : on conserve et on rejouera à la connexion.
+      // Ne jamais réapprovisionner maintenant. Un client conforme ne dépasse pas
+      // son crédit initial avant OPEN_OK ; on borne quand même explicitement pour
+      // ne pas croître en mémoire si un client malveillant flood pendant connect.
+      if (this.preConnectBytes + data.length > INITIAL_CREDIT) {
+        this.teardown('pre-connect-overflow');
+        return;
+      }
       this.preConnectQueue.push(data);
+      this.preConnectBytes += data.length;
       return;
     }
     this.writeToSocket(data);
@@ -204,6 +213,7 @@ export class TunnelStream {
     this.outQueue = [];
     this.outQueueBytes = 0;
     this.preConnectQueue = [];
+    this.preConnectBytes = 0;
     try {
       this.send(encodeClose(this.streamId));
     } catch {
@@ -224,5 +234,6 @@ export class TunnelStream {
     this.outQueue = [];
     this.outQueueBytes = 0;
     this.preConnectQueue = [];
+    this.preConnectBytes = 0;
   }
 }
