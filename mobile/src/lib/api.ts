@@ -1973,6 +1973,23 @@ export const api = {
       );
       return unwrap(res);
     },
+    /** Suppression DÉFINITIVE d'un compte client et de toutes ses données. */
+    async purgeTenant(id: string): Promise<{ purged: boolean }> {
+      const res = await apiClient.delete<ApiEnvelope<{ purged: boolean }>>(
+        `/admin/tenants/${id}`,
+      );
+      return unwrap(res);
+    },
+    /** Suppression définitive d'un routeur d'un compte client. */
+    async removeTenantRouter(
+      tenantId: string,
+      routerId: string,
+    ): Promise<{ deleted: boolean }> {
+      const res = await apiClient.delete<ApiEnvelope<{ deleted: boolean }>>(
+        `/admin/tenants/${tenantId}/routers/${routerId}`,
+      );
+      return unwrap(res);
+    },
     async revenueHistory(
       months = 6,
     ): Promise<{ month: string; total: number; count: number }[]> {

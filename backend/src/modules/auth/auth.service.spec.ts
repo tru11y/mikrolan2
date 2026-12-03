@@ -74,6 +74,10 @@ const mockLoginThrottle = {
   reset: jest.fn().mockResolvedValue(undefined),
 };
 
+const mockTenantPurge = {
+  purgeTenant: jest.fn().mockResolvedValue(undefined),
+};
+
 function buildService() {
   return new AuthService(
     mockPrisma as any,
@@ -83,6 +87,7 @@ function buildService() {
     mockMail as any,
     { assertLogin: jest.fn() } as any,
     mockLoginThrottle as any,
+    mockTenantPurge as any,
   );
 }
 
@@ -453,7 +458,7 @@ describe('AuthService', () => {
       user.passwordHash = await argon2.hash(PASSWORD, { type: argon2.argon2id });
     });
 
-    it('stamps deletedAt, revokes tokens, soft-deletes the tenant and fails pending invoices when no other user remains', async () => {
+    it('purges the entire tenant definitively when no other user remains', async () => {
       const service = buildService();
       mockPrisma.user.findFirst.mockResolvedValue(user);
       mockPrisma.user.count.mockResolvedValue(0);
@@ -463,6 +468,19 @@ describe('AuthService', () => {
       expect(mockPrisma.user.count).toHaveBeenCalledWith({
         where: { tenantId: 't1', id: { not: 'u1' }, status: { not: UserStatus.DELETED } },
       });
+      expect(mockTenantPurge.purgeTenant).toHaveBeenCalledWith('t1');
+      // Dernier utilisateur : purge totale, pas de soft-delete.
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+      expect(mockPrisma.tenant.update).not.toHaveBeenCalled();
+    });
+
+    it('soft-deletes only this user (no tenant purge) when other users remain, suspended ones included', async () => {
+      const service = buildService();
+      mockPrisma.user.findFirst.mockResolvedValue({ ...user, role: UserRole.ADMIN });
+      mockPrisma.user.count.mockResolvedValue(2);
+
+      await service.deleteAccount('u1', { password: PASSWORD });
+
       expect(mockPrisma.user.update).toHaveBeenCalledWith({
         where: { id: 'u1' },
         data: { status: UserStatus.DELETED, deletedAt: expect.any(Date) },
@@ -471,26 +489,8 @@ describe('AuthService', () => {
         where: { userId: 'u1', revoked: false },
         data: { revoked: true },
       });
-      expect(mockPrisma.tenant.update).toHaveBeenCalledWith({
-        where: { id: 't1' },
-        data: { status: 'DELETED', deletedAt: expect.any(Date) },
-      });
-      expect(mockPrisma.invoice.updateMany).toHaveBeenCalledWith({
-        where: { tenantId: 't1', status: 'PENDING' },
-        data: { status: 'FAILED' },
-      });
-    });
-
-    it('keeps the tenant (and its invoices) when other users remain, suspended ones included', async () => {
-      const service = buildService();
-      mockPrisma.user.findFirst.mockResolvedValue({ ...user, role: UserRole.ADMIN });
-      mockPrisma.user.count.mockResolvedValue(2);
-
-      await service.deleteAccount('u1', { password: PASSWORD });
-
-      expect(mockPrisma.user.update).toHaveBeenCalled();
+      expect(mockTenantPurge.purgeTenant).not.toHaveBeenCalled();
       expect(mockPrisma.tenant.update).not.toHaveBeenCalled();
-      expect(mockPrisma.invoice.updateMany).not.toHaveBeenCalled();
     });
 
     it('refuses to delete an OWNER while other users remain (409), nothing written', async () => {
@@ -527,7 +527,7 @@ describe('AuthService', () => {
           dto.appleIdentityToken,
           expect.objectContaining({ nonce: expect.stringMatching(/^[0-9a-f]{64}$/) }),
         );
-        expect(mockPrisma.user.update).toHaveBeenCalled();
+        expect(mockTenantPurge.purgeTenant).toHaveBeenCalledWith('t1');
       });
 
       it('rejects a token belonging to another Apple account (401), nothing deleted', async () => {

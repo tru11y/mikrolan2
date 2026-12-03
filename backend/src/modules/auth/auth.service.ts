@@ -25,6 +25,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { TokenService, TokenPair } from './token.service';
 import { MfaService } from './mfa.service';
 import { LoginThrottleService } from './login-throttle.service';
+import { TenantPurgeService } from '../tenant/tenant-purge.service';
 import {
   SubscriptionsService,
   TRIAL_DAYS,
@@ -114,6 +115,7 @@ export class AuthService {
     private readonly mail: MailService,
     private readonly mfa: MfaService,
     private readonly loginThrottle: LoginThrottleService,
+    private readonly tenantPurge: TenantPurgeService,
   ) {
     const clientId = this.config.get<string>('GOOGLE_CLIENT_ID');
     if (clientId) {
@@ -763,21 +765,31 @@ export class AuthService {
       );
     }
 
+    // Tout utilisateur non supprimé (actif ou suspendu) garde le tenant en vie.
+    const others = await this.prisma.user.count({
+      where: { tenantId: user.tenantId, id: { not: userId }, status: { not: UserStatus.DELETED } },
+    });
+    // Sans propriétaire plus personne ne peut gérer l'autorisation d'accès distant.
+    if (user.role === UserRole.OWNER && others > 0) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.OWNER_TRANSFER_REQUIRED,
+        'Des utilisateurs sont encore rattachés à ce compte : supprimez-les ou transférez la propriété avant de supprimer le compte.',
+      );
+    }
+
+    // Dernier utilisateur : le compte entier est supprimé DÉFINITIVEMENT
+    // (toutes ses données purgées, slug et e-mails libérés) afin qu'un retour
+    // reparte de zéro. La purge coupe aussi l'accès WireGuard des routeurs.
+    if (others === 0) {
+      await this.tenantPurge.purgeTenant(user.tenantId);
+      return;
+    }
+
+    // D'autres utilisateurs restent : on ne supprime que ce compte-ci. Ses
+    // données personnelles sont anonymisées à J+30 (ComplianceCron).
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
-      // Tout utilisateur non supprimé (actif ou suspendu) garde le tenant en vie.
-      const others = await tx.user.count({
-        where: { tenantId: user.tenantId, id: { not: userId }, status: { not: UserStatus.DELETED } },
-      });
-      // Sans propriétaire plus personne ne peut gérer l'autorisation d'accès distant.
-      if (user.role === UserRole.OWNER && others > 0) {
-        throw new BusinessException(
-          HttpStatus.CONFLICT,
-          ErrorCode.OWNER_TRANSFER_REQUIRED,
-          'Des utilisateurs sont encore rattachés à ce compte : supprimez-les ou transférez la propriété avant de supprimer le compte.',
-        );
-      }
-
       await tx.user.update({
         where: { id: userId },
         data: { status: UserStatus.DELETED, deletedAt: now },
@@ -786,19 +798,6 @@ export class AuthService {
         where: { userId, revoked: false },
         data: { revoked: true },
       });
-      // Dernier utilisateur : le tenant est supprimé avec lui. Ses accès
-      // WireGuard sont coupés par ComplianceCron, ses données anonymisées à J+30.
-      if (others === 0) {
-        await tx.tenant.update({
-          where: { id: user.tenantId },
-          data: { status: TenantStatus.DELETED, deletedAt: now },
-        });
-        // Un paiement encore en attente ne doit plus pouvoir activer ce compte.
-        await tx.invoice.updateMany({
-          where: { tenantId: user.tenantId, status: PaymentStatus.PENDING },
-          data: { status: PaymentStatus.FAILED },
-        });
-      }
     });
   }
 }
