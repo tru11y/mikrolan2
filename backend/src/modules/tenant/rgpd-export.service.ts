@@ -1,0 +1,122 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { PrismaService } from '../../prisma/prisma.service';
+
+/**
+ * Export RGPD d'un tenant AVANT sa purge définitive (cf. TenantPurgeService).
+ *
+ * Écrit un instantané JSON durable, hors base, de toutes les données du compte
+ * afin qu'un hard delete reste conforme au droit de portabilité/preuve : une
+ * fois les lignes supprimées, ce fichier est la seule trace restante.
+ *
+ * Exclusions volontaires : aucun secret ni credential (hash de mot de passe,
+ * secret TOTP, refresh tokens, credentials RouterOS/RADIUS chiffrés). Les gros
+ * volumes (vouchers, sessions) sont résumés par un compteur, pas listés.
+ */
+@Injectable()
+export class RgpdExportService {
+  private readonly logger = new Logger(RgpdExportService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async exportTenant(tenantId: string): Promise<string> {
+    const [
+      tenant,
+      users,
+      subscription,
+      invoices,
+      paymentProofs,
+      routers,
+      remotePeers,
+      voucherBatchCount,
+      voucherCount,
+      auditLogs,
+    ] = await Promise.all([
+      this.prisma.tenant.findUnique({ where: { id: tenantId } }),
+      this.prisma.user.findMany({
+        where: { tenantId },
+        select: {
+          id: true,
+          tenantId: true,
+          email: true,
+          name: true,
+          country: true,
+          role: true,
+          status: true,
+          lastLoginAt: true,
+          termsAcceptedAt: true,
+          termsVersion: true,
+          privacyAcceptedAt: true,
+          privacyVersion: true,
+          deletedAt: true,
+          anonymizedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      this.prisma.subscription.findUnique({ where: { tenantId } }),
+      this.prisma.invoice.findMany({ where: { tenantId } }),
+      this.prisma.paymentProof.findMany({
+        where: { invoice: { tenantId } },
+        select: { id: true, invoiceId: true, method: true, imageUrl: true, createdAt: true },
+      }),
+      this.prisma.router.findMany({
+        where: { tenantId },
+        select: {
+          id: true,
+          identity: true,
+          alias: true,
+          model: true,
+          localAddress: true,
+          mode: true,
+          health: true,
+          lastHeartbeat: true,
+          createdAt: true,
+          updatedAt: true,
+          deletedAt: true,
+        },
+      }),
+      this.prisma.remotePeer.findMany({
+        where: { tenantId },
+        select: {
+          id: true,
+          routerId: true,
+          wgIp: true,
+          allocatedPort: true,
+          endpoint: true,
+          status: true,
+          provisionedAt: true,
+          revokedAt: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.voucherBatch.count({ where: { tenantId } }),
+      this.prisma.voucher.count({ where: { tenantId } }),
+      this.prisma.auditLog.findMany({ where: { tenantId } }),
+    ]);
+
+    const snapshot = {
+      exportedAt: new Date().toISOString(),
+      tenantId,
+      tenant,
+      users,
+      subscription,
+      invoices,
+      paymentProofs,
+      routers,
+      remotePeers,
+      vouchers: { batchCount: voucherBatchCount, voucherCount },
+      auditLogs,
+    };
+
+    const dir = process.env.TENANT_EXPORT_DIR ?? './exports';
+    await mkdir(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filePath = resolve(dir, `tenant-${tenantId}-${stamp}.json`);
+    await writeFile(filePath, JSON.stringify(snapshot, null, 2), 'utf8');
+
+    this.logger.log(`RGPD export written for tenant ${tenantId}: ${filePath}`);
+    return filePath;
+  }
+}
