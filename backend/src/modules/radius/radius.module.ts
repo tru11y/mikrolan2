@@ -13,6 +13,7 @@ import { RadiusInternalGuard } from './guards/radius-internal.guard';
 import { RadiusSessionCron } from './radius-session.cron';
 import { RouterLinkService } from './router-link.service';
 import { RadiusClientsSyncService } from './radius-clients-sync.service';
+import { RadiusReconcileCron } from './radius-reconcile.cron';
 
 /**
  * Module RADIUS (PR5 : câblé dans AppModule). Expose le CRUD des liens
@@ -26,7 +27,7 @@ import { RadiusClientsSyncService } from './radius-clients-sync.service';
 @Module({
   imports: [PrismaModule, EventsModule, NotificationsModule, CryptoModule, RemoteAccessModule, SubscriptionsModule],
   controllers: [RadiusController, RouterLinkController],
-  providers: [RadiusService, RadiusCoaService, RadiusInternalGuard, RadiusSessionCron, RouterLinkService, RadiusClientsSyncService],
+  providers: [RadiusService, RadiusCoaService, RadiusInternalGuard, RadiusSessionCron, RouterLinkService, RadiusClientsSyncService, RadiusReconcileCron],
   exports: [RouterLinkService],
 })
 export class RadiusModule {}
