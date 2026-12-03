@@ -9,6 +9,7 @@ const IDEM_KEY = '3f2b8c1e-9d4a-4f6b-8a2c-1e5d7f9b0c3a';
 const ROUTER = {
   id: 'router-1',
   tenantId: 'tenant-1',
+  mode: 'REMOTE',
   identity: 'rb951',
   alias: null,
   tenant: { name: 'Open +' },
@@ -30,12 +31,15 @@ interface OrderData {
   expiresAt: Date;
   status?: TicketOrderStatus;
   paymentUrl?: string | null;
+  voucherId?: string | null;
 }
 
 function makeService(overrides: { portalBaseUrl?: string; onlineTicketSales?: boolean } = {}) {
   let stored: OrderData | null = null;
   const row = () =>
     stored && {
+      tenantId: 'tenant-1',
+      voucherId: stored.voucherId ?? null,
       publicToken: stored.publicToken,
       status: stored.status ?? TicketOrderStatus.PENDING,
       amountXof: stored.amountXof,
@@ -47,6 +51,9 @@ function makeService(overrides: { portalBaseUrl?: string; onlineTicketSales?: bo
     };
   const prisma = {
     router: { findFirst: jest.fn().mockResolvedValue(ROUTER) },
+    routerLinkMember: { findFirst: jest.fn().mockResolvedValue(null) },
+    remotePeer: { findFirst: jest.fn().mockResolvedValue({ id: 'peer-1' }) },
+    voucher: { findFirst: jest.fn().mockResolvedValue({ code: 'AB12CD', password: 'AB12CD' }) },
     plan: {
       findFirst: jest.fn().mockResolvedValue(PLAN),
       findMany: jest.fn().mockResolvedValue([]),
@@ -63,7 +70,11 @@ function makeService(overrides: { portalBaseUrl?: string; onlineTicketSales?: bo
       }),
     },
   };
-  const config = { get: jest.fn().mockReturnValue(overrides.portalBaseUrl ?? 'https://pay.example.test') };
+  const config = {
+    get: jest.fn((key: string) =>
+      key === 'RADIUS_ENABLED' ? true : (overrides.portalBaseUrl ?? 'https://pay.example.test'),
+    ),
+  };
   const subscriptions = {
     getEntitlement: jest
       .fn()
@@ -233,6 +244,27 @@ describe('TicketOrderService', () => {
       expect(prisma.ticketOrder.create).not.toHaveBeenCalled();
     });
 
+    it('refuse de vendre quand le serveur ne peut pas créer le ticket sur le routeur', async () => {
+      const { service, prisma, jeko } = makeService();
+      prisma.remotePeer.findFirst.mockResolvedValue(null);
+
+      await expect(service.createOrder(PORTAL_TOKEN, DTO, IDEM_KEY)).rejects.toMatchObject({
+        errorCode: ErrorCode.PORTAL_UNAVAILABLE,
+      });
+      expect(prisma.ticketOrder.create).not.toHaveBeenCalled();
+      expect(jeko.createPaymentRequest).not.toHaveBeenCalled();
+    });
+
+    it('vend sur un routeur local rattaché à un lien RADIUS actif', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue({ ...ROUTER, mode: 'LOCAL' });
+      prisma.routerLinkMember.findFirst.mockResolvedValue({ linkId: 'link-1' });
+
+      await expect(service.createOrder(PORTAL_TOKEN, DTO, IDEM_KEY)).resolves.toMatchObject({
+        status: TicketOrderStatus.PENDING,
+      });
+    });
+
     it.each([
       ['inconnu', null],
       ['gratuit', { ...PLAN, priceXof: 0 }],
@@ -274,6 +306,30 @@ describe('TicketOrderService', () => {
       await expect(service.getOrder('t'.repeat(43))).resolves.toMatchObject({
         status: TicketOrderStatus.PAID,
         paymentUrl: null,
+        ticket: null,
+      });
+    });
+
+    it('rend le code du ticket une fois livré, cherché dans le tenant de la commande', async () => {
+      const { service, prisma, seed } = makeService();
+      seed({
+        id: 'o1',
+        publicToken: 't'.repeat(43),
+        planId: PLAN.id,
+        paymentMethod: 'wave',
+        amountXof: 200,
+        expiresAt: new Date(),
+        status: TicketOrderStatus.FULFILLED,
+        voucherId: 'v1',
+      });
+
+      await expect(service.getOrder('t'.repeat(43))).resolves.toMatchObject({
+        status: TicketOrderStatus.FULFILLED,
+        ticket: { code: 'AB12CD', password: 'AB12CD' },
+      });
+      expect(prisma.voucher.findFirst.mock.calls[0][0].where).toEqual({
+        id: 'v1',
+        tenantId: 'tenant-1',
       });
     });
 

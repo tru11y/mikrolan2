@@ -9,6 +9,7 @@ import { ErrorCode } from '../../common/error-codes';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   AuditAction,
+  GenerationType,
   ManagementMode,
   Prisma,
   RemotePeerStatus,
@@ -215,9 +216,14 @@ export class VoucherService {
     private readonly config: ConfigService<AppConfig, true>,
   ) {}
 
-  async generate(routerId: string, dto: GenerateVouchersDto, idempotencyKey?: string) {
+  async generate(
+    routerId: string,
+    dto: GenerateVouchersDto,
+    idempotencyKey?: string,
+    generationType: GenerationType = GenerationType.MANUAL,
+  ) {
     try {
-      return await this.doGenerate(routerId, dto, idempotencyKey);
+      return await this.doGenerate(routerId, dto, idempotencyKey, generationType);
     } catch (err) {
       await this.eventLog.failure(AuditAction.CREATE, 'VoucherBatch', routerId, err, {
         routerId,
@@ -228,7 +234,12 @@ export class VoucherService {
     }
   }
 
-  private async doGenerate(routerId: string, dto: GenerateVouchersDto, idempotencyKey?: string) {
+  private async doGenerate(
+    routerId: string,
+    dto: GenerateVouchersDto,
+    idempotencyKey: string | undefined,
+    generationType: GenerationType,
+  ) {
     const router = await this.prisma.router.findFirst({
       where: { id: routerId, deletedAt: null },
       select: { id: true, mode: true },
@@ -255,6 +266,8 @@ export class VoucherService {
     const ctx = getTenantContext();
     const tenantId = ctx?.tenantId;
     if (!tenantId) throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.TENANT_CONTEXT_MISSING, 'Contexte tenant manquant');
+    // Vente en ligne : aucun vendeur derrière le ticket.
+    const createdById = generationType === GenerationType.AUTO ? null : ctx.userId;
 
     // Idempotence B-01 : si le client fournit un header Idempotency-Key, on tente
     // d'abord un lookup (optimisation), puis on compte sur la contrainte unique
@@ -367,7 +380,7 @@ export class VoucherService {
           routerId,
           quantity: dto.quantity,
           status: VoucherBatchStatus.GENERATING,
-          createdById: ctx.userId,
+          createdById,
           clientRequestId: idempotencyKey ?? null,
           requestFingerprint: fingerprint ?? null,
           pushedByServer: pushedByServerSnapshot,
@@ -418,7 +431,8 @@ export class VoucherService {
         batchId: batch.id,
         code,
         password: code,
-        createdById: ctx.userId,
+        generationType,
+        createdById,
         // RADIUS : rattachement au lien + distribuabilité dénormalisée (déjà true
         // si le lien est entièrement provisionné). mikrotikId reste null : le
         // voucher n'existe pas côté RouterOS, FreeRADIUS l'autorise à la volée.
