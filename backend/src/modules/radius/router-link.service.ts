@@ -437,9 +437,12 @@ export class RouterLinkService {
 
     // Enrôle les NAS (radiusReadyAt) côté FreeRADIUS : écrit clients.conf + reload.
     // Sans ça, FreeRADIUS rejette les Access-Request avant d'appeler l'API.
-    await this.syncRadiusClients(linkId, 'activate');
+    const pushed = await this.syncRadiusClients(linkId, 'activate');
 
-    return this.reconcileDistributable(linkId);
+    // Fail-closed : si clients.conf n'a pas été poussé, les NAS sont inconnus de
+    // FreeRADIUS. On NE rend PAS les vouchers distribuables (tickets vendus mais
+    // inutilisables). Un resync ultérieur rétablira la distribuabilité.
+    return this.reconcileDistributable(linkId, pushed);
   }
 
   /**
@@ -483,12 +486,18 @@ export class RouterLinkService {
   }
 
   /**
-   * Pousse clients.conf vers FreeRADIUS. Échec NON bloquant : la base reste la
-   * source de vérité, un resync peut être rejoué. On log l'erreur (jamais le secret).
+   * Pousse clients.conf vers FreeRADIUS. Échec NON bloquant pour les autres étapes
+   * (la base reste la source de vérité, un resync peut être rejoué), mais on
+   * retourne false pour que l'appelant garde les vouchers non distribuables.
+   * On log l'erreur (jamais le secret).
    */
-  private async syncRadiusClients(linkId: string, stage: 'activate' | 'deactivate'): Promise<void> {
+  private async syncRadiusClients(
+    linkId: string,
+    stage: 'activate' | 'deactivate',
+  ): Promise<boolean> {
     try {
       await this.clientsSync.sync();
+      return true;
     } catch (err) {
       this.logger.error({
         errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
@@ -496,6 +505,7 @@ export class RouterLinkService {
         stage: `${stage}:clients-sync`,
         error: err instanceof Error ? err.message : String(err),
       });
+      return false;
     }
   }
 
@@ -505,6 +515,7 @@ export class RouterLinkService {
    */
   private async reconcileDistributable(
     linkId: string,
+    radiusPushed = true,
   ): Promise<{ total: number; ready: number }> {
     const [total, ready] = await Promise.all([
       this.prisma.routerLinkMember.count({ where: { linkId } }),
@@ -512,7 +523,7 @@ export class RouterLinkService {
         where: { linkId, radiusReadyAt: { not: null } },
       }),
     ]);
-    const allReady = total > 0 && total === ready;
+    const allReady = radiusPushed && total > 0 && total === ready;
     await this.prisma.voucher.updateMany({
       where: { linkId },
       data: { radiusDistributable: allReady },
