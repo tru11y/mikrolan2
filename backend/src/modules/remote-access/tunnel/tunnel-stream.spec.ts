@@ -1,6 +1,6 @@
 import * as net from 'node:net';
 import { TunnelStream } from './tunnel-stream';
-import { decode, FrameType } from './tunnel-protocol';
+import { decode, FrameType, INITIAL_CREDIT } from './tunnel-protocol';
 
 /** Démarre un serveur TCP éphémère qui collecte les octets reçus. */
 async function echoSink(): Promise<{
@@ -64,5 +64,15 @@ describe('TunnelStream — données reçues avant connexion', () => {
     expect(sink.received().toString()).toBe('AFTER');
     stream.destroy();
     sink.close();
+  });
+
+  it('ferme le stream si le client flood au-delà du crédit avant connexion', () => {
+    let closed = false;
+    const stream = new TunnelStream(3, () => {}, () => 0, () => {
+      closed = true;
+    });
+    // Dépasse INITIAL_CREDIT avant tout connect() → teardown, pas de croissance mémoire.
+    stream.onData(Buffer.alloc(INITIAL_CREDIT + 1));
+    expect(closed).toBe(true);
   });
 });
