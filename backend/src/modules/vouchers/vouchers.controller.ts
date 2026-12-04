@@ -12,6 +12,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { AuditAction, UserRole, VoucherStatus } from '@prisma/client';
@@ -132,7 +133,10 @@ export class VouchersController {
   // depending on the recent-only `list()` cap. Must stay above `:voucherId`
   // routes so "lookup" isn't parsed as a voucher id. TICKET_VERIFIER is
   // explicitly refused here: that role must use /ticket-verification/verify.
+  // Lookup par code = surface d'énumération (deviner un code ticket). On
+  // resserre sous la limite globale (100/min) sans gêner un usage comptoir.
   @Get('lookup')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Roles(UserRole.MEMBER)
   lookup(
     @Param('id', ParseUUIDPipe) id: string,
