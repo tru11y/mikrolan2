@@ -107,6 +107,7 @@ function BatchResult({
   pushed,
   total,
   failureMessage,
+  warningMessage,
   uncertain,
   showTickets,
   onToggleTickets,
@@ -127,6 +128,7 @@ function BatchResult({
   pushed: number;
   total: number;
   failureMessage: string | null;
+  warningMessage: string | null;
   uncertain: boolean;
   showTickets: boolean;
   onOpenFiles: () => void;
@@ -174,6 +176,19 @@ function BatchResult({
               theme={theme}
               emphasis
             />
+          </View>
+        ) : null}
+        {!failed && warningMessage ? (
+          <View
+            style={{
+              backgroundColor: theme.surfaceAlt,
+              borderLeftWidth: 3,
+              borderLeftColor: theme.warning,
+              borderRadius: 8,
+              padding: 10,
+            }}
+          >
+            <Text style={{ color: theme.textMuted, fontSize: 12 }}>{warningMessage}</Text>
           </View>
         ) : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -254,6 +269,9 @@ export default function GenerateVouchersScreen() {
   const [lastPushed, setLastPushed] = useState(0);
   const [lastTotal, setLastTotal] = useState(0);
   const [lastFailureMessage, setLastFailureMessage] = useState<string | null>(null);
+  // Succès partiel du partage RADIUS : le lot est créé et distribuable ici,
+  // mais d'autres routeurs du lien ne sont pas encore configurés. Non bloquant.
+  const [lastWarningMessage, setLastWarningMessage] = useState<string | null>(null);
   // Délai dépassé côté client : le lot a peut-être été créé côté serveur, issue inconnue.
   const [lastUncertain, setLastUncertain] = useState(false);
   // État "reprise impossible" : le backend a signalé un lot bloqué
@@ -364,6 +382,7 @@ export default function GenerateVouchersScreen() {
     setBusy(true);
     setLastOutcome(null);
     setLastFailureMessage(null);
+    setLastWarningMessage(null);
     setLastUncertain(false);
     setShowTickets(false);
     setReplayBlocked(false);
@@ -562,6 +581,19 @@ export default function GenerateVouchersScreen() {
         ? (radiusBlockMessage ?? failureMessage ?? t('tickets.provisionFailed'))
         : failureMessage,
     );
+    // Avertissement non bloquant : le lot EST créé et distribuable ici, mais
+    // certains routeurs du lien ne sont pas encore configurés pour le partage.
+    const partialRouters =
+      outcome !== 'FAILED' && res.distributionWarning?.reason === 'RADIUS_LINK_PARTIAL'
+        ? res.distributionWarning.routers
+        : null;
+    setLastWarningMessage(
+      partialRouters && partialRouters.length === 1
+        ? t('tickets.radiusLinkPartialWarningOne', { router: partialRouters[0] })
+        : partialRouters && partialRouters.length > 1
+          ? t('tickets.radiusLinkPartialWarningMany', { routers: partialRouters.join(', ') })
+          : null,
+    );
     // Jamais de ticket non provisionné dans les actions de distribution (partage, PDF, impression).
     setJustGenerated(usable);
     await qc.invalidateQueries({ queryKey: ['vouchers', routerId] });
@@ -593,6 +625,7 @@ export default function GenerateVouchersScreen() {
     setJustGenerated(null);
     setLastOutcome(null);
     setLastFailureMessage(null);
+    setLastWarningMessage(null);
     setLastUncertain(false);
     setShowTickets(false);
     setReplayBlocked(false);
@@ -1049,6 +1082,7 @@ export default function GenerateVouchersScreen() {
             pushed={lastPushed}
             total={lastTotal}
             failureMessage={lastFailureMessage}
+            warningMessage={lastWarningMessage}
             uncertain={lastUncertain}
             onOpenFiles={() => router.push({ pathname: '/fichiers', params: { routerId } })}
             showTickets={showTickets}
