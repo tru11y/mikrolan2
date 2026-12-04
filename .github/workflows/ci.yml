@@ -70,6 +70,10 @@ jobs:
       # Backlog « CI MOBILE JOB MUST RUN EXPO LINT » : 0 erreur aujourd'hui (les avertissements ne bloquent pas).
       - name: Lint
         run: npx eslint .
+      # Tests de non-régression mobile. Le script `test` est fourni par mobile/package.json (ajouté sur une
+      # autre branche) ; une fois les deux branches fusionnées, cette étape garde les régressions mobile en CI.
+      - name: Unit tests
+        run: npm test
 
   # Scripts de déploiement par artefact : analysés (shellcheck) et testés sans serveur ni réseau.
   deploy-scripts:

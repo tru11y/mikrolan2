@@ -98,7 +98,15 @@
     "transformIgnorePatterns": [
       "node_modules/(?!(@nestjs|file-type|strtok3|peek-readable|token-types|uint8array-extras|cookie)/)"
     ],
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "coverageThreshold": {
+      "global": {
+        "statements": 75,
+        "branches": 62,
+        "functions": 60,
+        "lines": 76
+      }
+    }
   },
   "allowScripts": {
     "@swc/core@1.16.1": true
