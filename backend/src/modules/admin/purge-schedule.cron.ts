@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import * as Sentry from '@sentry/node';
 import { AuditAction } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EventLogService } from '../events/event-log.service';
@@ -51,6 +52,15 @@ export class PurgeScheduleCron {
       } catch (err) {
         this.logger.error(
           `Scheduled purge failed tenant=${tenant.id}: ${err instanceof Error ? err.message : err}`,
+        );
+        Sentry.captureException(err);
+        await this.eventLog.failure(
+          AuditAction.DELETE,
+          'Tenant',
+          tenant.id,
+          err,
+          { slug: tenant.slug, viaSchedule: true },
+          { tenantId: tenant.purgeScheduledByTenantId ?? undefined, userId: 'system-purge' },
         );
       }
     }

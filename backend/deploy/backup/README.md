@@ -99,6 +99,47 @@ sudo systemctl start mikrolan-restore-verify.service && tail -n3 /var/log/mikrol
 Alerting : faire remonter tout `RESTORE-VERIFY FAIL` du log (ou un `OnFailure=`
 systemd) vers le canal d'astreinte.
 
+## RGPD exports offsite backup
+
+Les exports RGPD sont écrits sur le VPS dans `/var/lib/mikrolan/exports`
+(`tenant-*.json.enc`, **chiffrés au repos**). Ils sont la seule trace légale d'un tenant
+purgé pendant la rétention (90 j) et ne font **pas** partie du dump Postgres → perte totale
+si le disque meurt. **`mikrolan-exports-backup.sh`** les synchronise chaque nuit vers
+`s3://mikrolan-backups/exports/`.
+
+Le sync se fait **sans `--delete`** : le remote conserve les exports même après la purge
+locale par rétention. Dossier absent → `SKIP` + exit 0 ; échec `aws` → `S3 FAIL` + exit non
+nul. Journal commun : `/var/log/mikrolan-backup.log` (ligne finale `OK exports-backup … s3=…`).
+
+Lancé par le timer systemd `mikrolan-exports-backup.timer` (service oneshot `User=root`,
+nécessaire pour lire le profil AWS `backup`), chaque nuit **03:30 UTC** — décalé du backup
+Postgres (03:00) pour ne pas chevaucher.
+
+Installation sur le VPS (une fois, root) :
+
+```bash
+sudo install -o root -g root -m 0750 backend/deploy/backup/mikrolan-exports-backup.sh \
+  /usr/local/sbin/mikrolan-exports-backup
+sudo install -D -m 644 systemd/mikrolan-exports-backup.service /etc/systemd/system/mikrolan-exports-backup.service
+sudo install -D -m 644 systemd/mikrolan-exports-backup.timer   /etc/systemd/system/mikrolan-exports-backup.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now mikrolan-exports-backup.timer
+# Vérifier : échéance planifiée + premier run manuel
+systemctl list-timers mikrolan-exports-backup.timer
+sudo systemctl start mikrolan-exports-backup.service && tail -n3 /var/log/mikrolan-backup.log
+```
+
+Vérifier que les exports sont bien hors site :
+
+```bash
+aws s3 ls --profile backup s3://mikrolan-backups/exports/
+```
+
+Les fichiers sont **déjà chiffrés au repos** côté application : S3 stocke du chiffré.
+L'utilisateur IAM a besoin de `s3:PutObject`, `s3:GetObject` et `s3:ListBucket` sur
+`mikrolan-backups`. Ne pas appliquer de règle de cycle de vie supprimant le préfixe
+`exports/` : ces fichiers doivent survivre à la purge locale.
+
 ## RPO : passer de 24 h à quelques minutes (PITR) — à appliquer en prod
 
 La sauvegarde actuelle est **quotidienne** → RPO ≈ 24 h (jusqu'à une journée de
