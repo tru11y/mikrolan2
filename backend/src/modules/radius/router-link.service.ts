@@ -468,32 +468,7 @@ export class RouterLinkService {
         });
         continue;
       }
-      try {
-        const secret = await this.ensureRouterSecret(member.routerId);
-        const ready = await this.remote.run(member.routerId, async (c) => {
-          await ensureRadiusClient(c, { server, secret });
-          const profile = await profileNameForServer(c, HS_SERVER);
-          await ensureHotspotUsesRadius(c, profile, { interimUpdate });
-          return hotspotProfileUsesRadius(c, profile);
-        });
-        if (!ready) {
-          throw new Error('use-radius non confirmé sur le profil hotspot');
-        }
-        await this.markMemberRadius(member.id, member.radiusReadyAt, true);
-      } catch (err) {
-        // Échec per-routeur : on log et on continue, sans casser les autres.
-        this.logger.error({
-          errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
-          linkId,
-          routerId: member.routerId,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        await this.eventLog.warning(AuditAction.UPDATE, 'RouterLinkMember', member.id, {
-          routerId: member.routerId,
-          linkId,
-          errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
-        });
-      }
+      await this.provisionMember(linkId, member, { server, interimUpdate });
     }
 
     // Enrôle les NAS (radiusReadyAt) côté FreeRADIUS : écrit clients.conf + reload.
@@ -504,6 +479,54 @@ export class RouterLinkService {
     // FreeRADIUS. On NE rend PAS les vouchers distribuables (tickets vendus mais
     // inutilisables). Un resync ultérieur rétablira la distribuabilité.
     return this.reconcileDistributable(linkId, pushed);
+  }
+
+  /**
+   * Provisionne UN membre REMOTE : pose le client RADIUS (→ serveur WG), passe
+   * son profil hotspot en use-radius, confirme, puis marque `radiusReadyAt`.
+   * Échec isolé (log + audit warning, jamais de secret), renvoie false sans
+   * lever — l'appelant (activateLink boucle, cron de retry) ne doit pas casser
+   * le traitement des autres membres. Le contexte RADIUS est passé par
+   * l'appelant (dérivé une seule fois par passe).
+   */
+  async provisionMember(
+    linkId: string,
+    member: { id: string; routerId: string; radiusReadyAt: Date | null },
+    ctx: { server: string; interimUpdate: string },
+  ): Promise<boolean> {
+    try {
+      const secret = await this.ensureRouterSecret(member.routerId);
+      const ready = await this.remote.run(member.routerId, async (c) => {
+        await ensureRadiusClient(c, { server: ctx.server, secret });
+        const profile = await profileNameForServer(c, HS_SERVER);
+        await ensureHotspotUsesRadius(c, profile, { interimUpdate: ctx.interimUpdate });
+        return hotspotProfileUsesRadius(c, profile);
+      });
+      if (!ready) {
+        throw new Error('use-radius non confirmé sur le profil hotspot');
+      }
+      await this.markMemberRadius(member.id, member.radiusReadyAt, true);
+      return true;
+    } catch (err) {
+      // Échec per-routeur : on log et on continue, sans casser les autres.
+      this.logger.error({
+        errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+        linkId,
+        routerId: member.routerId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      await this.eventLog.warning(AuditAction.UPDATE, 'RouterLinkMember', member.id, {
+        routerId: member.routerId,
+        linkId,
+        errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+      });
+      return false;
+    }
+  }
+
+  /** Contexte RADIUS (serveur WG + intervalle interim) dérivé une fois par passe. */
+  radiusProvisionContext(): { server: string; interimUpdate: string } {
+    return { server: this.wgServerIp(), interimUpdate: this.interimUpdate() };
   }
 
   /**

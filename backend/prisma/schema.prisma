@@ -407,6 +407,13 @@ model RouterLinkMember {
   // Horodatage de confirmation que ce NAS délègue bien au RADIUS
   // (use-radius=yes vérifié sur le profil hotspot). Null = pas encore prêt.
   radiusReadyAt DateTime?
+  // Auto-provisioning des membres PENDING (routeur revenu en ligne) par le cron
+  // de reconciliation : horodatage de la dernière tentative (base du backoff
+  // exponentiel), compteur de tentatives consécutives échouées, et dernier code
+  // d'erreur (jamais de secret). Reset à la réussite.
+  radiusLastAttemptAt DateTime?
+  radiusAttempts      Int       @default(0)
+  radiusLastErrorCode String?
   createdAt DateTime   @default(now())
 
   @@unique([linkId, routerId])
@@ -926,6 +933,10 @@ model Voucher {
   @@index([tenantId, status, updatedAt(sort: Desc)])
   @@index([routerId])
   @@index([batchId])
+  // Reconcile RADIUS par membre (cron) : filtre (linkId, routerId) répété pour
+  // chaque membre READY/PENDING. Sans index composite, chaque passe scanne tous
+  // les vouchers du lien.
+  @@index([linkId, routerId])
 }
 
 // ─── SESSION (connexion active reflétée depuis le routeur) ─
