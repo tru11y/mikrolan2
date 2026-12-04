@@ -137,6 +137,11 @@ const envSchema = z.object({
   // Au-delà de ce délai sans Interim/Stop, le cron ferme une session ACTIVE
   // (NAS injoignable, Stop perdu). Aligné sur le seuil handshake WireGuard.
   RADIUS_SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(150),
+  // Portée de la distribuabilité RADIUS. `member` (défaut) : un voucher est
+  // distribuable si SON routeur émetteur est provisionné (un routeur hors ligne
+  // n'affecte que ses propres tickets). `link` : ancien comportement tout-ou-rien
+  // (tout le lien bloqué si un membre est PENDING) — kill-switch de secours.
+  RADIUS_DISTRIBUTABLE_SCOPE: z.enum(['member', 'link']).default('member'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

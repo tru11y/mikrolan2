@@ -48,7 +48,7 @@ type LoadedVoucher = {
   };
   link: {
     authMode: RouterLinkAuthMode;
-    routers: { routerId: string }[];
+    routers: { routerId: string; radiusReadyAt: Date | null }[];
   } | null;
 };
 
@@ -130,7 +130,7 @@ export class RadiusService {
         link: {
           select: {
             authMode: true,
-            routers: { select: { routerId: true } },
+            routers: { select: { routerId: true, radiusReadyAt: true } },
           },
         },
       },
@@ -197,7 +197,20 @@ export class RadiusService {
       await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_CROSS_TENANT, 'CROSS_TENANT');
       return reject('Code refusé');
     }
-    if (
+    // Provisionnement DÉCOUPLÉ de la vente : l'authz ne lit plus le flag
+    // `radiusDistributable` (qui décide seulement sur quel routeur un ticket est
+    // VENDABLE). Un voucher RADIUS est acceptable dès que le NAS demandeur est un
+    // membre READY du lien — ce qui autorise le roaming et empêche qu'ajouter un
+    // routeur casse les tickets déjà vendus. DIRECT : inchangé (mikrotikId).
+    const isRadiusVoucher =
+      voucher.linkId !== null && voucher.link?.authMode === RouterLinkAuthMode.RADIUS;
+    if (isRadiusVoucher) {
+      const member = voucher.link!.routers.find((m) => m.routerId === nas.routerId);
+      if (!member || member.radiusReadyAt === null) {
+        await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_VOUCHER_REJECTED, 'NOT_PROVISIONED');
+        return reject('Code non provisionné');
+      }
+    } else if (
       !isProvisioned({
         mikrotikId: voucher.mikrotikId,
         radiusDistributable: voucher.radiusDistributable,
