@@ -190,11 +190,11 @@ export class RouterLinkService {
       link.authMode === RouterLinkAuthMode.RADIUS &&
       link.status === RouterLinkStatus.ACTIVE
     ) {
-      // Le NAS ajouté n'est pas encore provisionné (radiusReadyAt nul) : l'invariant
-      // « tous les membres prêts » est rompu. Fail-closed : repasse les vouchers du
-      // lien en non-distribuables jusqu'à une ré-activation qui provisionnera le
-      // nouveau membre. Sans ça, des tickets resteraient faussement distribuables
-      // vers un routeur que FreeRADIUS ne connaît pas.
+      // Le NAS ajouté n'est pas encore provisionné (radiusReadyAt nul). En scope
+      // `member` (défaut), reconcile ne touche QUE les vouchers du nouveau membre
+      // (aucun pour l'instant) : les tickets déjà vendus sur les routeurs sains du
+      // lien restent distribuables. En scope `link` (kill-switch), l'ancien
+      // tout-ou-rien repasse tout le lien non-distribuable jusqu'à ré-activation.
       await this.reconcileDistributable(id);
     }
 
@@ -602,24 +602,56 @@ export class RouterLinkService {
   }
 
   /**
-   * Distribuabilité = tous les membres radiusReady. Met à jour le flag
-   * dénormalisé sur les vouchers du lien dans les deux sens.
+   * Distribuabilité par routeur ÉMETTEUR (scope `member`, défaut) : un voucher
+   * est distribuable si son propre routeur émetteur est READY (radiusReadyAt non
+   * nul) et que le push clients.conf a réussi. Un membre PENDING n'affecte que
+   * SES vouchers — un routeur hors ligne ne casse plus la vente des routeurs
+   * sains du même lien (cf. CLAUDE.md « per-router, one failure doesn't cascade »).
+   *
+   * Scope `link` (kill-switch `RADIUS_DISTRIBUTABLE_SCOPE=link`) : ancien
+   * comportement tout-ou-rien, conservé comme secours sans redéploiement.
+   *
+   * `where` toujours borné par `linkId` (anti-IDOR : Voucher est hors tenant-middleware).
    */
   private async reconcileDistributable(
     linkId: string,
     radiusPushed = true,
   ): Promise<{ total: number; ready: number }> {
-    const [total, ready] = await Promise.all([
-      this.prisma.routerLinkMember.count({ where: { linkId } }),
-      this.prisma.routerLinkMember.count({
-        where: { linkId, radiusReadyAt: { not: null } },
-      }),
-    ]);
-    const allReady = radiusPushed && total > 0 && total === ready;
-    await this.prisma.voucher.updateMany({
+    const members = await this.prisma.routerLinkMember.findMany({
       where: { linkId },
-      data: { radiusDistributable: allReady },
+      select: { routerId: true, radiusReadyAt: true },
     });
+    const total = members.length;
+    const readyRouterIds = members
+      .filter((m) => m.radiusReadyAt !== null)
+      .map((m) => m.routerId);
+    const ready = readyRouterIds.length;
+    const pendingRouterIds = members
+      .filter((m) => m.radiusReadyAt === null)
+      .map((m) => m.routerId);
+
+    if (this.config.get('RADIUS_DISTRIBUTABLE_SCOPE', { infer: true }) === 'link') {
+      const allReady = radiusPushed && total > 0 && total === ready;
+      await this.prisma.voucher.updateMany({
+        where: { linkId },
+        data: { radiusDistributable: allReady },
+      });
+      return { total, ready };
+    }
+
+    // Membres READY : distribuables si le push a réussi. Membres PENDING : jamais.
+    if (readyRouterIds.length) {
+      await this.prisma.voucher.updateMany({
+        where: { linkId, routerId: { in: readyRouterIds } },
+        data: { radiusDistributable: radiusPushed },
+      });
+    }
+    if (pendingRouterIds.length) {
+      await this.prisma.voucher.updateMany({
+        where: { linkId, routerId: { in: pendingRouterIds } },
+        data: { radiusDistributable: false },
+      });
+    }
     return { total, ready };
   }
 

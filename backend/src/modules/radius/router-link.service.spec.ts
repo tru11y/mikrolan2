@@ -104,15 +104,13 @@ describe('activateLink', () => {
   it('confirme radiusReadyAt pour chaque membre provisionné et rend les vouchers distribuables', async () => {
     const prisma = makePrisma();
     prisma.routerLink.findFirst.mockResolvedValue(radiusLink);
-    prisma.routerLinkMember.findMany.mockResolvedValue([
-      member('m1', 'r1'),
-      member('m2', 'r2'),
-    ]);
+    prisma.routerLinkMember.findMany
+      .mockResolvedValueOnce([member('m1', 'r1'), member('m2', 'r2')]) // boucle d'activation
+      .mockResolvedValueOnce([
+        { routerId: 'r1', radiusReadyAt: new Date() },
+        { routerId: 'r2', radiusReadyAt: new Date() },
+      ]); // reconcileDistributable (relit l'état après provisioning)
     prisma.router.findFirst.mockResolvedValue({ radiusSecretEncrypted: 'enc(sec)' });
-    // tous prêts
-    prisma.routerLinkMember.count
-      .mockResolvedValueOnce(2) // total
-      .mockResolvedValueOnce(2); // ready
     const remote = { run: jest.fn(async (_id: string, fn: any) => fn({})) };
     // hotspotProfileUsesRadius appelé dans le callback → on simule via le client :
     // profileNameForServer puis use-radius. On mock remote.run pour renvoyer true.
@@ -128,8 +126,9 @@ describe('activateLink', () => {
       where: { id: 'm2' },
       data: { radiusReadyAt: expect.any(Date) },
     });
+    // Distribuabilité par membre : les deux routeurs READY → vouchers distribuables.
     expect(prisma.voucher.updateMany).toHaveBeenCalledWith({
-      where: { linkId: 'link-1' },
+      where: { linkId: 'link-1', routerId: { in: ['r1', 'r2'] } },
       data: { radiusDistributable: true },
     });
     expect(res).toEqual({ total: 2, ready: 2 });
@@ -165,14 +164,13 @@ describe('activateLink', () => {
   it("l'échec d'un membre n'empêche pas les autres (per-router) et bloque la distribuabilité", async () => {
     const prisma = makePrisma();
     prisma.routerLink.findFirst.mockResolvedValue(radiusLink);
-    prisma.routerLinkMember.findMany.mockResolvedValue([
-      member('m1', 'r1'),
-      member('m2', 'r2'),
-    ]);
+    prisma.routerLinkMember.findMany
+      .mockResolvedValueOnce([member('m1', 'r1'), member('m2', 'r2')]) // boucle d'activation
+      .mockResolvedValueOnce([
+        { routerId: 'r1', radiusReadyAt: null }, // m1 a échoué → PENDING
+        { routerId: 'r2', radiusReadyAt: new Date() }, // m2 READY
+      ]); // reconcileDistributable
     prisma.router.findFirst.mockResolvedValue({ radiusSecretEncrypted: 'enc(sec)' });
-    prisma.routerLinkMember.count
-      .mockResolvedValueOnce(2) // total
-      .mockResolvedValueOnce(1); // only 1 ready
     const remote = {
       run: jest
         .fn()
@@ -194,9 +192,14 @@ describe('activateLink', () => {
       'm1',
       expect.objectContaining({ errorCode: ErrorCode.RADIUS_PROVISION_FAILED }),
     );
-    // pas tous prêts → vouchers non distribuables
+    // Par membre : r2 (READY) → distribuable ; r1 (PENDING) → non distribuable.
+    // Le routeur sain n'est plus pénalisé par l'échec de l'autre.
     expect(prisma.voucher.updateMany).toHaveBeenCalledWith({
-      where: { linkId: 'link-1' },
+      where: { linkId: 'link-1', routerId: { in: ['r2'] } },
+      data: { radiusDistributable: true },
+    });
+    expect(prisma.voucher.updateMany).toHaveBeenCalledWith({
+      where: { linkId: 'link-1', routerId: { in: ['r1'] } },
       data: { radiusDistributable: false },
     });
     expect(res).toEqual({ total: 2, ready: 1 });
@@ -363,21 +366,28 @@ describe('addMembers', () => {
     expect(prisma.voucher.updateMany).not.toHaveBeenCalled();
   });
 
-  it('lien RADIUS actif : fail-closed — le nouveau NAS non prêt rend les vouchers non distribuables', async () => {
+  it('lien RADIUS actif : le nouveau NAS PENDING ne dégrade QUE ses vouchers, pas ceux du membre sain', async () => {
     const prisma = makePrisma();
     prisma.routerLink.findFirst
       .mockResolvedValueOnce({ id: 'link-1', authMode: RouterLinkAuthMode.RADIUS, status: 'ACTIVE' }) // assertOwnLink
       .mockResolvedValueOnce({ id: 'link-1', authMode: RouterLinkAuthMode.RADIUS, routers: [] }); // getLink
     prisma.router.findMany.mockResolvedValue([{ id: 'r1' }]);
     prisma.router.findFirst.mockResolvedValue({ mode: ManagementMode.REMOTE }); // assertRouterAllowedInRadiusLink
-    // reconcileDistributable : total=1, ready=0 → allReady=false
-    prisma.routerLinkMember.count
-      .mockResolvedValueOnce(1)
-      .mockResolvedValueOnce(0);
+    // reconcileDistributable (par membre) : r0 déjà READY, r1 fraîchement ajouté PENDING.
+    prisma.routerLinkMember.findMany.mockResolvedValue([
+      { routerId: 'r0', radiusReadyAt: new Date() },
+      { routerId: 'r1', radiusReadyAt: null },
+    ]);
 
     await build(prisma).addMembers('t1', 'u1', 'link-1', ['r1']);
+    // r0 (membre sain) : ses tickets déjà vendus restent distribuables.
     expect(prisma.voucher.updateMany).toHaveBeenCalledWith({
-      where: { linkId: 'link-1' },
+      where: { linkId: 'link-1', routerId: { in: ['r0'] } },
+      data: { radiusDistributable: true },
+    });
+    // r1 (nouveau, non provisionné) : seul lui est non distribuable.
+    expect(prisma.voucher.updateMany).toHaveBeenCalledWith({
+      where: { linkId: 'link-1', routerId: { in: ['r1'] } },
       data: { radiusDistributable: false },
     });
   });
@@ -486,6 +496,8 @@ describe('removeMember', () => {
     const prisma = makePrisma();
     prisma.routerLink.findFirst.mockResolvedValue(RADIUS_ACTIVE);
     prisma.router.findFirst.mockResolvedValue({ mode: ManagementMode.REMOTE });
+    // Membre restant après retrait de r1 (reconcileDistributable le relit).
+    prisma.routerLinkMember.findMany.mockResolvedValue([{ routerId: 'r2', radiusReadyAt: new Date() }]);
     const remote = { run: jest.fn().mockResolvedValue(undefined) };
 
     await build(prisma, remote).removeMember('t1', 'actor', 'link-1', 'r1');

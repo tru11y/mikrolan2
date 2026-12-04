@@ -281,12 +281,15 @@ export class VoucherService {
     // sans jamais recalculer depuis l'état courant du routeur au replay.
     const radiusEnabled = this.config.get('RADIUS_ENABLED', { infer: true });
     let radiusLinkId: string | null = null;
+    // Distribuabilité par routeur ÉMETTEUR : un lot est distribuable si le routeur
+    // qui le génère est lui-même provisionné (radiusReadyAt non nul). Un autre
+    // membre du lien hors ligne ne bloque PAS la vente ici — il déclenche un simple
+    // avertissement. Les tickets restent utilisables en roaming sur tout membre READY.
     let radiusReady = false;
-    // Identités des routeurs du lien RADIUS partagé qui ne sont pas encore
-    // provisionnés (radiusReadyAt null) : en quota partagé, un seul membre non
-    // prêt rend TOUT le lot non distribuable. On les remonte au mobile pour un
-    // message grand public qui nomme le routeur à rallumer.
+    // Émetteur PENDING → blocage nommant l'émetteur à rallumer (message grand public).
     let radiusBlockingRouters: string[] = [];
+    // Autres membres PENDING (émetteur prêt) → avertissement non bloquant.
+    let radiusWarningRouters: string[] = [];
     if (radiusEnabled) {
       // Un routeur peut appartenir à plusieurs liens (ex. un lien DIRECT mono-NAS
       // ET un lien RADIUS en quota partagé). On cible explicitement le lien RADIUS
@@ -300,26 +303,29 @@ export class VoucherService {
             status: RouterLinkStatus.ACTIVE,
           },
         },
-        select: { linkId: true },
+        select: { linkId: true, radiusReadyAt: true },
         orderBy: { createdAt: 'asc' },
       });
       if (membership) {
         radiusLinkId = membership.linkId;
-        const [total, ready] = await Promise.all([
-          this.prisma.routerLinkMember.count({ where: { linkId: radiusLinkId } }),
-          this.prisma.routerLinkMember.count({
-            where: { linkId: radiusLinkId, radiusReadyAt: { not: null } },
-          }),
-        ]);
-        radiusReady = total > 0 && total === ready;
+        // Scope `member` : seul l'état de l'émetteur décide de la distribuabilité.
+        radiusReady = membership.radiusReadyAt !== null;
+        // Membres PENDING du lien (identités) : l'émetteur s'il est PENDING →
+        // blocage ; les autres → avertissement non bloquant.
+        const pending = await this.prisma.routerLinkMember.findMany({
+          where: { linkId: radiusLinkId, radiusReadyAt: null },
+          select: { routerId: true, router: { select: { identity: true } } },
+          orderBy: { createdAt: 'asc' },
+        });
+        const ident = (m: { router: { identity: string } | null }) => m.router?.identity;
         if (!radiusReady) {
-          const blocking = await this.prisma.routerLinkMember.findMany({
-            where: { linkId: radiusLinkId, radiusReadyAt: null },
-            select: { router: { select: { identity: true } } },
-            orderBy: { createdAt: 'asc' },
-          });
-          radiusBlockingRouters = blocking
-            .map((m) => m.router?.identity)
+          radiusBlockingRouters = pending
+            .filter((m) => m.routerId === routerId)
+            .map(ident)
+            .filter((id): id is string => Boolean(id));
+        } else {
+          radiusWarningRouters = pending
+            .map(ident)
             .filter((id): id is string => Boolean(id));
         }
       }
@@ -567,14 +573,24 @@ export class VoucherService {
       // autres restent en base pour diagnostic). Chemin LAN : le mobile a besoin de
       // TOUS les codes pour les pousser lui-même puis confirmer (confirmPush => mikrotikId).
       vouchers: isRadius || peer ? publicVouchers.filter((v) => v.provisioned) : publicVouchers,
-      // RADIUS quota partagé non entièrement provisionné : le lot est créé mais
-      // aucun ticket n'est distribuable. On explicite la cause + le(s) routeur(s)
-      // à rallumer pour que le mobile affiche un message compréhensible.
+      // Émetteur RADIUS non provisionné : lot créé mais aucun ticket distribuable.
+      // On nomme le routeur émetteur à rallumer (message grand public mobile).
       ...(isRadius && !radiusReady
         ? {
             distributionBlock: {
               reason: 'RADIUS_LINK_INCOMPLETE' as const,
               routers: radiusBlockingRouters,
+            },
+          }
+        : {}),
+      // Émetteur prêt mais d'autres routeurs du lien pas encore configurés : les
+      // tickets sont distribuables ici, mais pas (encore) utilisables en roaming
+      // sur ces routeurs. Avertissement non bloquant.
+      ...(isRadius && radiusReady && radiusWarningRouters.length
+        ? {
+            distributionWarning: {
+              reason: 'RADIUS_LINK_PARTIAL' as const,
+              routers: radiusWarningRouters,
             },
           }
         : {}),
