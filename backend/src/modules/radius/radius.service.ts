@@ -45,6 +45,7 @@ type LoadedVoucher = {
     dataLimitMb: number | null;
     uploadKbps: number | null;
     downloadKbps: number | null;
+    sharedUsers: number;
   };
   link: {
     authMode: RouterLinkAuthMode;
@@ -125,6 +126,7 @@ export class RadiusService {
             dataLimitMb: true,
             uploadKbps: true,
             downloadKbps: true,
+            sharedUsers: true,
           },
         },
         link: {
@@ -168,6 +170,28 @@ export class RadiusService {
    * dans le schéma PR1 — le quota provient donc de `Plan.dataLimitMb`. Null =
    * illimité. L'ajout d'un quota au niveau lien reste un changement d'une ligne ici.
    */
+  /**
+   * Nombre de connexions simultanées autorisées pour un voucher (Plan.sharedUsers).
+   * Le champ est obligatoire et >= 1 au schéma ; fallback défensif à 1 si une
+   * donnée legacy/invalide se présente, pour un comportement sûr (jamais 0/illimité).
+   */
+  private simultaneousUseLimit(voucher: LoadedVoucher): number {
+    const n = voucher.plan.sharedUsers;
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+  }
+
+  /**
+   * Compte central des Sessions ACTIVE du voucher sur les AUTRES routeurs que le
+   * NAS demandeur (tous NAS confondus pour un parc multi-routeurs). On exclut
+   * `nas.routerId` car l'upsert d'accounting réutilise la ligne (voucherId, routerId)
+   * de ce NAS : une reconnexion sur le même routeur ne doit pas s'auto-bloquer.
+   */
+  private async activeSessionsElsewhere(voucherId: string, routerId: string): Promise<number> {
+    return this.prisma.session.count({
+      where: { voucherId, status: SessionStatus.ACTIVE, routerId: { not: routerId } },
+    });
+  }
+
   private quotaBytes(voucher: LoadedVoucher): bigint | null {
     return voucher.plan.dataLimitMb !== null
       ? BigInt(voucher.plan.dataLimitMb) * 1024n * 1024n
@@ -236,6 +260,19 @@ export class RadiusService {
       return reject('Code expiré');
     }
 
+    // Limite de connexions simultanées (Plan.sharedUsers), comptage CENTRAL via
+    // la table Session. Le filet NAS (reply:Port-Limit) borne en plus chaque
+    // routeur localement. Race résiduelle acceptée pour V1 : deux Access-Request
+    // quasi simultanés sur deux NAS différents peuvent passer avant que l'un ait
+    // émis son accounting Start (pas de lock distribué) — borne dépassée d'une
+    // unité au pire, corrigée au prochain authorize. Suffisant pour V1.
+    const sharedUsers = this.simultaneousUseLimit(voucher);
+    const activeElsewhere = await this.activeSessionsElsewhere(voucher.id, nas.routerId);
+    if (activeElsewhere >= sharedUsers) {
+      await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_SIMULTANEOUS_USE, 'SIMULTANEOUS_USE');
+      return reject('Limite de connexions simultanées atteinte');
+    }
+
     const quota = this.quotaBytes(voucher);
     const used = await this.usedBytes(voucher.id);
     const remainingBytes = quota !== null ? quota - used : null;
@@ -254,6 +291,7 @@ export class RadiusService {
       'reply:Session-Timeout': remainingSeconds,
       ...(remainingBytes !== null ? { 'reply:Mikrotik-Total-Limit': remainingBytes.toString() } : {}),
       ...(rateLimit ? { 'reply:Mikrotik-Rate-Limit': rateLimit } : {}),
+      'reply:Port-Limit': sharedUsers,
       'reply:Acct-Interim-Interval': this.interimInterval(),
     };
   }
