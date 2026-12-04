@@ -2036,6 +2036,15 @@ export const api = {
       );
       return unwrap(res);
     },
+    /** Aperçu (dry-run) : lignes qui seraient supprimées par table, avant confirmation. */
+    async previewPurge(
+      id: string,
+    ): Promise<{ counts: Record<string, number>; total: number }> {
+      const res = await apiClient.get<
+        ApiEnvelope<{ counts: Record<string, number>; total: number }>
+      >(`/admin/tenants/${id}/purge-preview`);
+      return unwrap(res);
+    },
     /** Programme une suppression définitive réversible (grace period J+X). */
     async schedulePurge(
       id: string,

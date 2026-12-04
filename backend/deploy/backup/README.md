@@ -108,8 +108,9 @@ si le disque meurt. **`mikrolan-exports-backup.sh`** les synchronise chaque nuit
 `s3://mikrolan-backups/exports/`.
 
 Le sync se fait **sans `--delete`** : le remote conserve les exports même après la purge
-locale par rétention. Dossier absent → `SKIP` + exit 0 ; échec `aws` → `S3 FAIL` + exit non
-nul. Journal commun : `/var/log/mikrolan-backup.log` (ligne finale `OK exports-backup … s3=…`).
+locale par rétention. Dossier absent → `SKIP` + exit 0 ; échec `aws` → `S3 FAIL … s3=FAIL`
++ exit non nul. Journal commun : `/var/log/mikrolan-backup.log` ; la ligne finale d'un run
+réussi finit par **`s3=OK`** (`OK exports-backup … s3=OK`), comme le backup Postgres.
 
 Lancé par le timer systemd `mikrolan-exports-backup.timer` (service oneshot `User=root`,
 nécessaire pour lire le profil AWS `backup`), chaque nuit **03:30 UTC** — décalé du backup
@@ -122,6 +123,8 @@ sudo install -o root -g root -m 0750 backend/deploy/backup/mikrolan-exports-back
   /usr/local/sbin/mikrolan-exports-backup
 sudo install -D -m 644 systemd/mikrolan-exports-backup.service /etc/systemd/system/mikrolan-exports-backup.service
 sudo install -D -m 644 systemd/mikrolan-exports-backup.timer   /etc/systemd/system/mikrolan-exports-backup.timer
+# Unité d'alerte déclenchée par OnFailure= du service exports (template @, réutilisable).
+sudo install -D -m 644 'systemd/mikrolan-backup-alert@.service' '/etc/systemd/system/mikrolan-backup-alert@.service'
 sudo systemctl daemon-reload
 sudo systemctl enable --now mikrolan-exports-backup.timer
 # Vérifier : échéance planifiée + premier run manuel
@@ -139,6 +142,48 @@ Les fichiers sont **déjà chiffrés au repos** côté application : S3 stocke d
 L'utilisateur IAM a besoin de `s3:PutObject`, `s3:GetObject` et `s3:ListBucket` sur
 `mikrolan-backups`. Ne pas appliquer de règle de cycle de vie supprimant le préfixe
 `exports/` : ces fichiers doivent survivre à la purge locale.
+
+### Alerte sur échec
+
+Sans alerte, un `aws s3 sync` qui échoue chaque nuit resterait invisible pendant des
+semaines (seule trace : une ligne dans un fichier log que personne ne lit). Le service
+`mikrolan-exports-backup.service` déclare donc :
+
+```ini
+OnFailure=mikrolan-backup-alert@%n.service
+```
+
+Quand le script sort en code non nul (échec réel du sync — dossier absent reste un `SKIP`
+exit 0, pas une alerte), systemd lance le template **`mikrolan-backup-alert@.service`**
+(`%i` = nom de l'unité en échec). Ce template est **minimal et sans secret** : il
+
+1. journalise l'échec en priorité `err` (`logger -p daemon.err`), visible via
+   `journalctl -p err` et remonté par toute supervision du syslog ;
+2. ajoute une ligne horodatée `… ALERT backup-echec unit=…` dans
+   `/var/log/mikrolan-backup.log`.
+
+Il ne configure **aucun** email/SMTP/webhook (pas de secret dans le repo). Pour une vraie
+astreinte, ajouter un `ExecStart=` au template (mail via `sendmail`/Brevo, webhook Slack via
+`curl`), en gardant les secrets hors repo (`EnvironmentFile=` pointant un fichier gitignoré
+sur l'hôte). Le template est réutilisable par toute autre unité oneshot de ce dossier (même
+ligne `OnFailure=`).
+
+Vérifier / surveiller :
+
+```bash
+# Dernier résultat de chaque run (doit finir par s3=OK) :
+grep 's3=' /var/log/mikrolan-backup.log | tail -5
+# Échecs journalisés par l'alerte :
+journalctl -u 'mikrolan-backup-alert@*' -p err --no-pager
+# Simuler un échec pour vérifier le câblage OnFailure (droits S3 cassés p.ex.) :
+sudo systemctl start mikrolan-exports-backup.service
+journalctl -u 'mikrolan-backup-alert@*' -n5 --no-pager
+```
+
+**En cas de `s3=FAIL` / alerte :** la copie hors site est manquante (les exports locaux
+restent présents, mais plus de redondance). Vérifier les identifiants et droits IAM du
+profil `backup`, la connectivité S3, puis relancer `sudo systemctl start
+mikrolan-exports-backup.service` et confirmer un `s3=OK` dans le log.
 
 ## RPO : passer de 24 h à quelques minutes (PITR) — à appliquer en prod
 

@@ -42,9 +42,11 @@ fi
 
 export AWS_SHARED_CREDENTIALS_FILE="${AWS_CREDENTIALS}" AWS_CONFIG_FILE="${AWS_CONFIG}"
 
+# Marqueur de résultat en fin de ligne (`s3=OK|FAIL`), comme mikrolan-postgres-backup :
+# une supervision ne surveille qu'un motif (`grep 's3='`) pour les deux backups.
 if ! /usr/bin/aws s3 sync "${EXPORT_DIR}" "s3://${S3_BUCKET}/${S3_PREFIX}" \
   --profile "${AWS_PROFILE_NAME}" --only-show-errors; then
-  log "S3 FAIL exports-backup dir=${EXPORT_DIR}"
+  log "S3 FAIL exports-backup dir=${EXPORT_DIR} s3=FAIL"
   /usr/bin/printf '%s\n' "mikrolan-exports-backup: S3 sync failed for ${EXPORT_DIR}" >&2
   exit 1
 fi
@@ -52,4 +54,4 @@ fi
 END_EPOCH="$(/usr/bin/date +%s)"
 DURATION=$(( END_EPOCH - START_EPOCH ))
 
-log "OK exports-backup dir=${EXPORT_DIR} s3=s3://${S3_BUCKET}/${S3_PREFIX} duration=${DURATION}s"
+log "OK exports-backup dir=${EXPORT_DIR} dest=s3://${S3_BUCKET}/${S3_PREFIX} duration=${DURATION}s s3=OK"

@@ -72,6 +72,7 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
   async reconcile(): Promise<void> {
     try {
       await this.expireStalePending();
+      await this.reconcileServerOrphans();
       const peers = await this.prisma.remotePeer.findMany({
         where: { status: RemotePeerStatus.ACTIVE },
         select: {
@@ -127,6 +128,55 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
         accessMode: AccessMode.DIRECT,
       },
     });
+  }
+
+  /**
+   * Nettoie les peers ORPHELINS : présents sur l'interface wg du serveur mais
+   * sans ligne RemotePeer en base. Ce cas survient quand `teardownTenantRemoteAccess`
+   * échoue à couper WireGuard (best-effort, hors transaction) alors que la purge
+   * supprime quand même les lignes DB : le peer reste alors sur l'interface sans
+   * source de vérité, consommant une entrée wg indéfiniment.
+   *
+   * On énumère l'état serveur réel (`wg show dump` via `livePeers`) et on retire
+   * toute clé publique sans RemotePeer correspondant (tous statuts confondus :
+   * un peer PENDING ou ACTIVE est légitime et ne doit jamais être touché ici,
+   * contrairement au pruning ACTIVE-only de `syncPeers`). Best-effort et
+   * idempotent : un échec sur un peer est journalisé sans casser la boucle ni le
+   * cycle. Les règles DNAT résiduelles d'un orphelin n'ont pas à être retirées
+   * ici : `syncDnat` vide puis reconstruit entièrement la chaîne à chaque cycle.
+   */
+  private async reconcileServerOrphans(): Promise<void> {
+    if (!this.wg.enabled) return;
+    let livePublicKeys: string[];
+    try {
+      livePublicKeys = Object.keys(await this.wg.livePeers());
+    } catch (e) {
+      this.logger.warn(
+        `Orphan reconcile: listing live peers failed: ${e instanceof Error ? e.message : e}`,
+      );
+      return;
+    }
+    if (livePublicKeys.length === 0) return;
+
+    const known = await this.prisma.remotePeer.findMany({
+      where: { wgPublicKey: { in: livePublicKeys } },
+      select: { wgPublicKey: true },
+    });
+    const knownKeys = new Set(known.map((p: { wgPublicKey: string }) => p.wgPublicKey));
+
+    for (const pk of livePublicKeys) {
+      if (knownKeys.has(pk)) continue;
+      this.logger.warn(
+        `Orphan WG peer ${pk} has no RemotePeer row — removing from interface`,
+      );
+      try {
+        await this.wg.removePeer(pk);
+      } catch (err) {
+        this.logger.warn(
+          `Orphan peer removal failed for ${pk}: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
   }
 
   private async expireStalePending(): Promise<void> {

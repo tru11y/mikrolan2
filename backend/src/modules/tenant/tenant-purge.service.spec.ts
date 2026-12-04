@@ -82,3 +82,76 @@ describe('TenantPurgeService.purgeTenant', () => {
     expect(res.counts.tenant).toBe(1);
   });
 });
+
+describe('TenantPurgeService.previewPurge', () => {
+  const countCalls: string[] = [];
+  const mutationCalls: string[] = [];
+
+  // Toute table ciblée répond count()=3, sauf tenant=1 (la ligne elle-même).
+  // Les méthodes mutantes sont présentes mais tracées : le test échoue si l'une
+  // est appelée.
+  const prisma = new Proxy(
+    {},
+    {
+      get: (_t, model: string) => ({
+        count: jest.fn(async () => {
+          countCalls.push(model);
+          return model === 'tenant' ? 1 : 3;
+        }),
+        deleteMany: jest.fn(async () => {
+          mutationCalls.push(`${model}.deleteMany`);
+          return { count: 0 };
+        }),
+        delete: jest.fn(async () => {
+          mutationCalls.push(`${model}.delete`);
+          return {};
+        }),
+        findMany: jest.fn(async () => {
+          mutationCalls.push(`${model}.findMany`);
+          return [] as { id: string }[];
+        }),
+      }),
+    },
+  );
+  const routers = { teardownTenantRemoteAccess: jest.fn() };
+  const rgpdExport = { exportTenant: jest.fn() };
+
+  beforeEach(() => {
+    countCalls.length = 0;
+    mutationCalls.length = 0;
+    jest.clearAllMocks();
+  });
+
+  function build() {
+    return new TenantPurgeService(prisma as any, routers as any, rgpdExport as any);
+  }
+
+  it('n\'appelle QUE des count() : aucune mutation, pas de teardown WG, pas d\'export', async () => {
+    await build().previewPurge('t1');
+    expect(mutationCalls).toEqual([]);
+    expect(routers.teardownTenantRemoteAccess).not.toHaveBeenCalled();
+    expect(rgpdExport.exportTenant).not.toHaveBeenCalled();
+    expect(countCalls.length).toBeGreaterThan(0);
+  });
+
+  it('couvre les mêmes tables que purgeTenant (dont relations) et agrège le total', async () => {
+    const res = await build().previewPurge('t1');
+    for (const table of ['session', 'voucher', 'ticketMessage', 'remoteTunnelSession', 'remotePeer', 'router', 'refreshToken', 'user', 'tenant']) {
+      expect(countCalls).toContain(table);
+    }
+    expect(res.counts.user).toBe(3);
+    expect(res.counts.tenant).toBe(1);
+    expect(res.total).toBe(Object.values(res.counts).reduce((s, n) => s + n, 0));
+  });
+
+  it('omet les tables vides (count=0)', async () => {
+    const empty = {
+      count: jest.fn(async () => 0),
+    };
+    const emptyPrisma = new Proxy({}, { get: () => empty });
+    const res = new TenantPurgeService(emptyPrisma as any, routers as any, rgpdExport as any);
+    const out = await res.previewPurge('t1');
+    expect(out.counts).toEqual({});
+    expect(out.total).toBe(0);
+  });
+});

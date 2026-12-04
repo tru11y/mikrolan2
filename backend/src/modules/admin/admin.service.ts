@@ -274,6 +274,19 @@ export class AdminService {
     );
   }
 
+  /**
+   * Aperçu (dry-run) de la purge : nombre de lignes qui seraient supprimées par
+   * table, à afficher avant confirmation. Ne mute rien. 404 si compte inconnu.
+   */
+  async previewPurgeTenant(id: string): Promise<{ counts: Record<string, number>; total: number }> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
+    return this.tenantPurge.previewPurge(id);
+  }
+
   private async purgeTenantInner(id: string, actor: { userId: string; tenantId: string }) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id },

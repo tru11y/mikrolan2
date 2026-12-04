@@ -116,6 +116,12 @@ export class AdminController {
     return this.admin.setTenantStatus(id, actor, dto);
   }
 
+  /** Aperçu (dry-run) de la purge : lignes qui seraient supprimées par table, avant confirmation. */
+  @Get('tenants/:id/purge-preview')
+  previewPurgeTenant(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.previewPurgeTenant(id);
+  }
+
   /** Suppression définitive (hard delete) d'un compte client et de toutes ses données. */
   @Delete('tenants/:id')
   @HttpCode(200)
