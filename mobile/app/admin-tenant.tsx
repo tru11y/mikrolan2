@@ -99,6 +99,14 @@ export default function AdminTenantScreen() {
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [cancelScheduleOpen, setCancelScheduleOpen] = useState(false);
 
+  // Aperçu (dry-run) chargé à l'ouverture du dialogue : nombre de lignes qui
+  // seraient supprimées par table, pour confirmer en connaissance de cause.
+  const purgePreviewQuery = useQuery({
+    queryKey: ['admin-tenant-purge-preview', id],
+    queryFn: () => api.admin.previewPurge(id!),
+    enabled: !!id && purgeOpen,
+  });
+
   const purgeMutation = useMutation({
     mutationFn: () => api.admin.purgeTenant(id!),
     onSuccess: async () => {
@@ -606,6 +614,33 @@ export default function AdminTenantScreen() {
             </Banner>
 
             {purgeError ? <Banner tone="danger">{purgeError}</Banner> : null}
+
+            {purgePreviewQuery.isLoading ? (
+              <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                {tr('adminTenant.purgePreviewLoading', { defaultValue: 'Calcul des données impactées…' })}
+              </Text>
+            ) : purgePreviewQuery.isError ? (
+              <Banner tone="danger">
+                {tr('adminTenant.purgePreviewError', { defaultValue: 'Aperçu des données indisponible.' })}
+              </Banner>
+            ) : purgePreviewQuery.data ? (
+              <View style={{ gap: space.xs }}>
+                <Text style={{ color: theme.text, fontWeight: '600', fontSize: type.body }}>
+                  {tr('adminTenant.purgePreviewTotal', {
+                    total: purgePreviewQuery.data.total,
+                    defaultValue: `${purgePreviewQuery.data.total} ligne(s) seront supprimées`,
+                  })}
+                </Text>
+                {Object.entries(purgePreviewQuery.data.counts)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([table, count]) => (
+                    <Row key={table} style={{ justifyContent: 'space-between' }}>
+                      <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{table}</Text>
+                      <Text style={{ color: theme.text, fontSize: type.caption, fontWeight: '600' }}>{count}</Text>
+                    </Row>
+                  ))}
+              </View>
+            ) : null}
 
             <OutlinedField
               label={tr('adminTenant.purgeConfirmLabel', {

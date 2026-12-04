@@ -35,6 +35,65 @@ export class TenantPurgeService {
     private readonly rgpdExport: RgpdExportService,
   ) {}
 
+  /**
+   * Aperçu (dry-run) de `purgeTenant` : compte, sans rien supprimer ni muter
+   * (pas de teardown WireGuard, pas d'export RGPD), le nombre de lignes qui
+   * seraient effacées PAR TABLE, avec EXACTEMENT les mêmes `where` que la purge.
+   *
+   * ⚠️ Liste à garder synchronisée avec `purgeTenant` : toute table ajoutée ou
+   * retirée là-bas (ou dont le `where` change) doit l'être ici à l'identique,
+   * sinon l'aperçu ment sur ce que la purge fera réellement.
+   */
+  async previewPurge(
+    tenantId: string,
+  ): Promise<{ counts: Record<string, number>; total: number }> {
+    const counts: Record<string, number> = {};
+    const add = (table: string, n: number): void => {
+      if (n > 0) counts[table] = n;
+    };
+
+    // Pré-purge hors transaction (session, voucher).
+    add('session', await this.prisma.session.count({ where: { tenantId } }));
+    add('voucher', await this.prisma.voucher.count({ where: { tenantId } }));
+
+    // Tickets support.
+    add('ticketMessage', await this.prisma.ticketMessage.count({ where: { ticket: { tenantId } } }));
+    add('supportTicket', await this.prisma.supportTicket.count({ where: { tenantId } }));
+    add('ticketVault', await this.prisma.ticketVault.count({ where: { tenantId } }));
+    add('ticketVerifierAssignment', await this.prisma.ticketVerifierAssignment.count({ where: { tenantId } }));
+
+    // Exploitation des routeurs.
+    add('voucherBatch', await this.prisma.voucherBatch.count({ where: { tenantId } }));
+    add('plan', await this.prisma.plan.count({ where: { tenantId } }));
+    add('routerLinkMember', await this.prisma.routerLinkMember.count({ where: { tenantId } }));
+    add('routerLink', await this.prisma.routerLink.count({ where: { tenantId } }));
+    add('routerTelemetry', await this.prisma.routerTelemetry.count({ where: { router: { tenantId } } }));
+    add('notification', await this.prisma.notification.count({ where: { tenantId } }));
+
+    // Accès distant.
+    add('wgAlertEpisode', await this.prisma.wgAlertEpisode.count({ where: { tenantId } }));
+    add('remoteTunnelSession', await this.prisma.remoteTunnelSession.count({ where: { peer: { tenantId } } }));
+    add('remotePeer', await this.prisma.remotePeer.count({ where: { tenantId } }));
+    add('router', await this.prisma.router.count({ where: { tenantId } }));
+
+    // Facturation.
+    add('paymentProof', await this.prisma.paymentProof.count({ where: { invoice: { tenantId } } }));
+    add('paymentIntent', await this.prisma.paymentIntent.count({ where: { tenantId } }));
+    add('invoice', await this.prisma.invoice.count({ where: { tenantId } }));
+    add('subscription', await this.prisma.subscription.count({ where: { tenantId } }));
+
+    // Comptes et traces.
+    add('releaseDownload', await this.prisma.releaseDownload.count({ where: { tenantId } }));
+    add('refreshToken', await this.prisma.refreshToken.count({ where: { user: { tenantId } } }));
+    add('auditLog', await this.prisma.auditLog.count({ where: { tenantId } }));
+    add('user', await this.prisma.user.count({ where: { tenantId } }));
+
+    add('tenant', await this.prisma.tenant.count({ where: { id: tenantId } }));
+
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+    return { counts, total };
+  }
+
   async purgeTenant(
     tenantId: string,
   ): Promise<{ counts: Record<string, number>; exportPath: string }> {
@@ -50,6 +109,9 @@ export class TenantPurgeService {
     // Hors transaction : couper WireGuard est best-effort (réseau), un échec ne
     // doit pas empêcher la purge en base.
     await this.routers.teardownTenantRemoteAccess(tenantId);
+
+    // ⚠️ Toute table/`where` modifié ci-dessous doit l'être aussi dans
+    // `previewPurge` (l'aperçu dry-run compte exactement les mêmes lignes).
 
     // Pré-purge hors transaction des tables à fort volume (sessions, vouchers),
     // par lots, pour que la transaction finale reste petite et rapide. Ordre FK
