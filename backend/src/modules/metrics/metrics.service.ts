@@ -204,9 +204,11 @@ export class MetricsService {
       activeTunnelSessions,
       activeRemotePeers,
     ] = await Promise.all([
-      // Liens ACTIVE dont TOUS les membres sont prêts (radiusReadyAt non null,
-      // et au moins un membre existe) mais qui portent ≥1 voucher non
-      // distribuable → incohérence de provisioning / clients.conf.
+      // Santé provisioning : liens ACTIVE dont TOUS les membres sont prêts
+      // (radiusReadyAt non null, ≥1 membre) mais qui portent ≥1 voucher non
+      // distribuable → push clients.conf manqué (le cas « montée » que le cron de
+      // réconciliation répare). Sous scope `member`, les liens partiels ont des
+      // vouchers PENDING légitimement false, exclus ici par `every ready`.
       this.prisma.routerLink.count({
         where: {
           tenantId,
