@@ -87,6 +87,9 @@ export interface AuthorizeReply {
   'reply:Session-Timeout'?: number;
   'reply:Mikrotik-Total-Limit'?: string;
   'reply:Mikrotik-Rate-Limit'?: string;
+  // Borne de connexions simultanées appliquée localement par le NAS, en plus du
+  // comptage central (Plan.sharedUsers).
+  'reply:Port-Limit'?: number;
   'reply:Acct-Interim-Interval': number;
 }
 
