@@ -1,5 +1,16 @@
 import { z } from 'zod';
 
+// Identifiant interne RouterOS (`.id`), toujours de la forme `*` suivi d'un
+// nombre hexadécimal, ex. `*1`, `*A`, `*1F`. Appliqué aux paramètres de route
+// qui finissent en `=.id=<valeur>` dans une commande RouterOS : le protocole
+// binaire (mots préfixés par longueur) interdit déjà l'injection de commande,
+// c'est une validation défense-en-profondeur à la frontière, cohérente avec le
+// reste du repo (Zod à chaque entrée du contrôleur).
+export const routerOsIdSchema = z
+  .string()
+  .trim()
+  .regex(/^\*[0-9A-Fa-f]+$/, { message: 'Identifiant RouterOS invalide' });
+
 const isOctet = (v: string): boolean => {
   const n = Number(v);
   return Number.isInteger(n) && n >= 0 && n <= 255;
