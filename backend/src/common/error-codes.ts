@@ -121,6 +121,9 @@ export const ErrorCode = {
   RADIUS_VOUCHER_REJECTED: 'RADIUS_VOUCHER_REJECTED',
   RADIUS_CROSS_TENANT: 'RADIUS_CROSS_TENANT',
   RADIUS_QUOTA_EXHAUSTED: 'RADIUS_QUOTA_EXHAUSTED',
+  // Limite de connexions simultanées atteinte (Plan.sharedUsers) : comptage
+  // central des Sessions ACTIVE du voucher, tous NAS confondus.
+  RADIUS_SIMULTANEOUS_USE: 'RADIUS_SIMULTANEOUS_USE',
   // Provisioning RADIUS (PR4) : échec per-routeur à l'activation d'un lien.
   RADIUS_PROVISION_FAILED: 'RADIUS_PROVISION_FAILED',
   // Feature RADIUS désactivée au niveau plateforme (RADIUS_ENABLED=false) :

@@ -6,7 +6,7 @@ const NAS = { routerId: 'router-1', tenantId: 'tenant-1' };
 
 const mockPrisma: Record<string, any> = {
   voucher: { findFirst: jest.fn() },
-  session: { aggregate: jest.fn() },
+  session: { aggregate: jest.fn(), count: jest.fn() },
 };
 const mockEvents = { publish: jest.fn() };
 const mockNotifications = { sendPushToTenant: jest.fn() };
@@ -44,6 +44,7 @@ const baseVoucher = (overrides: Record<string, any> = {}) => ({
     dataLimitMb: 10,
     uploadKbps: 1000,
     downloadKbps: 2000,
+    sharedUsers: 2,
   },
   link: null,
   ...overrides,
@@ -56,6 +57,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockConfig.get.mockReturnValue(30);
   mockPrisma.session.aggregate.mockResolvedValue({ _sum: { bytesIn: 0n, bytesOut: 0n } });
+  mockPrisma.session.count.mockResolvedValue(0);
 });
 
 describe('RadiusService.authorize', () => {
@@ -74,8 +76,58 @@ describe('RadiusService.authorize', () => {
       'reply:Session-Timeout': 60 * 60,
       'reply:Mikrotik-Total-Limit': (10n * 1024n * 1024n - 1_048_576n).toString(),
       'reply:Mikrotik-Rate-Limit': '1000k/2000k',
+      'reply:Port-Limit': 2,
       'reply:Acct-Interim-Interval': 30,
     });
+  });
+
+  it('Accept sous la limite de connexions simultanées : renvoie Port-Limit = sharedUsers', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(baseVoucher({ plan: { priceXof: 500, durationMinutes: 60, dataLimitMb: null, uploadKbps: null, downloadKbps: null, sharedUsers: 3 } }));
+    mockPrisma.session.count.mockResolvedValue(2); // 2 sessions ailleurs < 3
+
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Accept');
+    expect(reply).toMatchObject({ 'reply:Port-Limit': 3 });
+  });
+
+  it('Reject : limite de connexions simultanées atteinte (count central >= sharedUsers)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(baseVoucher({ plan: { priceXof: 500, durationMinutes: 60, dataLimitMb: null, uploadKbps: null, downloadKbps: null, sharedUsers: 2 } }));
+    mockPrisma.session.count.mockResolvedValue(2); // déjà 2 ailleurs
+
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Reject');
+    expect(mockEventLog.warning).toHaveBeenCalledWith(
+      expect.anything(),
+      'Voucher',
+      undefined,
+      expect.objectContaining({ reason: 'SIMULTANEOUS_USE' }),
+      expect.objectContaining({ tenantId: 'tenant-1' }),
+    );
+  });
+
+  it('sharedUsers = 1 : une 2e connexion (1 session ailleurs) est rejetée', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(baseVoucher({ plan: { priceXof: 500, durationMinutes: 60, dataLimitMb: null, uploadKbps: null, downloadKbps: null, sharedUsers: 1 } }));
+    mockPrisma.session.count.mockResolvedValue(1);
+
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Reject');
+  });
+
+  it('exclut le routeur demandeur du comptage (reconnexion sur le même NAS)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(baseVoucher({ plan: { priceXof: 500, durationMinutes: 60, dataLimitMb: null, uploadKbps: null, downloadKbps: null, sharedUsers: 1 } }));
+    mockPrisma.session.count.mockResolvedValue(0);
+
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Accept');
+    expect(mockPrisma.session.count).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: 'ACTIVE', routerId: { not: 'router-1' } }),
+      }),
+    );
   });
 
   it('Accept illimité : pas de Total-Limit quand dataLimitMb est null', async () => {
