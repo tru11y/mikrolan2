@@ -282,6 +282,11 @@ export class VoucherService {
     const radiusEnabled = this.config.get('RADIUS_ENABLED', { infer: true });
     let radiusLinkId: string | null = null;
     let radiusReady = false;
+    // Identités des routeurs du lien RADIUS partagé qui ne sont pas encore
+    // provisionnés (radiusReadyAt null) : en quota partagé, un seul membre non
+    // prêt rend TOUT le lot non distribuable. On les remonte au mobile pour un
+    // message grand public qui nomme le routeur à rallumer.
+    let radiusBlockingRouters: string[] = [];
     if (radiusEnabled) {
       // Un routeur peut appartenir à plusieurs liens (ex. un lien DIRECT mono-NAS
       // ET un lien RADIUS en quota partagé). On cible explicitement le lien RADIUS
@@ -307,6 +312,16 @@ export class VoucherService {
           }),
         ]);
         radiusReady = total > 0 && total === ready;
+        if (!radiusReady) {
+          const blocking = await this.prisma.routerLinkMember.findMany({
+            where: { linkId: radiusLinkId, radiusReadyAt: null },
+            select: { router: { select: { identity: true } } },
+            orderBy: { createdAt: 'asc' },
+          });
+          radiusBlockingRouters = blocking
+            .map((m) => m.router?.identity)
+            .filter((id): id is string => Boolean(id));
+        }
       }
     }
     const isRadius = radiusLinkId !== null;
@@ -552,6 +567,17 @@ export class VoucherService {
       // autres restent en base pour diagnostic). Chemin LAN : le mobile a besoin de
       // TOUS les codes pour les pousser lui-même puis confirmer (confirmPush => mikrotikId).
       vouchers: isRadius || peer ? publicVouchers.filter((v) => v.provisioned) : publicVouchers,
+      // RADIUS quota partagé non entièrement provisionné : le lot est créé mais
+      // aucun ticket n'est distribuable. On explicite la cause + le(s) routeur(s)
+      // à rallumer pour que le mobile affiche un message compréhensible.
+      ...(isRadius && !radiusReady
+        ? {
+            distributionBlock: {
+              reason: 'RADIUS_LINK_INCOMPLETE' as const,
+              routers: radiusBlockingRouters,
+            },
+          }
+        : {}),
     };
   }
 
