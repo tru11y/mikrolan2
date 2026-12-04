@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -36,6 +37,10 @@ export class RgpdExportService {
       voucherBatchCount,
       voucherCount,
       auditLogs,
+      supportTickets,
+      ticketMessages,
+      notifications,
+      releaseDownloads,
     ] = await Promise.all([
       this.prisma.tenant.findUnique({ where: { id: tenantId } }),
       this.prisma.user.findMany({
@@ -98,6 +103,56 @@ export class RgpdExportService {
       this.prisma.voucherBatch.count({ where: { tenantId } }),
       this.prisma.voucher.count({ where: { tenantId } }),
       this.prisma.auditLog.findMany({ where: { tenantId } }),
+      this.prisma.supportTicket.findMany({
+        where: { tenantId },
+        select: {
+          id: true,
+          userId: true,
+          subject: true,
+          status: true,
+          priority: true,
+          slaDeadlineAt: true,
+          firstReplyAt: true,
+          satisfactionScore: true,
+          closedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      this.prisma.ticketMessage.findMany({
+        where: { ticket: { tenantId } },
+        select: {
+          id: true,
+          ticketId: true,
+          userId: true,
+          body: true,
+          isAdmin: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.notification.findMany({
+        where: { tenantId },
+        select: {
+          id: true,
+          type: true,
+          title: true,
+          body: true,
+          voucherId: true,
+          routerId: true,
+          readAt: true,
+          pushSentAt: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.releaseDownload.findMany({
+        where: { tenantId },
+        select: {
+          id: true,
+          releaseId: true,
+          userId: true,
+          downloadedAt: true,
+        },
+      }),
     ]);
 
     const snapshot = {
@@ -112,6 +167,10 @@ export class RgpdExportService {
       remotePeers,
       vouchers: { batchCount: voucherBatchCount, voucherCount },
       auditLogs,
+      supportTickets,
+      ticketMessages,
+      notifications,
+      releaseDownloads,
     };
 
     const dir = process.env.TENANT_EXPORT_DIR ?? './exports';
@@ -120,6 +179,13 @@ export class RgpdExportService {
     const filePath = resolve(dir, `tenant-${tenantId}-${stamp}.json.enc`);
     const ciphertext = this.crypto.encrypt(JSON.stringify(snapshot, null, 2));
     await writeFile(filePath, ciphertext, { encoding: 'utf8', mode: 0o600 });
+
+    const digest = createHash('sha256').update(ciphertext, 'utf8').digest('hex');
+    const checksumPath = `${filePath}.sha256`;
+    await writeFile(checksumPath, `${digest}  ${basename(filePath)}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
 
     this.logger.log(`RGPD export written for tenant ${tenantId}: ${filePath}`);
     return filePath;
