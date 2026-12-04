@@ -855,6 +855,9 @@ export type GenerateResult = {
   totalCount: number;
   push?: VoucherPushParams;
   vouchers: VoucherItem[];
+  // RADIUS partagé non entièrement provisionné : lot créé mais aucun ticket
+  // distribuable. `routers` = identités des routeurs à rallumer.
+  distributionBlock?: { reason: 'RADIUS_LINK_INCOMPLETE'; routers: string[] };
 };
 
 export type CreateRouterPayload = {
