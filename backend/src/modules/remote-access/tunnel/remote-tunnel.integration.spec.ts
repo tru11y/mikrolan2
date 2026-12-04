@@ -115,7 +115,8 @@ describe('Remote tunnel — integration (real HTTP + ws + TCP echo)', () => {
     service = new RemoteTunnelService(prisma as never);
     registry = new TunnelSessionRegistry();
     const eventLog = { success: jest.fn().mockResolvedValue(undefined) };
-    gateway = new RemoteTunnelGateway(service, registry, eventLog as never);
+    const alerts = { emit: jest.fn().mockResolvedValue(true) };
+    gateway = new RemoteTunnelGateway(service, registry, eventLog as never, alerts as never);
 
     server = http.createServer();
     gateway.attach(server);

@@ -46,6 +46,7 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 import { TenantContextMiddleware } from './common/context/tenant-context.middleware';
 import { RouterGatewayModule } from './modules/router-gateway/router-gateway.module';
 import { RadiusModule } from './modules/radius/radius.module';
+import { AlertingModule } from './modules/alerting/alerting.module';
 
 @Module({
   imports: [
@@ -91,6 +92,7 @@ import { RadiusModule } from './modules/radius/radius.module';
     LegalModule,
     SaspayModule,
     RadiusModule,
+    AlertingModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
