@@ -858,6 +858,10 @@ export type GenerateResult = {
   // RADIUS partagé non entièrement provisionné : lot créé mais aucun ticket
   // distribuable. `routers` = identités des routeurs à rallumer.
   distributionBlock?: { reason: 'RADIUS_LINK_INCOMPLETE'; routers: string[] };
+  // RADIUS partagé partiellement provisionné : le lot EST créé et distribuable
+  // ici, mais d'autres routeurs du lien ne sont pas encore configurés pour le
+  // partage (roaming pas encore possible sur eux). Non bloquant.
+  distributionWarning?: { reason: 'RADIUS_LINK_PARTIAL'; routers: string[] };
 };
 
 export type CreateRouterPayload = {
