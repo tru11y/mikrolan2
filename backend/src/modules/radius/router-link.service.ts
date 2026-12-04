@@ -25,6 +25,11 @@ import {
   profileNameForServer,
   HS_SERVER,
 } from '../../common/routeros/hotspot.ops';
+import {
+  RouterLinkMemberState,
+  assertTransition,
+  routerLinkMemberState,
+} from './router-link.state';
 
 /**
  * Dérive l'IP du serveur RADIUS (= gateway WireGuard, premier host du
@@ -440,7 +445,12 @@ export class RouterLinkService {
 
     const members = await this.prisma.routerLinkMember.findMany({
       where: { linkId },
-      select: { id: true, routerId: true, router: { select: { mode: true } } },
+      select: {
+        id: true,
+        routerId: true,
+        radiusReadyAt: true,
+        router: { select: { mode: true } },
+      },
     });
 
     const server = this.wgServerIp();
@@ -467,10 +477,7 @@ export class RouterLinkService {
         if (!ready) {
           throw new Error('use-radius non confirmé sur le profil hotspot');
         }
-        await this.prisma.routerLinkMember.update({
-          where: { id: member.id },
-          data: { radiusReadyAt: new Date() },
-        });
+        await this.markMemberRadius(member.id, member.radiusReadyAt, true);
       } catch (err) {
         // Échec per-routeur : on log et on continue, sans casser les autres.
         this.logger.error({
@@ -504,7 +511,12 @@ export class RouterLinkService {
   async deactivateLink(linkId: string): Promise<void> {
     const members = await this.prisma.routerLinkMember.findMany({
       where: { linkId },
-      select: { id: true, routerId: true, router: { select: { mode: true } } },
+      select: {
+        id: true,
+        routerId: true,
+        radiusReadyAt: true,
+        router: { select: { mode: true } },
+      },
     });
     for (const member of members) {
       if (member.router.mode === ManagementMode.REMOTE) {
@@ -523,10 +535,7 @@ export class RouterLinkService {
           });
         }
       }
-      await this.prisma.routerLinkMember.update({
-        where: { id: member.id },
-        data: { radiusReadyAt: null },
-      });
+      await this.markMemberRadius(member.id, member.radiusReadyAt, false);
     }
     await this.prisma.voucher.updateMany({
       where: { linkId },
@@ -535,6 +544,26 @@ export class RouterLinkService {
 
     // Retire les NAS de ce lien de clients.conf (radiusReadyAt remis à null ci-dessus).
     await this.syncRadiusClients(linkId, 'deactivate');
+  }
+
+  /**
+   * Transition gardée de l'état d'onboarding RADIUS d'un membre. Centralise les
+   * écritures de `radiusReadyAt` : dérive l'état courant, vérifie que la cible est
+   * atteignable (table de transitions), puis persiste. N'est appelé que dans un
+   * contexte RADIUS (activateLink/deactivateLink), d'où authMode=RADIUS.
+   */
+  private async markMemberRadius(
+    memberId: string,
+    currentReadyAt: Date | null,
+    ready: boolean,
+  ): Promise<void> {
+    const from = routerLinkMemberState(RouterLinkAuthMode.RADIUS, currentReadyAt);
+    const to = ready ? RouterLinkMemberState.READY : RouterLinkMemberState.PENDING;
+    assertTransition(from, to);
+    await this.prisma.routerLinkMember.update({
+      where: { id: memberId },
+      data: { radiusReadyAt: ready ? new Date() : null },
+    });
   }
 
   /**
