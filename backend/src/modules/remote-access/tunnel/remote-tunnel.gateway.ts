@@ -26,6 +26,7 @@ import {
 } from './remote-tunnel.service';
 import { TunnelSessionRegistry } from './tunnel-session.registry';
 import { TunnelStream } from './tunnel-stream';
+import { AlertService } from '../../alerting/alert.service';
 
 const TUNNEL_PATH = '/remote-tunnel';
 const HELLO_TIMEOUT_MS = 5000;
@@ -91,6 +92,7 @@ export class RemoteTunnelGateway {
     private readonly tunnel: RemoteTunnelService,
     private readonly registry: TunnelSessionRegistry,
     private readonly eventLog: EventLogService,
+    private readonly alerts: AlertService,
   ) {}
 
   /** Accroche le gateway au serveur HTTP (appelé dans main.ts après listen). */
@@ -146,6 +148,7 @@ export class RemoteTunnelGateway {
       this.registry,
       this.eventLog,
       this.logger,
+      this.alerts,
     );
     await conn.start();
   }
@@ -177,6 +180,7 @@ class TunnelConnection {
     private readonly registry: TunnelSessionRegistry,
     private readonly eventLog: EventLogService,
     private readonly logger: Logger,
+    private readonly alerts: AlertService,
   ) {}
 
   async start(): Promise<void> {
@@ -392,6 +396,17 @@ class TunnelConnection {
 
     if (this.sessionId) {
       this.registry.unregister(this.sessionId);
+      // Tunnel PRO établi qui tombe anormalement (erreur socket / idle timeout) :
+      // signal de panne côté exploitant. Les fermetures intentionnelles
+      // (EXPIRED/REVOKED/REPLACED/CLOSED_BY_USER) ne déclenchent rien.
+      if (reason === RemoteTunnelCloseReason.ERROR) {
+        void this.alerts.emit(
+          `tunnel.down:${this.peerId}`,
+          'Tunnel PRO down',
+          `La session tunnel ${this.sessionId} (peer ${this.peerId}) s'est fermée anormalement (${reason}).`,
+          { sessionId: this.sessionId, peerId: this.peerId, tenantId: this.tenantId, reason },
+        );
+      }
       void this.tunnel.close(this.sessionId, reason, {
         bytesUp: this.bytesUp,
         bytesDown: this.bytesDown,

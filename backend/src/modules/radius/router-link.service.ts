@@ -11,6 +11,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { RadiusClientsSyncService } from './radius-clients-sync.service';
+import { AlertService } from '../alerting/alert.service';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { EventLogService } from '../events/event-log.service';
@@ -91,6 +92,7 @@ export class RouterLinkService {
     private readonly config: ConfigService<AppConfig, true>,
     private readonly subscriptions: SubscriptionsService,
     private readonly clientsSync: RadiusClientsSyncService,
+    private readonly alerts: AlertService,
   ) {}
 
   private wgServerIp(): string {
@@ -580,12 +582,21 @@ export class RouterLinkService {
       await this.clientsSync.sync();
       return true;
     } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
       this.logger.error({
         errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
         linkId,
         stage: `${stage}:clients-sync`,
-        error: err instanceof Error ? err.message : String(err),
+        error,
       });
+      // Push clients.conf non appliqué : FreeRADIUS ne verra pas l'état attendu
+      // des NAS. Alerte l'exploitant (dédupliquée par lien+étape).
+      void this.alerts.emit(
+        `radius.sync-failed:${linkId}:${stage}`,
+        'RADIUS sync échoué',
+        `Le push clients.conf a échoué (lien ${linkId}, étape ${stage}). Les NAS concernés peuvent être inconnus de FreeRADIUS.`,
+        { linkId, stage, error },
+      );
       return false;
     }
   }
