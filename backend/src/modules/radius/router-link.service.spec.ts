@@ -49,6 +49,8 @@ const subscriptions = { assertRouterLinking: jest.fn().mockResolvedValue(undefin
 
 const clientsSync = { sync: jest.fn().mockResolvedValue(0) };
 
+const alerts = { emit: jest.fn().mockResolvedValue(true) };
+
 function build(
   prisma: any,
   remote: any = { run: jest.fn() },
@@ -63,6 +65,7 @@ function build(
     cfg as any,
     subs as any,
     clientsSync as any,
+    alerts as any,
   );
 }
 
