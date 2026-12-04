@@ -10,7 +10,12 @@ import { ErrorCode } from '../../common/error-codes';
 /** Acteur système (non-UUID) attribué aux traces d'audit émises par ce cron. */
 const RECONCILE_ACTOR = 'system-radius-reconcile';
 
-type DivergentLink = { id: string; tenantId: string; total: number; ready: number };
+type DivergentLink = {
+  id: string;
+  tenantId: string;
+  readyRouterIds: string[];
+  pendingRouterIds: string[];
+};
 
 /**
  * Filet de sécurité de COHÉRENCE DB↔FreeRADIUS (la cause racine du bug des tickets
@@ -75,8 +80,9 @@ export class RadiusReconcileCron {
 
     // Un seul resync couvre tous les liens : RadiusClientsSyncService reconstruit
     // clients.conf en entier depuis la base (pas de delta). Échec non bloquant :
-    // on garde les vouchers non distribuables (fail-closed) et on retentera au
-    // prochain tick.
+    // on retente au prochain tick. On n'ARMONTE un voucher à distribuable (true)
+    // qu'après un push réussi ; la DESCENTE (true→false d'un membre PENDING) est
+    // toujours appliquée, étant plus restrictive (fail-closed).
     let pushed = true;
     try {
       await this.clientsSync.sync();
@@ -88,55 +94,97 @@ export class RadiusReconcileCron {
         error: err instanceof Error ? err.message : String(err),
       });
     }
-    if (!pushed) return;
 
     for (const link of divergent) {
-      const updated = await this.prisma.voucher.updateMany({
-        where: { linkId: link.id, radiusDistributable: false },
-        data: { radiusDistributable: true },
-      });
+      let up = 0;
+      // Montée : membres READY dont des vouchers sont restés false (push manqué).
+      if (pushed && link.readyRouterIds.length) {
+        const r = await this.prisma.voucher.updateMany({
+          where: {
+            linkId: link.id,
+            routerId: { in: link.readyRouterIds },
+            radiusDistributable: false,
+          },
+          data: { radiusDistributable: true },
+        });
+        up = r.count;
+      }
+      // Descente : membres PENDING dont des vouchers sont restés true.
+      let down = 0;
+      if (link.pendingRouterIds.length) {
+        const r = await this.prisma.voucher.updateMany({
+          where: {
+            linkId: link.id,
+            routerId: { in: link.pendingRouterIds },
+            radiusDistributable: true,
+          },
+          data: { radiusDistributable: false },
+        });
+        down = r.count;
+      }
+      if (up + down === 0) continue;
       this.logger.log({
         event: 'radius.reconcile_resynced',
         linkId: link.id,
-        vouchers: updated.count,
+        up,
+        down,
       });
       await this.eventLog.success(
         AuditAction.PROVISION,
         'RouterLink',
         link.id,
-        { op: 'reconcile', total: link.total, ready: link.ready, vouchers: updated.count },
+        {
+          op: 'reconcile',
+          ready: link.readyRouterIds.length,
+          pending: link.pendingRouterIds.length,
+          up,
+          down,
+        },
         { tenantId: link.tenantId, userId: RECONCILE_ACTOR },
       );
     }
   }
 
   /**
-   * Liens ACTIVE+RADIUS dont tous les membres sont provisionnés (radiusReadyAt) mais
-   * qui portent au moins un voucher non distribuable : signature d'un push clients.conf
-   * manqué. Hors contexte tenant → lecture non filtrée, tous tenants confondus
-   * (RouterLink/RouterLinkMember ne sont de toute façon pas tenant-scopés).
+   * Liens ACTIVE+RADIUS portant au moins un voucher dont la distribuabilité diverge
+   * de l'état attendu PAR ROUTEUR ÉMETTEUR : un voucher d'un membre READY resté false
+   * (push clients.conf manqué), ou d'un membre PENDING resté true. Hors contexte
+   * tenant → lecture non filtrée (RouterLink/RouterLinkMember ne sont pas tenant-scopés).
    */
   private async findDivergentLinks(): Promise<DivergentLink[]> {
     const links = await this.prisma.routerLink.findMany({
       where: { status: RouterLinkStatus.ACTIVE, authMode: RouterLinkAuthMode.RADIUS },
-      select: { id: true, tenantId: true },
+      select: {
+        id: true,
+        tenantId: true,
+        routers: { select: { routerId: true, radiusReadyAt: true } },
+      },
     });
 
     const divergent: DivergentLink[] = [];
     for (const link of links) {
-      const [total, ready] = await Promise.all([
-        this.prisma.routerLinkMember.count({ where: { linkId: link.id } }),
-        this.prisma.routerLinkMember.count({
-          where: { linkId: link.id, radiusReadyAt: { not: null } },
-        }),
+      const readyRouterIds = link.routers
+        .filter((m) => m.radiusReadyAt !== null)
+        .map((m) => m.routerId);
+      const pendingRouterIds = link.routers
+        .filter((m) => m.radiusReadyAt === null)
+        .map((m) => m.routerId);
+      if (readyRouterIds.length === 0 && pendingRouterIds.length === 0) continue;
+
+      const [needsUp, needsDown] = await Promise.all([
+        readyRouterIds.length
+          ? this.prisma.voucher.count({
+              where: { linkId: link.id, routerId: { in: readyRouterIds }, radiusDistributable: false },
+            })
+          : Promise.resolve(0),
+        pendingRouterIds.length
+          ? this.prisma.voucher.count({
+              where: { linkId: link.id, routerId: { in: pendingRouterIds }, radiusDistributable: true },
+            })
+          : Promise.resolve(0),
       ]);
-      // Distribuabilité attendue = tous les membres prêts (cf. reconcileDistributable).
-      if (total === 0 || ready !== total) continue;
-      const stale = await this.prisma.voucher.count({
-        where: { linkId: link.id, radiusDistributable: false },
-      });
-      if (stale > 0) {
-        divergent.push({ id: link.id, tenantId: link.tenantId, total, ready });
+      if (needsUp + needsDown > 0) {
+        divergent.push({ id: link.id, tenantId: link.tenantId, readyRouterIds, pendingRouterIds });
       }
     }
     return divergent;

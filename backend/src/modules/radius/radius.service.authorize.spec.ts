@@ -91,18 +91,48 @@ describe('RadiusService.authorize', () => {
     expect(reply).not.toHaveProperty('reply:Mikrotik-Rate-Limit');
   });
 
-  it('Accept en mode lien RADIUS : NAS membre du lien, quota partagé plan', async () => {
+  it('Accept en mode lien RADIUS : NAS membre READY du lien (roaming), quota partagé plan', async () => {
     const service = buildService();
+    // Voucher émis sur router-other ; le NAS demandeur (router-1) est un AUTRE
+    // membre READY du lien → le ticket roame et est accepté, même si lui-même
+    // n'est pas le routeur émetteur. L'authz ne lit plus radiusDistributable.
     mockPrisma.voucher.findFirst.mockResolvedValue(
       baseVoucher({
         routerId: 'router-other',
         linkId: 'link-1',
-        link: { authMode: RouterLinkAuthMode.RADIUS, routers: [{ routerId: 'router-1' }, { routerId: 'router-2' }] },
+        radiusDistributable: false, // le flag de VENTE n'est pas lu en authz
+        link: {
+          authMode: RouterLinkAuthMode.RADIUS,
+          routers: [
+            { routerId: 'router-1', radiusReadyAt: new Date() },
+            { routerId: 'router-2', radiusReadyAt: new Date() },
+          ],
+        },
       }),
     );
 
     const reply = await service.authorize(authDto());
     expect(reply['control:Auth-Type']).toBe('Accept');
+  });
+
+  it('Reject en mode lien RADIUS : le NAS demandeur est membre mais PENDING (non provisionné)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(
+      baseVoucher({
+        routerId: 'router-other',
+        linkId: 'link-1',
+        link: {
+          authMode: RouterLinkAuthMode.RADIUS,
+          routers: [
+            { routerId: 'router-1', radiusReadyAt: null }, // NAS demandeur PENDING
+            { routerId: 'router-2', radiusReadyAt: new Date() },
+          ],
+        },
+      }),
+    );
+
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Reject');
   });
 
   it('Reject : quota épuisé via agrégat multi-session', async () => {
