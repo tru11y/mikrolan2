@@ -544,7 +544,24 @@ export default function GenerateVouchersScreen() {
     setLastOutcome(outcome);
     setLastPushed(pushedCount);
     setLastTotal(res.totalCount);
-    setLastFailureMessage(outcome === 'FAILED' ? (failureMessage ?? t('tickets.provisionFailed')) : failureMessage);
+    // RADIUS partagé : un routeur du groupe est hors ligne → message grand public
+    // nommant le(s) routeur(s) à rallumer, au lieu du générique « pas enregistré ».
+    const radiusBlock =
+      outcome === 'FAILED' && res.distributionBlock?.reason === 'RADIUS_LINK_INCOMPLETE'
+        ? res.distributionBlock.routers
+        : null;
+    const radiusBlockMessage = radiusBlock
+      ? radiusBlock.length === 1
+        ? t('tickets.radiusLinkIncompleteOne', { router: radiusBlock[0] })
+        : radiusBlock.length > 1
+          ? t('tickets.radiusLinkIncompleteMany', { routers: radiusBlock.join(', ') })
+          : t('tickets.radiusLinkIncompleteGeneric')
+      : null;
+    setLastFailureMessage(
+      outcome === 'FAILED'
+        ? (radiusBlockMessage ?? failureMessage ?? t('tickets.provisionFailed'))
+        : failureMessage,
+    );
     // Jamais de ticket non provisionné dans les actions de distribution (partage, PDF, impression).
     setJustGenerated(usable);
     await qc.invalidateQueries({ queryKey: ['vouchers', routerId] });

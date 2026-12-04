@@ -40,6 +40,10 @@ function makePrisma(opts: { ready: boolean }) {
       count: jest.fn()
         .mockResolvedValueOnce(2) // total
         .mockResolvedValueOnce(opts.ready ? 2 : 1), // ready
+      // Membres non prêts (radiusReadyAt null) remontés pour le message mobile.
+      findMany: jest.fn().mockResolvedValue(
+        opts.ready ? [] : [{ router: { identity: 'FREEDOM' } }],
+      ),
     },
     voucher: {
       findMany: jest.fn(async (args: { select?: Record<string, unknown> }) =>
@@ -102,6 +106,11 @@ describe('doGenerate — mode RADIUS', () => {
     const data = prisma.voucher.createMany.mock.calls[0][0].data;
     expect(data.every((r: { radiusDistributable: boolean }) => r.radiusDistributable === false)).toBe(true);
     expect(res.vouchers).toHaveLength(0); // filtrés par provisioned=false
+    // Cause explicite + routeur bloquant pour le message grand public mobile.
+    expect(res.distributionBlock).toEqual({
+      reason: 'RADIUS_LINK_INCOMPLETE',
+      routers: ['FREEDOM'],
+    });
   });
 
   it('cible explicitement le lien RADIUS ACTIF (routeur membre de plusieurs liens)', async () => {
