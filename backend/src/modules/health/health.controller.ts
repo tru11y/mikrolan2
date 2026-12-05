@@ -34,4 +34,22 @@ export class HealthController {
       },
     ]);
   }
+
+  // Liveness : le process répond. Aucune dépendance externe → reste vert même
+  // si la DB est momentanément injoignable (sinon l'orchestrateur tuerait un
+  // process sain lors d'un simple hoquet Postgres).
+  @Get('live')
+  live(): { status: 'ok' } {
+    return { status: 'ok' };
+  }
+
+  // Readiness : prêt à recevoir du trafic. Rouge (503) si la DB est injoignable
+  // pour que le load balancer cesse d'y router des requêtes.
+  @Get('ready')
+  @HealthCheck()
+  ready() {
+    return this.health.check([
+      () => this.prismaIndicator.pingCheck('database', this.prisma),
+    ]);
+  }
 }
