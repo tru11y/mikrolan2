@@ -81,6 +81,11 @@ async function bootstrap(): Promise<void> {
     decorateReply: false,
   });
 
+  // Arrêt gracieux : le deploy VPS fait `systemctl restart` (SIGTERM). Ces
+  // hooks déclenchent les lifecycle Nest (OnModuleDestroy/OnApplicationShutdown)
+  // et la fermeture propre du serveur Fastify (connexions en cours drainées).
+  app.enableShutdownHooks();
+
   app.setGlobalPrefix('api');
 
   const origins = config.get('CORS_ORIGINS', { infer: true });
