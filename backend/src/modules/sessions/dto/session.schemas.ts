@@ -17,8 +17,16 @@ export const syncLanSessionsSchema = z
             user: z.string().min(1).max(128),
             ipAddress: z.string().max(64).nullable().default(null),
             macAddress: z.string().max(64).nullable().default(null),
-            bytesIn: z.string().max(32).default('0'),
-            bytesOut: z.string().max(32).default('0'),
+            bytesIn: z
+              .string()
+              .max(32)
+              .regex(/^\d+$/, 'bytesIn doit être un entier non signé')
+              .default('0'),
+            bytesOut: z
+              .string()
+              .max(32)
+              .regex(/^\d+$/, 'bytesOut doit être un entier non signé')
+              .default('0'),
             uptime: z.string().max(32).nullable().default(null),
           })
           .strict(),
