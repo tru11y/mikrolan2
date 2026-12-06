@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { PrismaService } from '../../prisma/prisma.service';
+import { EXPO_TIMEOUT_MS } from './notifications.service';
 
 export interface PushJobData {
   notificationId: string;
@@ -32,11 +33,24 @@ export class NotificationProcessor extends WorkerHost {
       ...(data && Object.keys(data).length ? { data } : {}),
     }));
 
-    const res = await fetch('https://exp.host/--/api/v2/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(messages),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), EXPO_TIMEOUT_MS);
+    let res: Response;
+    try {
+      res = await fetch('https://exp.host/--/api/v2/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(messages),
+        signal: controller.signal,
+      });
+    } catch (e) {
+      if (controller.signal.aborted) {
+        throw new Error(`Expo push timed out after ${EXPO_TIMEOUT_MS}ms`);
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (!res.ok) {
       throw new Error(`Expo push failed: ${res.status}`);
