@@ -12,6 +12,7 @@ import {
   type RouterHealth,
   type RouterItem,
   type RouterLinkAuthMode,
+  type RouterLinkUsage,
   type RouterLinkView,
 } from '@/src/lib/api';
 import { modeLabel } from '@/src/lib/enumLabels';
@@ -27,6 +28,7 @@ import {
   FadeIn,
   IconChip,
   Label,
+  NumberField,
   Press,
   Row,
   SectionTitle,
@@ -108,6 +110,7 @@ function RouterLinksManager({
   const [createNonce, setCreateNonce] = useState(0);
   const [addTarget, setAddTarget] = useState<RouterLinkView | null>(null);
   const [renameTarget, setRenameTarget] = useState<RouterLinkView | null>(null);
+  const [quotaTarget, setQuotaTarget] = useState<RouterLinkView | null>(null);
   const [confirm, setConfirm] = useState<{ linkId: string; routerId: string } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RouterLinkView | null>(null);
 
@@ -136,8 +139,12 @@ function RouterLinksManager({
   };
 
   const createM = useMutation({
-    mutationFn: (v: { name: string; authMode: RouterLinkAuthMode; routerIds: string[] }) =>
-      api.routerLinks.create(v),
+    mutationFn: (v: {
+      name: string;
+      authMode: RouterLinkAuthMode;
+      routerIds: string[];
+      linkQuotaMb: number | null;
+    }) => api.routerLinks.create(v),
     onSuccess: () => {
       setShowCreate(false);
       invalidate();
@@ -156,6 +163,15 @@ function RouterLinksManager({
     onSuccess: () => {
       setRenameTarget(null);
       invalidate();
+    },
+  });
+  const quotaM = useMutation({
+    mutationFn: (v: { id: string; linkQuotaMb: number | null }) =>
+      api.routerLinks.setQuota(v.id, v.linkQuotaMb),
+    onSuccess: (_data, v) => {
+      setQuotaTarget(null);
+      invalidate();
+      qc.invalidateQueries({ queryKey: ['router-link-usage', v.id] });
     },
   });
   const activateM = useMutation({ mutationFn: (id: string) => api.routerLinks.activate(id), onSuccess: invalidate });
@@ -251,6 +267,7 @@ function RouterLinksManager({
                 onAddMembers={() => setAddTarget(link)}
                 onRename={() => setRenameTarget(link)}
                 onDuplicate={() => duplicate(link)}
+                onEditQuota={() => setQuotaTarget(link)}
                 onDelete={() => setDeleteTarget(link)}
               />
             </FadeIn>
@@ -277,6 +294,17 @@ function RouterLinksManager({
         onClose={() => setRenameTarget(null)}
         onSubmit={(name) =>
           renameTarget && run(() => renameM.mutateAsync({ id: renameTarget.id, name })).catch(() => {})
+        }
+      />
+
+      <QuotaSheet
+        link={quotaTarget}
+        theme={theme}
+        submitting={quotaM.isPending}
+        onClose={() => setQuotaTarget(null)}
+        onSubmit={(linkQuotaMb) =>
+          quotaTarget &&
+          run(() => quotaM.mutateAsync({ id: quotaTarget.id, linkQuotaMb })).catch(() => {})
         }
       />
 
@@ -422,6 +450,7 @@ function LinkCard({
   onAddMembers,
   onRename,
   onDuplicate,
+  onEditQuota,
   onDelete,
 }: {
   link: RouterLinkView;
@@ -434,6 +463,7 @@ function LinkCard({
   onAddMembers: () => void;
   onRename: () => void;
   onDuplicate: () => void;
+  onEditQuota: () => void;
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
@@ -508,6 +538,10 @@ function LinkCard({
         })}
       </View>
 
+      {isRadius ? (
+        <SharedUsage linkId={link.id} linkQuotaMb={link.linkQuotaMb} theme={theme} onEditQuota={onEditQuota} />
+      ) : null}
+
       <Row style={{ gap: space.sm }}>
         <View style={{ flex: 1 }}>
           <Button title={t('routerLinks.addRouters')} variant="ghost" onPress={onAddMembers} />
@@ -537,6 +571,115 @@ function LinkCard({
           </Text>
         </Row>
       </Press>
+    </View>
+  );
+}
+
+// ─── Conso partagée (lecture) ─────────────────────────────────────────────────
+
+const KB = 1024;
+const MB = KB * 1024;
+const GB = MB * 1024;
+
+/** Formate des octets en Ko/Mo/Go (unités traduites). */
+function formatBytes(bytes: number, t: TFunction): string {
+  if (bytes >= GB) return `${trimDecimal(bytes / GB)} ${t('routerLinks.unitGb')}`;
+  if (bytes >= MB) return `${trimDecimal(bytes / MB)} ${t('routerLinks.unitMb')}`;
+  if (bytes >= KB) return `${Math.round(bytes / KB)} ${t('routerLinks.unitKb')}`;
+  return `${bytes} ${t('routerLinks.unitB')}`;
+}
+
+function trimDecimal(n: number): string {
+  return (Math.round(n * 10) / 10).toLocaleString();
+}
+
+function SharedUsage({
+  linkId,
+  linkQuotaMb,
+  theme,
+  onEditQuota,
+}: {
+  linkId: string;
+  linkQuotaMb: number | null;
+  theme: ThemeColors;
+  onEditQuota: () => void;
+}) {
+  const { t } = useTranslation();
+  const usageQuery = useQuery({
+    queryKey: ['router-link-usage', linkId],
+    queryFn: () => api.routerLinks.usage(linkId),
+  });
+  const usage = usageQuery.data;
+  const used = usage ? Number(usage.usedBytes) : 0;
+  const quota = usage?.quotaBytes != null ? Number(usage.quotaBytes) : null;
+  const ratio = quota && quota > 0 ? Math.min(1, used / quota) : 0;
+  const barTone = ratio >= 0.9 ? theme.danger : ratio >= 0.7 ? theme.warning : theme.primary;
+
+  return (
+    <View
+      style={{
+        backgroundColor: theme.surfaceAlt,
+        borderRadius: radius.md,
+        padding: space.md,
+        gap: space.sm,
+      }}
+    >
+      <Row>
+        <Label>{t('routerLinks.sharedUsageTitle')}</Label>
+        <Press onPress={onEditQuota} hitSlop={8} accessibilityLabel={t('routerLinks.editQuotaA11y')}>
+          <Row style={{ gap: space.xs }}>
+            <Ionicons name="options-outline" size={icon.sm} color={theme.textMuted} />
+            <Text style={{ color: theme.textMuted, fontSize: type.micro }}>
+              {t('routerLinks.editQuota')}
+            </Text>
+          </Row>
+        </Press>
+      </Row>
+
+      {usageQuery.isLoading ? (
+        <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('common.loading')}</Text>
+      ) : usageQuery.isError ? (
+        <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+          {t('routerLinks.usageError')}
+        </Text>
+      ) : (
+        <>
+          {quota !== null ? (
+            <>
+              <View
+                style={{
+                  height: 8,
+                  borderRadius: radius.pill,
+                  backgroundColor: theme.border,
+                  overflow: 'hidden',
+                }}
+              >
+                <View
+                  style={{
+                    width: `${Math.max(2, ratio * 100)}%`,
+                    height: '100%',
+                    backgroundColor: barTone,
+                    borderRadius: radius.pill,
+                  }}
+                />
+              </View>
+              <Text style={{ color: theme.text, fontSize: type.caption, fontWeight: weight.semibold }}>
+                {t('routerLinks.sharedUsageOf', {
+                  used: formatBytes(used, t),
+                  quota: formatBytes(quota, t),
+                })}
+              </Text>
+            </>
+          ) : (
+            <Text style={{ color: theme.text, fontSize: type.caption, fontWeight: weight.semibold }}>
+              {t('routerLinks.sharedUsageUnlimited', { used: formatBytes(used, t) })}
+            </Text>
+          )}
+          <Text style={{ color: theme.textMuted, fontSize: type.micro }}>
+            {t('routerLinks.activeSessions', { count: usage?.activeSessions ?? 0 })}
+          </Text>
+        </>
+      )}
     </View>
   );
 }
@@ -654,23 +797,31 @@ function CreateLinkSheet({
   healthByRouter: Map<string, RouterHealth>;
   submitting: boolean;
   onClose: () => void;
-  onSubmit: (v: { name: string; authMode: RouterLinkAuthMode; routerIds: string[] }) => void;
+  onSubmit: (v: {
+    name: string;
+    authMode: RouterLinkAuthMode;
+    routerIds: string[];
+    linkQuotaMb: number | null;
+  }) => void;
 }) {
   const { t } = useTranslation();
   const [name, setName] = useState(initial?.name ?? '');
   const [authMode, setAuthMode] = useState<RouterLinkAuthMode>(initial?.authMode ?? 'RADIUS');
   const [selected, setSelected] = useState<string[]>(initial?.routerIds ?? []);
+  const [quotaMb, setQuotaMb] = useState('');
 
   const reset = () => {
     setName('');
     setAuthMode('RADIUS');
     setSelected([]);
+    setQuotaMb('');
   };
 
   const toggle = (id: string) =>
     setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   const canCreate = name.trim().length > 0 && selected.length >= 1 && !submitting;
+  const parsedQuota = quotaMb.trim() === '' ? null : Number.parseInt(quotaMb, 10);
 
   return (
     <SheetFrame
@@ -707,12 +858,23 @@ function CreateLinkSheet({
         />
       </Row>
       {authMode === 'RADIUS' ? (
-        <Row style={{ justifyContent: 'flex-start', gap: space.xs + 2 }}>
-          <Ionicons name="information-circle-outline" size={icon.sm} color={theme.textMuted} />
-          <Text style={{ color: theme.textMuted, fontSize: type.micro, flex: 1 }}>
-            {t('routerLinks.sharedQuotaNeedsRemote', { mode: modeLabel(t, 'REMOTE') })}
-          </Text>
-        </Row>
+        <>
+          <Row style={{ justifyContent: 'flex-start', gap: space.xs + 2 }}>
+            <Ionicons name="information-circle-outline" size={icon.sm} color={theme.textMuted} />
+            <Text style={{ color: theme.textMuted, fontSize: type.micro, flex: 1 }}>
+              {t('routerLinks.sharedQuotaNeedsRemote', { mode: modeLabel(t, 'REMOTE') })}
+            </Text>
+          </Row>
+          <NumberField
+            label={t('routerLinks.quotaLabel')}
+            value={quotaMb}
+            onChangeValue={setQuotaMb}
+            min={1}
+            optional
+            placeholder={t('routerLinks.quotaPlaceholder')}
+            hint={t('routerLinks.quotaHint')}
+          />
+        </>
       ) : null}
 
       <Subtitle>{t('routerLinks.routersInLink')}</Subtitle>
@@ -745,7 +907,14 @@ function CreateLinkSheet({
         <View style={{ flex: 1 }}>
           <Button
             title={t('routerLinks.create')}
-            onPress={() => onSubmit({ name: name.trim(), authMode, routerIds: selected })}
+            onPress={() =>
+              onSubmit({
+                name: name.trim(),
+                authMode,
+                routerIds: selected,
+                linkQuotaMb: authMode === 'RADIUS' ? parsedQuota : null,
+              })
+            }
             loading={submitting}
             disabled={!canCreate}
           />
@@ -801,6 +970,64 @@ function RenameLinkSheet({
             onPress={() => onSubmit(trimmed)}
             loading={submitting}
             disabled={!canSave}
+          />
+        </View>
+      </Row>
+    </SheetFrame>
+  );
+}
+
+function QuotaSheet({
+  link,
+  theme,
+  submitting,
+  onClose,
+  onSubmit,
+}: {
+  link: RouterLinkView | null;
+  theme: ThemeColors;
+  submitting: boolean;
+  onClose: () => void;
+  onSubmit: (linkQuotaMb: number | null) => void;
+}) {
+  const { t } = useTranslation();
+  const [quotaMb, setQuotaMb] = useState('');
+
+  useEffect(() => {
+    if (link) setQuotaMb(link.linkQuotaMb != null ? String(link.linkQuotaMb) : '');
+  }, [link]);
+
+  const parsed = quotaMb.trim() === '' ? null : Number.parseInt(quotaMb, 10);
+
+  return (
+    <SheetFrame
+      visible={link !== null}
+      theme={theme}
+      title={t('routerLinks.quotaTitle')}
+      onClose={onClose}
+    >
+      <Text style={{ color: theme.textMuted, fontSize: type.caption, lineHeight: 18 }}>
+        {t('routerLinks.quotaSheetBody')}
+      </Text>
+      <NumberField
+        label={t('routerLinks.quotaLabel')}
+        value={quotaMb}
+        onChangeValue={setQuotaMb}
+        min={1}
+        optional
+        placeholder={t('routerLinks.quotaPlaceholder')}
+        hint={t('routerLinks.quotaHint')}
+      />
+      <Row style={{ gap: space.sm, marginTop: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Button title={t('common.cancel')} variant="ghost" onPress={onClose} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            title={t('routerLinks.save')}
+            onPress={() => onSubmit(parsed)}
+            loading={submitting}
+            disabled={submitting}
           />
         </View>
       </Row>

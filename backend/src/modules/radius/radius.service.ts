@@ -49,6 +49,7 @@ type LoadedVoucher = {
   };
   link: {
     authMode: RouterLinkAuthMode;
+    linkQuotaBytes: bigint | null;
     routers: { routerId: string; radiusReadyAt: Date | null }[];
   } | null;
 };
@@ -132,6 +133,7 @@ export class RadiusService {
         link: {
           select: {
             authMode: true,
+            linkQuotaBytes: true,
             routers: { select: { routerId: true, radiusReadyAt: true } },
           },
         },
@@ -166,10 +168,19 @@ export class RadiusService {
   }
 
   /**
-   * Quota en octets. NOTE (écart spec) : `RouterLink.linkQuotaBytes` n'existe pas
-   * dans le schéma PR1 — le quota provient donc de `Plan.dataLimitMb`. Null =
-   * illimité. L'ajout d'un quota au niveau lien reste un changement d'une ligne ici.
+   * Conso partagée d'un lien : somme bytesIn+bytesOut de TOUTES les sessions de
+   * TOUS les vouchers rattachés au lien (quota partagé au niveau lien). Agrégat
+   * SQL unique (pas de N+1), scopé tenant par le middleware Prisma (contexte
+   * tenant ouvert par runInTenant).
    */
+  private async linkUsedBytes(linkId: string): Promise<bigint> {
+    const agg = await this.prisma.session.aggregate({
+      where: { voucher: { linkId } },
+      _sum: { bytesIn: true, bytesOut: true },
+    });
+    return (agg._sum.bytesIn ?? 0n) + (agg._sum.bytesOut ?? 0n);
+  }
+
   /**
    * Nombre de connexions simultanées autorisées pour un voucher (Plan.sharedUsers).
    * Le champ est obligatoire et >= 1 au schéma ; fallback défensif à 1 si une
@@ -273,9 +284,20 @@ export class RadiusService {
       return reject('Limite de connexions simultanées atteinte');
     }
 
+    // Quota effectif = min(reste voucher/plan, reste lien partagé). Chaque reste
+    // vaut null (= illimité) si son quota n'est pas défini : un lien sans
+    // `linkQuotaBytes` ne change donc rien au comportement historique.
     const quota = this.quotaBytes(voucher);
     const used = await this.usedBytes(voucher.id);
-    const remainingBytes = quota !== null ? quota - used : null;
+    const voucherRemaining = quota !== null ? quota - used : null;
+
+    let linkRemaining: bigint | null = null;
+    if (voucher.linkId !== null && voucher.link?.linkQuotaBytes != null) {
+      const linkUsed = await this.linkUsedBytes(voucher.linkId);
+      linkRemaining = voucher.link.linkQuotaBytes - linkUsed;
+    }
+
+    const remainingBytes = minBytes(voucherRemaining, linkRemaining);
     if (remainingBytes !== null && remainingBytes <= 0n) {
       await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_QUOTA_EXHAUSTED, 'QUOTA');
       return reject('Quota épuisé');
@@ -415,13 +437,25 @@ export class RadiusService {
     });
   }
 
-  /** Quota partagé dépassé → CoA (déconnexion sur tous les NAS du voucher). */
+  /**
+   * Quota dépassé → CoA. Quota voucher/plan épuisé : déconnecte ce voucher sur
+   * tous ses NAS. Quota partagé du lien épuisé : déconnecte TOUS les vouchers du
+   * lien (la conso est mutualisée, tout le monde est au-dessus de la limite).
+   */
   private async enforceQuota(voucher: LoadedVoucher): Promise<void> {
     const quota = this.quotaBytes(voucher);
-    if (quota === null) return;
-    const used = await this.usedBytes(voucher.id);
-    if (used >= quota) {
-      await this.coa.disconnectVoucherEverywhere(voucher.id);
+    if (quota !== null) {
+      const used = await this.usedBytes(voucher.id);
+      if (used >= quota) {
+        await this.coa.disconnectVoucherEverywhere(voucher.id);
+        return;
+      }
+    }
+    if (voucher.linkId !== null && voucher.link?.linkQuotaBytes != null) {
+      const linkUsed = await this.linkUsedBytes(voucher.linkId);
+      if (linkUsed >= voucher.link.linkQuotaBytes) {
+        await this.coa.disconnectLinkEverywhere(voucher.linkId);
+      }
     }
   }
 
@@ -447,4 +481,11 @@ export class RadiusService {
 
 function reject(message: string): AuthorizeResponse {
   return { 'control:Auth-Type': 'Reject', 'reply:Reply-Message': message };
+}
+
+/** Plus petit reste de quota parmi deux bornes ; null = illimité (ignoré). */
+function minBytes(a: bigint | null, b: bigint | null): bigint | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return a < b ? a : b;
 }

@@ -17,7 +17,7 @@ const mockPrisma: Record<string, any> = {
 const mockEvents = { publish: jest.fn() };
 const mockNotifications = { sendPushToTenant: jest.fn() };
 const mockConfig = { get: jest.fn().mockReturnValue(30) };
-const mockCoa = { disconnectVoucherEverywhere: jest.fn() };
+const mockCoa = { disconnectVoucherEverywhere: jest.fn(), disconnectLinkEverywhere: jest.fn() };
 const mockEventLog = { warning: jest.fn() };
 
 function buildService(): RadiusService {
@@ -180,6 +180,32 @@ describe('RadiusService.accounting — Interim', () => {
     await service.accounting(acct({ 'Acct-Status-Type': 'Interim-Update' }));
 
     expect(mockCoa.disconnectVoucherEverywhere).toHaveBeenCalledWith('voucher-1');
+  });
+
+  it('CoA lien déclenché quand le quota partagé du lien est dépassé (voucher sous son quota plan)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(
+      voucher({
+        status: VoucherStatus.ACTIVE,
+        usedAt: new Date(),
+        linkId: 'link-1',
+        plan: { priceXof: 500, durationMinutes: 60, dataLimitMb: null, uploadKbps: null, downloadKbps: null },
+        link: {
+          authMode: 'RADIUS',
+          linkQuotaBytes: 10n * 1024n * 1024n,
+          routers: [{ routerId: 'router-1', radiusReadyAt: new Date() }],
+        },
+      }),
+    );
+    // 1er aggregate ignoré (quota plan null) → seul linkUsedBytes compte, dépassé.
+    mockPrisma.session.aggregate.mockResolvedValue({
+      _sum: { bytesIn: 6n * 1024n * 1024n, bytesOut: 6n * 1024n * 1024n },
+    });
+
+    await service.accounting(acct({ 'Acct-Status-Type': 'Interim-Update' }));
+
+    expect(mockCoa.disconnectLinkEverywhere).toHaveBeenCalledWith('link-1');
+    expect(mockCoa.disconnectVoucherEverywhere).not.toHaveBeenCalled();
   });
 });
 

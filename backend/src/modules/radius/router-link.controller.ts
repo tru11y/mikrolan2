@@ -20,10 +20,12 @@ import {
   createRouterLinkSchema,
   renameRouterLinkSchema,
   setAuthModeSchema,
+  setLinkQuotaSchema,
   type AddMembersDto,
   type CreateRouterLinkDto,
   type RenameRouterLinkDto,
   type SetAuthModeDto,
+  type SetLinkQuotaDto,
 } from './dto/router-link.schemas';
 
 /**
@@ -55,6 +57,23 @@ export class RouterLinkController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.links.getLink(user.tenantId, id);
+  }
+
+  @Get(':id/usage')
+  usage(
+    @CurrentUser() user: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.links.getUsage(user.tenantId, id);
+  }
+
+  @Patch(':id/quota')
+  setQuota(
+    @CurrentUser() user: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(setLinkQuotaSchema)) dto: SetLinkQuotaDto,
+  ) {
+    return this.links.setQuota(user.tenantId, user.userId, id, dto.linkQuotaMb);
   }
 
   @Patch(':id')
