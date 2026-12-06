@@ -187,6 +187,82 @@ describe('RadiusService.authorize', () => {
     expect(reply['control:Auth-Type']).toBe('Reject');
   });
 
+  it('Reject : quota partagé de lien dépassé (conso cumulée de TOUS les vouchers du lien)', async () => {
+    const service = buildService();
+    // Voucher sans quota plan, mais lien avec quota partagé de 10 Mo.
+    mockPrisma.voucher.findFirst.mockResolvedValue(
+      baseVoucher({
+        linkId: 'link-1',
+        plan: { priceXof: 500, durationMinutes: 60, dataLimitMb: null, uploadKbps: null, downloadKbps: null, sharedUsers: 2 },
+        link: {
+          authMode: RouterLinkAuthMode.RADIUS,
+          linkQuotaBytes: 10n * 1024n * 1024n,
+          routers: [{ routerId: 'router-1', radiusReadyAt: new Date() }],
+        },
+      }),
+    );
+    // 1er aggregate = usedBytes(voucher) ; 2e = linkUsedBytes(link) dépassé.
+    mockPrisma.session.aggregate
+      .mockResolvedValueOnce({ _sum: { bytesIn: 0n, bytesOut: 0n } })
+      .mockResolvedValueOnce({ _sum: { bytesIn: 6n * 1024n * 1024n, bytesOut: 5n * 1024n * 1024n } });
+
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Reject');
+    expect(mockEventLog.warning).toHaveBeenCalledWith(
+      expect.anything(),
+      'Voucher',
+      undefined,
+      expect.objectContaining({ reason: 'QUOTA' }),
+      expect.objectContaining({ tenantId: 'tenant-1' }),
+    );
+  });
+
+  it('Accept : quota lien défini mais non dépassé → Total-Limit = min(plan, lien restant)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(
+      baseVoucher({
+        linkId: 'link-1',
+        // plan 10 Mo, lien 4 Mo : le plus serré (lien) borne Total-Limit.
+        link: {
+          authMode: RouterLinkAuthMode.RADIUS,
+          linkQuotaBytes: 4n * 1024n * 1024n,
+          routers: [{ routerId: 'router-1', radiusReadyAt: new Date() }],
+        },
+      }),
+    );
+    mockPrisma.session.aggregate
+      .mockResolvedValueOnce({ _sum: { bytesIn: 0n, bytesOut: 0n } }) // voucher: rien
+      .mockResolvedValueOnce({ _sum: { bytesIn: 1n * 1024n * 1024n, bytesOut: 0n } }); // lien: 1 Mo
+
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Accept');
+    expect(reply).toMatchObject({
+      'reply:Mikrotik-Total-Limit': (3n * 1024n * 1024n).toString(),
+    });
+  });
+
+  it('linkQuotaBytes null → comportement inchangé (un seul aggregate, quota plan seul)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(
+      baseVoucher({
+        linkId: 'link-1',
+        link: {
+          authMode: RouterLinkAuthMode.RADIUS,
+          linkQuotaBytes: null,
+          routers: [{ routerId: 'router-1', radiusReadyAt: new Date() }],
+        },
+      }),
+    );
+
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Accept');
+    // Pas de 2e aggregate pour le lien quand linkQuotaBytes est null.
+    expect(mockPrisma.session.aggregate).toHaveBeenCalledTimes(1);
+    expect(reply).toMatchObject({
+      'reply:Mikrotik-Total-Limit': (10n * 1024n * 1024n).toString(),
+    });
+  });
+
   it('Reject : quota épuisé via agrégat multi-session', async () => {
     const service = buildService();
     mockPrisma.voucher.findFirst.mockResolvedValue(baseVoucher());
