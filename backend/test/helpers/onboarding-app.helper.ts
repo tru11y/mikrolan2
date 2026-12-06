@@ -66,6 +66,9 @@ export async function createOnboardingTestApp(): Promise<OnboardingTestApp> {
     .useValue({
       sendWelcome: jest.fn().mockResolvedValue(undefined),
       sendPasswordReset: jest.fn().mockResolvedValue(undefined),
+      sendEmailVerification: jest.fn().mockResolvedValue(undefined),
+      sendPurgeScheduled: jest.fn().mockResolvedValue(undefined),
+      sendPurgeCancelled: jest.fn().mockResolvedValue(undefined),
     })
     .overrideProvider(ThrottlerStorage)
     .useValue({

@@ -89,6 +89,29 @@ describe('AdminService.scheduleTenantPurge — notification RGPD', () => {
     expect(mockMail.sendPurgeScheduled).toHaveBeenCalledWith('owner@acme.io', 'Acme', expect.any(Date));
   });
 
+  it('cible uniquement les propriétaires à l’email vérifié quand il en existe', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([
+      { email: 'unverified@acme.io', emailVerifiedAt: null },
+      { email: 'verified@acme.io', emailVerifiedAt: new Date() },
+    ]);
+
+    await buildService().scheduleTenantPurge('t1', actor, 30);
+
+    expect(mockMail.sendPurgeScheduled).toHaveBeenCalledTimes(1);
+    expect(mockMail.sendPurgeScheduled).toHaveBeenCalledWith('verified@acme.io', 'Acme', expect.any(Date));
+  });
+
+  it('retombe sur les non vérifiés si aucun propriétaire vérifié', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([
+      { email: 'a@acme.io', emailVerifiedAt: null },
+      { email: 'b@acme.io', emailVerifiedAt: null },
+    ]);
+
+    await buildService().scheduleTenantPurge('t1', actor, 30);
+
+    expect(mockMail.sendPurgeScheduled).toHaveBeenCalledTimes(2);
+  });
+
   it('sans propriétaire : aucun email, planification réussie', async () => {
     mockPrisma.user.findMany.mockResolvedValue([]);
 

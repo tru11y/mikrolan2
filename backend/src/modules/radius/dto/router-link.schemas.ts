@@ -8,6 +8,11 @@ export const createRouterLinkSchema = z.object({
 });
 export type CreateRouterLinkDto = z.infer<typeof createRouterLinkSchema>;
 
+export const renameRouterLinkSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+});
+export type RenameRouterLinkDto = z.infer<typeof renameRouterLinkSchema>;
+
 export const addMembersSchema = z.object({
   routerIds: z.array(z.string().uuid()).min(1).max(50),
 });

@@ -30,8 +30,12 @@ import {
   refreshSchema,
   registerPushTokenSchema,
   requestPasswordResetSchema,
+  resendVerificationSchema,
+  type ResendVerificationDto,
   setPasswordSchema,
   signupSchema,
+  verifyEmailSchema,
+  type VerifyEmailDto,
   verifyPasswordSchema,
   type VerifyPasswordDto,
   updateNotificationsSchema,
@@ -150,6 +154,24 @@ export class AuthController {
     @Body(new ZodValidationPipe(confirmPasswordResetSchema)) dto: ConfirmPasswordResetDto,
   ) {
     return this.auth.confirmPasswordReset(dto);
+  }
+
+  @Public()
+  @Post('verify-email')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  verifyEmail(@Body(new ZodValidationPipe(verifyEmailSchema)) dto: VerifyEmailDto) {
+    return this.auth.verifyEmail(dto);
+  }
+
+  @Public()
+  @Post('resend-verification')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  resendVerification(
+    @Body(new ZodValidationPipe(resendVerificationSchema)) dto: ResendVerificationDto,
+  ) {
+    return this.auth.resendEmailVerification(dto);
   }
 
   @Public()

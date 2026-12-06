@@ -282,6 +282,22 @@ export default function MaisonScreen() {
         </Banner>
       ) : null}
 
+      {me.data?.user.emailVerified === false ? (
+        <Banner tone="warning">
+          <Text style={{ color: theme.warning, marginBottom: 8 }}>
+            E-mail non vérifié — vérifiez votre adresse pour fiabiliser vos communications.
+          </Text>
+          <Pressable
+            onPress={() =>
+              router.push({ pathname: '/verify-email', params: { email: me.data?.user.email ?? '' } })
+            }
+            style={{ paddingVertical: 4, paddingHorizontal: 12, backgroundColor: theme.warning, borderRadius: radius.sm, alignSelf: 'flex-start' }}
+          >
+            <Text style={{ color: '#fff', fontWeight: '600', fontSize: 13 }}>Vérifier maintenant</Text>
+          </Pressable>
+        </Banner>
+      ) : null}
+
       {showCountryReminder ? (
         <Banner tone="warning">
           <Text style={{ color: theme.warning, marginBottom: 8 }}>

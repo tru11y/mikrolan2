@@ -17,6 +17,7 @@ function makePrisma() {
       findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockResolvedValue({ id: 'link-new' }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      update: jest.fn().mockResolvedValue({}),
     },
     routerLinkMember: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -393,6 +394,39 @@ describe('addMembers', () => {
   });
 });
 
+describe('renameLink', () => {
+  it('met à jour name + slug recalculé et audite op:rename (tenant-scopé)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst
+      .mockResolvedValueOnce({ id: 'link-1', authMode: RouterLinkAuthMode.DIRECT, status: 'ACTIVE' }) // assertOwnLink
+      .mockResolvedValueOnce({ id: 'link-1', name: 'Hotspot Nord', routers: [] }); // getLink
+    prisma.routerLink.findMany.mockResolvedValue([]); // slug libre
+
+    await build(prisma).renameLink('t1', 'u1', 'link-1', 'Hotspot Nord');
+
+    expect(prisma.routerLink.updateMany).toHaveBeenCalledWith({
+      where: { id: 'link-1', tenantId: 't1' },
+      data: { name: 'Hotspot Nord', slug: 'hotspot-nord' },
+    });
+    expect(eventLog.success).toHaveBeenCalledWith(
+      expect.anything(),
+      'RouterLink',
+      'link-1',
+      expect.objectContaining({ op: 'rename', name: 'Hotspot Nord' }),
+      { tenantId: 't1', userId: 'u1' },
+    );
+  });
+
+  it('refuse un lien absent pour ce tenant (NOT_FOUND, aucun update)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue(null);
+    await expect(build(prisma).renameLink('t1', 'u1', 'link-x', 'X')).rejects.toMatchObject({
+      errorCode: ErrorCode.REMOTE_ACCESS_NOT_FOUND,
+    });
+    expect(prisma.routerLink.updateMany).not.toHaveBeenCalled();
+  });
+});
+
 describe('isolation tenant', () => {
   it('getLink d\'un lien absent pour ce tenant → NOT_FOUND', async () => {
     const prisma = makePrisma();
@@ -458,6 +492,30 @@ describe('deactivate (tenant-aware)', () => {
       'RouterLink',
       'link-1',
       expect.objectContaining({ op: 'deactivate' }),
+      { tenantId: 't1', userId: 'u1' },
+    );
+  });
+});
+
+describe('archive (suppression de lien)', () => {
+  it('RADIUS : démantèle puis passe le lien en ARCHIVED + audit DELETE', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue({ id: 'link-1', authMode: RouterLinkAuthMode.RADIUS, status: 'ACTIVE' });
+    prisma.routerLinkMember.findMany.mockResolvedValue([]);
+    await build(prisma).archive('t1', 'u1', 'link-1');
+    expect(prisma.voucher.updateMany).toHaveBeenCalledWith({
+      where: { linkId: 'link-1' },
+      data: { radiusDistributable: false },
+    }); // via deactivateLink (démantèlement)
+    expect(prisma.routerLink.update).toHaveBeenCalledWith({
+      where: { id: 'link-1' },
+      data: { status: 'ARCHIVED' },
+    });
+    expect(eventLog.success).toHaveBeenCalledWith(
+      expect.anything(),
+      'RouterLink',
+      'link-1',
+      expect.objectContaining({ op: 'archive' }),
       { tenantId: 't1', userId: 'u1' },
     );
   });
