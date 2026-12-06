@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { VoucherStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { getTenantContext } from '../../common/context/tenant-context';
 import { RevenueService, type ActivationLine, type RevenueDataQuality } from '../revenue/revenue.service';
@@ -185,57 +184,6 @@ export class AccountingService {
       total,
       page,
       limit,
-    };
-  }
-
-  async generateInvoice(periodStart: string, periodEnd: string): Promise<InvoiceItem> {
-    const ctx = getTenantContext();
-    if (!ctx) throw new Error('Contexte tenant manquant');
-
-    const start = new Date(periodStart);
-    const end = new Date(periodEnd);
-
-    const vouchers = await this.prisma.voucher.findMany({
-      where: {
-        tenantId: ctx.tenantId,
-        status: { in: [VoucherStatus.USED, VoucherStatus.ACTIVE] },
-        usedAt: { gte: start, lte: end },
-      },
-      select: { plan: { select: { priceXof: true } } },
-    });
-
-    const subtotal = vouchers.reduce((s, v) => s + v.plan.priceXof, 0);
-
-    const invoice = await this.prisma.invoice.create({
-      data: {
-        tenantId: ctx.tenantId,
-        amount: subtotal,
-        status: 'PENDING',
-        periodDays: Math.ceil((end.getTime() - start.getTime()) / (24 * 60 * 60 * 1000)),
-        idempotencyKey: `inv-${ctx.tenantId}-${periodStart}-${periodEnd}`,
-      },
-      select: {
-        id: true,
-        amount: true,
-        status: true,
-        paidAt: true,
-        createdAt: true,
-        billingPeriod: true,
-        periodDays: true,
-      },
-    });
-
-    return {
-      id: invoice.id,
-      number: `INV-${invoice.createdAt.getFullYear()}-${String(1).padStart(4, '0')}`,
-      status: 'DRAFT',
-      subtotalXof: subtotal,
-      taxXof: 0,
-      totalXof: subtotal,
-      periodStart,
-      periodEnd,
-      dueDate: null,
-      createdAt: invoice.createdAt.toISOString(),
     };
   }
 
