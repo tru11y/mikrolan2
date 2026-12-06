@@ -30,6 +30,8 @@ import { EventLogService, categoryOf, entityTypesOf } from '../events/event-log.
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { RoutersService } from '../routers/routers.service';
 import { TenantPurgeService } from '../tenant/tenant-purge.service';
+import { MailService } from '../mail/mail.service';
+import type { MailSendResult } from '../mail/mail.service';
 import { monthlyPrice } from '../subscriptions/tiers.service';
 import type {
   ListAuditQueryDto,
@@ -91,6 +93,7 @@ export class AdminService {
     private readonly routers: RoutersService,
     private readonly tenantPurge: TenantPurgeService,
     private readonly eventLog: EventLogService,
+    private readonly mail: MailService,
   ) {}
 
   // ── Comptes clients ────────────────────────────────────
@@ -369,6 +372,10 @@ export class AdminService {
       days,
     });
 
+    // RGPD — droit à l'information : prévenir le/les propriétaire(s) avant
+    // l'effacement. Best-effort, n'interrompt jamais la planification.
+    await this.notifyPurgeOwners(id, (email) => this.mail.sendPurgeScheduled(email, updated.name, scheduledAt));
+
     return {
       id: updated.id,
       name: updated.name,
@@ -412,7 +419,35 @@ export class AdminService {
 
     await this.audit(id, actor.userId, AuditAction.RESTORE, 'Tenant', id, { scheduledPurgeCancelled: true });
 
+    // RGPD — symétrique de la planification : confirmer la réactivation.
+    // Best-effort, n'interrompt jamais la réintégration.
+    await this.notifyPurgeOwners(id, (email) => this.mail.sendPurgeCancelled(email, updated.name));
+
     return updated;
+  }
+
+  /**
+   * Notifie par email les propriétaires actifs du tenant (droit RGPD à
+   * l'information). Best-effort : toute erreur est journalisée sans jamais
+   * remonter, pour ne pas compromettre l'opération d'administration.
+   */
+  private async notifyPurgeOwners(
+    tenantId: string,
+    send: (email: string) => Promise<MailSendResult>,
+  ): Promise<void> {
+    try {
+      const owners = await this.prisma.user.findMany({
+        where: { tenantId, role: UserRole.OWNER, status: UserStatus.ACTIVE },
+        select: { email: true },
+      });
+      for (const owner of owners) {
+        await send(owner.email);
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Notification de purge non envoyée (tenant ${tenantId}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   /** Suppression définitive d'un routeur d'un compte client par le SUPER_ADMIN. */

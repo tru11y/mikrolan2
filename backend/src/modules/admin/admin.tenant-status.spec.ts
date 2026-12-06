@@ -3,8 +3,14 @@ import { AdminService } from './admin.service';
 
 const mockPrisma: Record<string, any> = {
   tenant: { findUnique: jest.fn(), update: jest.fn() },
+  user: { findMany: jest.fn().mockResolvedValue([]) },
   refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
   auditLog: { create: jest.fn() },
+};
+
+const mockMail = {
+  sendPurgeScheduled: jest.fn().mockResolvedValue({ status: 'SENT' }),
+  sendPurgeCancelled: jest.fn().mockResolvedValue({ status: 'SENT' }),
 };
 
 const actor = { userId: 'admin-1', tenantId: 'platform' };
@@ -19,10 +25,16 @@ function buildService() {
     {} as any,
     {} as any,
     makeEventLogStub() as any,
+    mockMail as any,
   );
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPrisma.user.findMany.mockResolvedValue([]);
+  mockMail.sendPurgeScheduled.mockResolvedValue({ status: 'SENT' });
+  mockMail.sendPurgeCancelled.mockResolvedValue({ status: 'SENT' });
+});
 
 describe('AdminService.setTenantStatus — comptes supprimés', () => {
   it('refuse de réactiver un tenant DELETED (409), rien n’est écrit', async () => {
@@ -52,5 +64,74 @@ describe('AdminService.setTenantStatus — comptes supprimés', () => {
     expect(mockPrisma.tenant.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 't1' }, data: { status: 'SUSPENDED' } }),
     );
+  });
+});
+
+describe('AdminService.scheduleTenantPurge — notification RGPD', () => {
+  beforeEach(() => {
+    mockPrisma.tenant.findUnique.mockResolvedValue({ id: 't1', status: 'ACTIVE' });
+    mockPrisma.tenant.update.mockResolvedValue({
+      id: 't1',
+      name: 'Acme',
+      status: 'SUSPENDED',
+      purgeScheduledAt: new Date('2027-01-01T00:00:00.000Z'),
+    });
+  });
+
+  it('prévient le propriétaire ACTIVE avec son email et la date planifiée', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([{ email: 'owner@acme.io' }]);
+
+    await buildService().scheduleTenantPurge('t1', actor, 30);
+
+    expect(mockPrisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { tenantId: 't1', role: 'OWNER', status: 'ACTIVE' } }),
+    );
+    expect(mockMail.sendPurgeScheduled).toHaveBeenCalledWith('owner@acme.io', 'Acme', expect.any(Date));
+  });
+
+  it('sans propriétaire : aucun email, planification réussie', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([]);
+
+    const res = await buildService().scheduleTenantPurge('t1', actor, 30);
+
+    expect(mockMail.sendPurgeScheduled).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ id: 't1', status: 'SUSPENDED' });
+  });
+
+  it('planifie quand même si l’email échoue (best-effort)', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([{ email: 'owner@acme.io' }]);
+    mockMail.sendPurgeScheduled.mockRejectedValue(new Error('smtp down'));
+
+    await expect(buildService().scheduleTenantPurge('t1', actor, 30)).resolves.toMatchObject({
+      status: 'SUSPENDED',
+    });
+    expect(mockPrisma.tenant.update).toHaveBeenCalled();
+  });
+});
+
+describe('AdminService.cancelScheduledPurge — notification RGPD', () => {
+  beforeEach(() => {
+    mockPrisma.tenant.findUnique.mockResolvedValue({
+      id: 't1',
+      status: 'SUSPENDED',
+      purgeScheduledAt: new Date('2027-01-01T00:00:00.000Z'),
+    });
+    mockPrisma.tenant.update.mockResolvedValue({ id: 't1', name: 'Acme', status: 'ACTIVE' });
+  });
+
+  it('confirme la réactivation au propriétaire', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([{ email: 'owner@acme.io' }]);
+
+    await buildService().cancelScheduledPurge('t1', actor);
+
+    expect(mockMail.sendPurgeCancelled).toHaveBeenCalledWith('owner@acme.io', 'Acme');
+  });
+
+  it('sans propriétaire : aucun email, annulation réussie', async () => {
+    mockPrisma.user.findMany.mockResolvedValue([]);
+
+    await buildService().cancelScheduledPurge('t1', actor);
+
+    expect(mockMail.sendPurgeCancelled).not.toHaveBeenCalled();
   });
 });

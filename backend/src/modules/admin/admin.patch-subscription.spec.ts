@@ -19,6 +19,7 @@ function buildService() {
     {} as any,
     {} as any,
     makeEventLogStub() as any,
+    {} as any,
   );
 }
 

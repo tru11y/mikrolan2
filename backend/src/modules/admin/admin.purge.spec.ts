@@ -22,6 +22,7 @@ function build() {
     mockRouters as any,
     mockTenantPurge as any,
     eventLog as any,
+    {} as any,
   );
 }
 
