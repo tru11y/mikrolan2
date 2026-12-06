@@ -143,6 +143,29 @@ export class RouterLinkService {
     return link;
   }
 
+  /** Renomme un lien (name + slug recalculé), tenant-scopé. N'affecte ni l'état RADIUS ni les membres. */
+  async renameLink(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    name: string,
+  ): Promise<RouterLinkView> {
+    await this.assertOwnLink(tenantId, id);
+    const slug = await this.uniqueSlug(tenantId, slugify(name));
+    await this.prisma.routerLink.updateMany({
+      where: { id, tenantId },
+      data: { name, slug },
+    });
+    await this.eventLog.success(
+      AuditAction.UPDATE,
+      'RouterLink',
+      id,
+      { op: 'rename', name },
+      { tenantId, userId: actorId },
+    );
+    return this.getLink(tenantId, id);
+  }
+
   async listLinks(tenantId: string): Promise<RouterLinkView[]> {
     return this.prisma.routerLink.findMany({
       // Les liens archivés (supprimés) sont masqués de la liste active.
