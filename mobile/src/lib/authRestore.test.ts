@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fetchProfileWithRetry, isTransientError } from './authRestore.ts';
+import {
+  fetchProfileWithRetry,
+  isTransientError,
+  bootstrapRestoreAction,
+  interceptorRefreshOutcome,
+} from './authRestore.ts';
 
 const http = (status: number) => ({ response: { status } });
 const noSleep = async () => {};
@@ -52,16 +55,14 @@ test('relecture du profil : pannes persistantes → erreur rendue après les ess
   assert.equal(calls, 3);
 });
 
-const root = join(import.meta.dirname, '..', '..');
-
-test('statique : le démarrage de l’app n’efface plus les jetons sur une erreur transitoire', () => {
-  const src = readFileSync(join(root, 'src', 'providers', 'auth-provider.tsx'), 'utf8');
-  const boot = src.slice(src.indexOf("reportSilent('auth.restore-session'"), src.indexOf("reportSilent('auth.restore-session'") + 400);
-  assert.match(boot, /isTransientError\(e\)/);
-  assert.equal(/catch \(e\) \{\s*reportSilent\('auth\.restore-session', e\);\s*await clearAuthTokens\(\);/.test(src), false);
+test('le démarrage de l’app n’efface pas les jetons sur une erreur transitoire (retry), purge sinon', () => {
+  assert.equal(bootstrapRestoreAction(new Error('Network Error')), 'retry-pending');
+  assert.equal(bootstrapRestoreAction(http(503)), 'retry-pending');
+  assert.equal(bootstrapRestoreAction(http(401)), 'purge');
 });
 
-test('statique : l’intercepteur ne vide pas la session quand le rafraîchissement échoue sur le réseau', () => {
-  const src = readFileSync(join(root, 'src', 'lib', 'api.ts'), 'utf8');
-  assert.match(src, /refreshed === 'transient'/);
+test('l’intercepteur ne vide pas la session quand le rafraîchissement échoue sur le réseau (transient → reject sans purge)', () => {
+  assert.equal(interceptorRefreshOutcome('transient', true), 'reject');
+  assert.equal(interceptorRefreshOutcome(null, true), 'purge-and-reject');
+  assert.equal(interceptorRefreshOutcome({ accessToken: 'a' }, false), 'retry');
 });

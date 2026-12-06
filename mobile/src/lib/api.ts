@@ -4,7 +4,7 @@ import axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
 } from 'axios';
-import { isTransientError } from './authRestore';
+import { classifyRefreshError, interceptorRefreshOutcome } from './authRestore';
 import { parseStoredTokens, serializeTokens } from './authTokens';
 import {
   deleteStoredValue,
@@ -61,6 +61,7 @@ export type Me = {
     googleId: string | null;
     termsVersion: string | null;
     privacyVersion: string | null;
+    emailVerified: boolean;
   };
   tenant: {
     id: string;
@@ -1024,11 +1025,9 @@ async function refreshTokens(): Promise<AuthTokens | null | 'transient'> {
     return next;
   } catch (err) {
     // Réseau coupé, délai dépassé ou panne serveur : la session reste valable, on ne déconnecte pas.
-    if (isTransientError(err)) return 'transient';
-    const status = (err as AxiosError)?.response?.status;
-    if (status === 401 || status === 403) {
-      await clearAuthTokens(true);
-    }
+    const action = classifyRefreshError(err);
+    if (action === 'transient') return 'transient';
+    if (action === 'purge') await clearAuthTokens(true);
     return null;
   }
 }
@@ -1063,19 +1062,21 @@ apiClient.interceptors.response.use(
         refreshInFlight = null;
       });
       const refreshed = await refreshInFlight;
-      if (refreshed === 'transient') {
-        // Le refresh a échoué TRANSITOIREMENT (serveur injoignable / 5xx, ex.
-        // redéploiement backend). Ne PAS propager le 401 brut : le bootstrap le
-        // prendrait pour un rejet d'auth → faux logout. On rejette une erreur
-        // marquée transitoire pour que la session soit conservée + retry.
-        const transientErr = Object.assign(
-          new Error('refresh_transient'),
-          { isTransient: true as const, cause: error },
-        );
-        return Promise.reject(transientErr);
-      }
-      if (!refreshed) {
-        if (isInitiator) await clearAuthTokens(true);
+      const outcome = interceptorRefreshOutcome(refreshed, isInitiator);
+      if (outcome !== 'retry' || !refreshed || refreshed === 'transient') {
+        if (outcome === 'purge-and-reject') await clearAuthTokens(true);
+        if (refreshed === 'transient') {
+          // Refresh TRANSITOIRE (serveur injoignable / 5xx, ex. redéploiement) :
+          // ne PAS propager le 401 brut, sinon le bootstrap le prend pour un rejet
+          // d'auth → faux logout. On rejette une erreur marquée transitoire pour
+          // que la session soit conservée + écran Réessayer.
+          return Promise.reject(
+            Object.assign(new Error('refresh_transient'), {
+              isTransient: true as const,
+              cause: error,
+            }),
+          );
+        }
         return Promise.reject(error);
       }
       original.headers = original.headers ?? {};
@@ -1253,6 +1254,12 @@ export const api = {
         code,
         newPassword,
       });
+    },
+    async verifyEmail(email: string, code: string): Promise<void> {
+      await apiClient.post('/auth/verify-email', { email, code });
+    },
+    async resendVerification(email: string): Promise<void> {
+      await apiClient.post('/auth/resend-verification', { email });
     },
   },
 

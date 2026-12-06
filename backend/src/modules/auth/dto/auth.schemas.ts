@@ -111,6 +111,21 @@ export const confirmPasswordResetSchema = z
   .strict();
 export type ConfirmPasswordResetDto = z.infer<typeof confirmPasswordResetSchema>;
 
+export const verifyEmailSchema = z
+  .object({
+    email: z.string().email().max(160),
+    code: z.string().regex(/^\d{6}$/),
+  })
+  .strict();
+export type VerifyEmailDto = z.infer<typeof verifyEmailSchema>;
+
+export const resendVerificationSchema = z
+  .object({
+    email: z.string().email().max(160),
+  })
+  .strict();
+export type ResendVerificationDto = z.infer<typeof resendVerificationSchema>;
+
 export const googleOAuthSchema = z
   .object({
     idToken: z.string().min(20).max(4000),
