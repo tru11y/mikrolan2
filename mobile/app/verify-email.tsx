@@ -121,7 +121,7 @@ export default function VerifyEmailScreen() {
             {error ? <Banner tone="danger">{error}</Banner> : null}
             {resent ? (
               <Banner tone="success">
-                Un nouveau code vient d'être envoyé si cette adresse correspond à un compte non vérifié.
+                Un nouveau code vient d&apos;être envoyé si cette adresse correspond à un compte non vérifié.
               </Banner>
             ) : null}
 
