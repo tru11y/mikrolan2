@@ -325,8 +325,12 @@ class TunnelConnection {
 
   private resetIdle(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
+    // Idle-timeout = fermeture bénigne (client inactif), PAS une panne : on la
+    // classe EXPIRED (même CloseCode.WINDOW_EXPIRED qu'avant, le client voit le
+    // même code) pour ne pas déclencher l'alerte « Tunnel PRO down » réservée
+    // aux vraies erreurs socket.
     this.idleTimer = setTimeout(
-      () => this.goaway(RemoteTunnelCloseReason.ERROR, CloseCode.WINDOW_EXPIRED),
+      () => this.goaway(RemoteTunnelCloseReason.EXPIRED, CloseCode.WINDOW_EXPIRED),
       IDLE_TIMEOUT_MS,
     );
     this.idleTimer.unref?.();
@@ -396,9 +400,10 @@ class TunnelConnection {
 
     if (this.sessionId) {
       this.registry.unregister(this.sessionId);
-      // Tunnel PRO établi qui tombe anormalement (erreur socket / idle timeout) :
-      // signal de panne côté exploitant. Les fermetures intentionnelles
-      // (EXPIRED/REVOKED/REPLACED/CLOSED_BY_USER) ne déclenchent rien.
+      // Tunnel PRO établi qui tombe sur une vraie erreur socket : signal de
+      // panne côté exploitant. Les fermetures intentionnelles ou bénignes
+      // (EXPIRED — y compris l'idle-timeout — / REVOKED / REPLACED /
+      // CLOSED_BY_USER) ne déclenchent rien.
       if (reason === RemoteTunnelCloseReason.ERROR) {
         void this.alerts.emit(
           `tunnel.down:${this.peerId}`,
