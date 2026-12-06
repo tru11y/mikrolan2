@@ -43,6 +43,7 @@ describe('Portail APK tenant — intégration réelle (PostgreSQL isolé)', () =
     await prisma.appRelease.updateMany({ data: { isActive: false } });
     const storage = app.get(ReleaseStorageService);
     jest.spyOn(storage, 'headSize').mockResolvedValue(5000);
+    jest.spyOn(storage, 'sha256').mockResolvedValue('a'.repeat(64));
     jest.spyOn(storage, 'presignDownload').mockImplementation(async (k) => `https://s3.test/${k}?sig=x`);
 
     const admin = await signupUser(app, { tenantName: 'Platform' });

@@ -1,4 +1,6 @@
 import { ConfigService } from '@nestjs/config';
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { ReleaseStorageService, safeFilename } from './release-storage.service';
 
 const config = {
@@ -38,6 +40,29 @@ describe('ReleaseStorageService.presignDownload', () => {
     const d = disposition(url) as string;
     expect(d).toMatch(/^attachment; filename="[A-Za-z0-9._-]+"$/);
     expect(d).not.toMatch(/[\r\n]/);
+  });
+});
+
+describe('ReleaseStorageService.sha256', () => {
+  const withClient = (send: jest.Mock) => {
+    const svc = new ReleaseStorageService(config);
+    (svc as unknown as { client: unknown }).client = { send };
+    return svc;
+  };
+
+  it('calcule le SHA-256 de l’objet stocké en flux', async () => {
+    const payload = Buffer.from('contenu-apk-de-test');
+    const expected = createHash('sha256').update(payload).digest('hex');
+    const send = jest.fn().mockResolvedValue({ Body: Readable.from([payload]) });
+
+    const out = await withClient(send).sha256(KEY);
+    expect(out).toBe(expected);
+  });
+
+  it('retourne null si l’objet est absent (NoSuchKey)', async () => {
+    const send = jest.fn().mockRejectedValue(Object.assign(new Error('x'), { name: 'NoSuchKey' }));
+    const out = await withClient(send).sha256(KEY);
+    expect(out).toBeNull();
   });
 });
 
