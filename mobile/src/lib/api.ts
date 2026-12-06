@@ -1107,9 +1107,18 @@ export type RouterLinkView = {
   slug: string;
   status: RouterLinkStatus;
   authMode: RouterLinkAuthMode;
+  /** Quota DATA partagé du lien, en Mo. Null = illimité. */
+  linkQuotaMb: number | null;
   createdAt: string;
   updatedAt: string;
   routers: RouterLinkMemberView[];
+};
+
+/** Conso partagée d'un lien. BigInt sérialisés en string par l'API. */
+export type RouterLinkUsage = {
+  usedBytes: string;
+  quotaBytes: string | null;
+  activeSessions: number;
 };
 
 export const api = {
@@ -1276,10 +1285,24 @@ export const api = {
       name: string;
       authMode: RouterLinkAuthMode;
       routerIds: string[];
+      linkQuotaMb?: number | null;
     }): Promise<RouterLinkView> {
       const res = await apiClient.post<ApiEnvelope<RouterLinkView>>(
         '/router-links',
         payload,
+      );
+      return unwrap(res);
+    },
+    async usage(id: string): Promise<RouterLinkUsage> {
+      const res = await apiClient.get<ApiEnvelope<RouterLinkUsage>>(
+        `/router-links/${id}/usage`,
+      );
+      return unwrap(res);
+    },
+    async setQuota(id: string, linkQuotaMb: number | null): Promise<RouterLinkView> {
+      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
+        `/router-links/${id}/quota`,
+        { linkQuotaMb },
       );
       return unwrap(res);
     },
