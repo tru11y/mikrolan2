@@ -66,6 +66,8 @@ import {
   patchSubscriptionSchema,
   rebootConfirmSchema,
   type RebootConfirmDto,
+  revenueHistoryQuerySchema,
+  type RevenueHistoryQueryDto,
 } from './dto/admin.schemas';
 
 /** Grace period : fenêtre de 1 à 90 jours avant purge définitive. */
@@ -409,8 +411,10 @@ export class AdminController {
   // ── Revenue history (P0-05) ────────────────────────────
 
   @Get('revenue-history')
-  revenueHistory(@Query('months') months?: string) {
-    return this.admin.revenueHistory(parseInt(months || '12', 10) || 12);
+  revenueHistory(
+    @Query(new ZodValidationPipe(revenueHistoryQuerySchema)) query: RevenueHistoryQueryDto,
+  ) {
+    return this.admin.revenueHistory(query.months);
   }
 
   // ── Billing audit (P0-07) ─────────────────────────────

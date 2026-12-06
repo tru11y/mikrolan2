@@ -6,6 +6,8 @@ const base = {
   JWT_ACCESS_SECRET: 'x'.repeat(40),
   ROUTER_CRED_KEY: 'ab'.repeat(32),
   RADIUS_INTERNAL_TOKEN: 'prod-radius-shared-secret',
+  SMTP_HOST: 'smtp-relay.brevo.com',
+  ALERT_EMAIL: 'ops@mikrolan.net',
 };
 
 describe('validateEnv (production)', () => {
@@ -31,6 +33,17 @@ describe('validateEnv (production)', () => {
   it('tolère les valeurs d\'exemple hors production', () => {
     expect(() =>
       validateEnv({ ...base, NODE_ENV: 'development', ROUTER_CRED_KEY: '0'.repeat(64) }),
+    ).not.toThrow();
+  });
+  it('refuse un SMTP_HOST vide en production', () => {
+    expect(() => validateEnv({ ...base, SMTP_HOST: '' })).toThrow(/SMTP_HOST/);
+  });
+  it('refuse un ALERT_EMAIL vide en production', () => {
+    expect(() => validateEnv({ ...base, ALERT_EMAIL: '' })).toThrow(/ALERT_EMAIL/);
+  });
+  it('tolère SMTP_HOST et ALERT_EMAIL vides hors production', () => {
+    expect(() =>
+      validateEnv({ ...base, NODE_ENV: 'development', SMTP_HOST: '', ALERT_EMAIL: '' }),
     ).not.toThrow();
   });
 });

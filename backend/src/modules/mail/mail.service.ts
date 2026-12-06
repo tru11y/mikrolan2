@@ -92,8 +92,7 @@ export class MailService {
   }
 
   async sendAlert(to: string, title: string, detail: string): Promise<MailSendResult> {
-    const safe = detail.replace(/[<>&]/g, '');
-    return this.send(to, `[MikroLan ALERTE] ${title}`, `<p><b>${title}</b></p><p>${safe}</p>`);
+    return this.send(to, `[MikroLan ALERTE] ${title}`, `<p><b>${esc(title)}</b></p><p>${esc(detail)}</p>`);
   }
 
   /** Un seul essai, timeout 10 s : un retry SMTP pourrait dupliquer un message déjà accepté. */

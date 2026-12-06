@@ -142,6 +142,12 @@ export const rebootConfirmSchema = z.object({
 });
 export type RebootConfirmDto = z.infer<typeof rebootConfirmSchema>;
 
+// Historique de revenu : fenêtre bornée à 60 mois pour éviter une requête/boucle non bornée.
+export const revenueHistoryQuerySchema = z.object({
+  months: z.coerce.number().int().min(1).max(60).default(12),
+});
+export type RevenueHistoryQueryDto = z.infer<typeof revenueHistoryQuerySchema>;
+
 // ── WireGuard (vue d'exploitation) ──────────────────────
 
 export const listWgPeersQuerySchema = z.object({
