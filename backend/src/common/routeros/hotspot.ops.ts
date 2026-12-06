@@ -603,6 +603,27 @@ export async function ensureRadiusClient(
 }
 
 /**
+ * Active la réception des paquets CoA / Disconnect-Messages (RFC 5176) sur le
+ * routeur. `/radius incoming` est un singleton RouterOS : on `set` (pas `add`),
+ * ce qui est naturellement idempotent. Sans `accept=yes`, RouterOS ignore
+ * silencieusement les paquets CoA/Disconnect émis par le VPS
+ * (`radius-coa.service`), rendant `disconnectVoucherEverywhere` inopérant même
+ * avec `RADIUS_COA_ENABLED`.
+ *
+ * Prérequis firewall (non géré ici) : le port CoA (3799/udp) doit être joignable
+ * du VPS vers le routeur via `wg-mgmt`.
+ */
+export async function ensureRadiusIncoming(
+  c: RouterOsApiClient,
+  o: { port?: number } = {},
+): Promise<void> {
+  await c.command([
+    '/radius/incoming/set',
+    ...attrs({ accept: 'yes', port: String(o.port ?? 3799) }),
+  ]);
+}
+
+/**
  * Passe le profil hotspot `profileName` en délégation RADIUS (use-radius=yes,
  * radius-accounting=yes, radius-interim-update). Throw si le profil est absent.
  */

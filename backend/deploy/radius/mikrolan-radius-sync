@@ -24,6 +24,13 @@ fi
 readonly FR_DIR="/etc/freeradius/3.0"
 readonly TARGET="${FR_DIR}/clients.d/mikrolan-clients.conf"
 
+# Accusé d'application lu par l'API (user mikrolan). Sous le run-dir de l'API, le
+# seul emplacement qu'elle peut lire sans privilège. Contient UNIQUEMENT un hash
+# et un timestamp — jamais un secret.
+readonly RUN_DIR="${MIKROLAN_RUN_DIR:-/opt/mikrolan2/backend/run}"
+readonly ACK_FILE="${RUN_DIR}/radius-clients.ack"
+readonly ERR_FILE="${RUN_DIR}/radius-clients.err"
+
 # Compte système du démon : `freerad` (Debian/Ubuntu), `radiusd` (RHEL). Ne
 # JAMAIS supposer `freeradius` (inexistant → chown échoue, synchro cassée).
 FR_USER=""
@@ -52,6 +59,34 @@ if [ "${#payload}" -gt "${MAX_BYTES}" ]; then
   printf '%s\n' "mikrolan-radius-sync: contenu trop volumineux, refusé" >&2
   exit 1
 fi
+
+# Hash du contenu EXACTEMENT tel qu'il sera écrit dans TARGET (printf '%s\n'),
+# identique à celui que l'API calcule sur le contenu spoolé → corrélation de l'ack.
+content_hash="$(printf '%s\n' "${payload}" | sha256sum | cut -d' ' -f1)"
+readonly content_hash
+
+# Atomique : tmp voisin + rename. L'ack ne contient que hash + timestamp (0644
+# pour que l'API le lise), jamais de secret.
+write_json_atomic() {
+  dest="$1"; body="$2"
+  jtmp="$(mktemp "${dest}.XXXXXX")" || return 0
+  printf '%s\n' "${body}" > "${jtmp}"
+  chmod 0644 "${jtmp}" 2>/dev/null || true
+  mv -f "${jtmp}" "${dest}" 2>/dev/null || true
+}
+
+# En cas d'échec (validation ou reload), on écrit un .err avec le hash (aucun ack
+# de succès) pour que l'API ne confonde jamais échec et application effective.
+on_exit() {
+  rc=$?
+  [ -n "${tmp:-}" ] && rm -f "${tmp}" 2>/dev/null || true
+  if [ "${rc}" -ne 0 ]; then
+    write_json_atomic "${ERR_FILE}" \
+      "$(printf '{"sha256":"%s","failedAt":"%s"}' "${content_hash}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
+  fi
+  exit "${rc}"
+}
+trap on_exit EXIT
 
 # ── Validation du format minimal ─────────────────────────────────────────────
 # On n'accepte que des blocs `client ... { ... }`. Un contenu vide est valide
@@ -85,17 +120,23 @@ fi
 # ── Écriture atomique (tmp + rename sur le même FS) ──────────────────────────
 install -d -o "${FR_USER}" -g "${FR_USER}" -m 0750 "${FR_DIR}/clients.d"
 tmp="$(mktemp "${TARGET}.XXXXXX")"
-trap 'rm -f "${tmp}"' EXIT
 printf '%s\n' "${payload}" > "${tmp}"
 chown "${FR_USER}:${FR_USER}" "${tmp}"
 chmod 0600 "${tmp}"
 mv -f "${tmp}" "${TARGET}"
-trap - EXIT
+tmp=""
 
 # ── Rechargement (HUP) ───────────────────────────────────────────────────────
+# set -e : si le reload échoue, on sort en erreur → on_exit écrit le .err, PAS d'ack.
 systemctl reload freeradius
 
+# ── Accusé d'application (ack) — reload confirmé ─────────────────────────────
+# Écrit UNIQUEMENT après un reload réussi : l'API poll ce fichier pour confirmer
+# l'application (hash + timestamp, jamais de secret). On purge un éventuel .err périmé.
+write_json_atomic "${ACK_FILE}" \
+  "$(printf '{"sha256":"%s","appliedAt":"%s"}' "${content_hash}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
+rm -f "${ERR_FILE}" 2>/dev/null || true
+
 # ── Journal : nb de clients + hash court, JAMAIS de secret ───────────────────
-short_hash="$(printf '%s' "${payload}" | sha256sum | cut -c1-12)"
 printf '%s mikrolan-radius-sync: ok clients=%s sha256=%s\n' \
-  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${clients}" "${short_hash}"
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${clients}" "${content_hash:0:12}"

@@ -142,6 +142,16 @@ const envSchema = z.object({
   // n'affecte que ses propres tickets). `link` : ancien comportement tout-ou-rien
   // (tout le lien bloqué si un membre est PENDING) — kill-switch de secours.
   RADIUS_DISTRIBUTABLE_SCOPE: z.enum(['member', 'link']).default('member'),
+  // Accusé d'application de clients.conf. false (défaut) : sync() retourne dès que
+  // le spool est écrit (comportement historique, compatible avec un wrapper root
+  // qui n'écrit pas encore d'ack). true : sync() attend que le wrapper root ait
+  // écrit un ack (hash du contenu appliqué) APRÈS un reload FreeRADIUS réussi, avec
+  // timeout borné — fail-closed si l'application échoue ou n'est pas confirmée.
+  // Ne passer à true qu'une fois le nouveau wrapper déployé sur le VPS.
+  RADIUS_SYNC_ACK: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
