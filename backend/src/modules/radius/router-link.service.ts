@@ -7,6 +7,7 @@ import {
   Prisma,
   RouterLinkAuthMode,
   RouterLinkStatus,
+  SessionStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -54,6 +55,7 @@ const ROUTER_LINK_SELECT = {
   slug: true,
   status: true,
   authMode: true,
+  linkQuotaBytes: true,
   createdAt: true,
   updatedAt: true,
   routers: {
@@ -65,9 +67,32 @@ const ROUTER_LINK_SELECT = {
   },
 } satisfies Prisma.RouterLinkSelect;
 
-export type RouterLinkView = Prisma.RouterLinkGetPayload<{
+type RouterLinkRow = Prisma.RouterLinkGetPayload<{
   select: typeof ROUTER_LINK_SELECT;
 }>;
+
+/**
+ * Projection publique : `linkQuotaBytes` (BigInt, non sérialisable en JSON) est
+ * exposé en `linkQuotaMb` (Mo, entier). Null = quota partagé illimité.
+ */
+export type RouterLinkView = Omit<RouterLinkRow, 'linkQuotaBytes'> & {
+  linkQuotaMb: number | null;
+};
+
+const MB = 1024 * 1024;
+
+function bytesToMb(bytes: bigint | null): number | null {
+  return bytes == null ? null : Number(bytes / BigInt(MB));
+}
+
+function mbToBytes(mb: number | null): bigint | null {
+  return mb === null ? null : BigInt(mb) * BigInt(MB);
+}
+
+function toView(row: RouterLinkRow): RouterLinkView {
+  const { linkQuotaBytes, ...rest } = row;
+  return { ...rest, linkQuotaMb: bytesToMb(linkQuotaBytes) };
+}
 
 function slugify(name: string): string {
   return (
@@ -108,7 +133,12 @@ export class RouterLinkService {
   async createLink(
     tenantId: string,
     actorId: string,
-    dto: { name: string; authMode: RouterLinkAuthMode; routerIds: string[] },
+    dto: {
+      name: string;
+      authMode: RouterLinkAuthMode;
+      routerIds: string[];
+      linkQuotaMb?: number | null;
+    },
   ): Promise<RouterLinkView> {
     await this.subscriptions.assertRouterLinking(tenantId);
     const uniqueRouterIds = [...new Set(dto.routerIds)];
@@ -126,6 +156,7 @@ export class RouterLinkService {
         name: dto.name,
         slug,
         authMode: dto.authMode,
+        linkQuotaBytes: mbToBytes(dto.linkQuotaMb ?? null),
         routers: {
           create: uniqueRouterIds.map((routerId) => ({ tenantId, routerId })),
         },
@@ -140,7 +171,7 @@ export class RouterLinkService {
       { authMode: dto.authMode, routerIds: uniqueRouterIds },
       { tenantId, userId: actorId },
     );
-    return link;
+    return toView(link);
   }
 
   /** Renomme un lien (name + slug recalculé), tenant-scopé. N'affecte ni l'état RADIUS ni les membres. */
@@ -167,12 +198,13 @@ export class RouterLinkService {
   }
 
   async listLinks(tenantId: string): Promise<RouterLinkView[]> {
-    return this.prisma.routerLink.findMany({
+    const links = await this.prisma.routerLink.findMany({
       // Les liens archivés (supprimés) sont masqués de la liste active.
       where: { tenantId, status: { not: RouterLinkStatus.ARCHIVED } },
       select: ROUTER_LINK_SELECT,
       orderBy: { createdAt: 'desc' },
     });
+    return links.map(toView);
   }
 
   async getLink(tenantId: string, id: string): Promise<RouterLinkView> {
@@ -181,7 +213,66 @@ export class RouterLinkService {
       select: ROUTER_LINK_SELECT,
     });
     if (!link) throw this.linkNotFound();
-    return link;
+    return toView(link);
+  }
+
+  /**
+   * Définit (ou efface, null = illimité) le quota DATA partagé du lien, exprimé
+   * en Mo côté API et converti en octets. Tenant-scopé. L'enforcement se fait en
+   * authz RADIUS (radius.service) : la conso partagée = somme des octets de TOUS
+   * les vouchers du lien.
+   */
+  async setQuota(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    linkQuotaMb: number | null,
+  ): Promise<RouterLinkView> {
+    await this.assertOwnLink(tenantId, id);
+    await this.prisma.routerLink.updateMany({
+      where: { id, tenantId },
+      data: { linkQuotaBytes: mbToBytes(linkQuotaMb) },
+    });
+    await this.eventLog.success(
+      AuditAction.UPDATE,
+      'RouterLink',
+      id,
+      { op: 'setQuota', linkQuotaMb },
+      { tenantId, userId: actorId },
+    );
+    return this.getLink(tenantId, id);
+  }
+
+  /**
+   * Conso partagée d'un lien (lecture) : octets cumulés de toutes les sessions de
+   * tous les vouchers du lien, quota partagé (si défini) et nombre de sessions
+   * ACTIVE. Agrégats SQL (pas de N+1). BigInt sérialisé en string. Tenant-scopé.
+   */
+  async getUsage(
+    tenantId: string,
+    id: string,
+  ): Promise<{ usedBytes: string; quotaBytes: string | null; activeSessions: number }> {
+    const link = await this.prisma.routerLink.findFirst({
+      where: { id, tenantId },
+      select: { linkQuotaBytes: true },
+    });
+    if (!link) throw this.linkNotFound();
+
+    const [agg, activeSessions] = await Promise.all([
+      this.prisma.session.aggregate({
+        where: { tenantId, voucher: { linkId: id } },
+        _sum: { bytesIn: true, bytesOut: true },
+      }),
+      this.prisma.session.count({
+        where: { tenantId, status: SessionStatus.ACTIVE, voucher: { linkId: id } },
+      }),
+    ]);
+    const usedBytes = (agg._sum.bytesIn ?? 0n) + (agg._sum.bytesOut ?? 0n);
+    return {
+      usedBytes: usedBytes.toString(),
+      quotaBytes: link.linkQuotaBytes?.toString() ?? null,
+      activeSessions,
+    };
   }
 
   async addMembers(
