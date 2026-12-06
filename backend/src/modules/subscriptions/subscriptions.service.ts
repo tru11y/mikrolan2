@@ -267,8 +267,11 @@ export class SubscriptionsService {
     // Une demande en attente existe déjà : on la met à jour plutôt que d'en
     // empiler une seconde, sinon la file d'attente de l'administrateur se
     // remplit de doublons au moindre double-appui.
+    // `tierId: { not: null }` isole les factures d'abonnement : une facture
+    // comptable (AccountingService.generateInvoice, tierId null) ne doit jamais
+    // être réécrite par une demande d'upgrade (CA faussé).
     const existing = await this.prisma.invoice.findFirst({
-      where: { tenantId, status: PaymentStatus.PENDING },
+      where: { tenantId, status: PaymentStatus.PENDING, tierId: { not: null } },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -398,7 +401,7 @@ export class SubscriptionsService {
     const invoice = await this.prisma.invoice.findFirst({
       where: invoiceId
         ? { id: invoiceId, tenantId }
-        : { tenantId, status: PaymentStatus.PENDING },
+        : { tenantId, status: PaymentStatus.PENDING, tierId: { not: null } },
       orderBy: { createdAt: 'desc' },
       include: { tier: true },
     });
@@ -430,7 +433,7 @@ export class SubscriptionsService {
         }
       } else {
         await tx.invoice.updateMany({
-          where: { tenantId, status: PaymentStatus.PENDING },
+          where: { tenantId, status: PaymentStatus.PENDING, tierId: { not: null } },
           data: { status: PaymentStatus.PAID, paidAt: now },
         });
       }
