@@ -79,6 +79,14 @@ export class MailService {
     return this.send(to, `Facture MikroLan — ${period}`, invoiceHtml(invoiceId, amount, period));
   }
 
+  async sendPurgeScheduled(to: string, tenantName: string, scheduledAt: Date): Promise<MailSendResult> {
+    return this.send(to, 'Suppression programmée de votre compte MikroLan', purgeScheduledHtml(tenantName, scheduledAt));
+  }
+
+  async sendPurgeCancelled(to: string, tenantName: string): Promise<MailSendResult> {
+    return this.send(to, 'Suppression annulée — votre compte MikroLan est réactivé', purgeCancelledHtml(tenantName));
+  }
+
   async sendAlert(to: string, title: string, detail: string): Promise<MailSendResult> {
     const safe = detail.replace(/[<>&]/g, '');
     return this.send(to, `[MikroLan ALERTE] ${title}`, `<p><b>${title}</b></p><p>${safe}</p>`);
@@ -140,6 +148,28 @@ function invoiceHtml(id: string, amount: number, period: string): string {
     <p>Facture <strong>#${esc(id)}</strong> pour la période <strong>${esc(period)}</strong>.</p>
     <p>Montant : <strong>${amount.toLocaleString('fr-FR')} XOF</strong></p>
     <p>Consultez le détail dans votre espace MikroLan.</p>
+  `;
+}
+
+function purgeScheduledHtml(tenantName: string, scheduledAt: Date): string {
+  const when = scheduledAt.toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' });
+  return `
+    <h2>Suppression programmée de votre compte</h2>
+    <p>Bonjour,</p>
+    <p>Votre compte MikroLan <strong>${esc(tenantName)}</strong> a été suspendu et sa suppression a été programmée.</p>
+    <p>À la date du <strong>${esc(when)}</strong>, l'ensemble de vos données sera <strong>définitivement et irréversiblement supprimé</strong>.</p>
+    <p>Si vous souhaitez conserver votre compte, contactez le support avant cette date pour annuler la suppression.</p>
+    <p>— L'équipe MikroLan</p>
+  `;
+}
+
+function purgeCancelledHtml(tenantName: string): string {
+  return `
+    <h2>Suppression annulée</h2>
+    <p>Bonjour,</p>
+    <p>La suppression programmée de votre compte MikroLan <strong>${esc(tenantName)}</strong> a été annulée.</p>
+    <p>Votre compte est de nouveau <strong>actif</strong> et toutes vos données sont conservées.</p>
+    <p>— L'équipe MikroLan</p>
   `;
 }
 
