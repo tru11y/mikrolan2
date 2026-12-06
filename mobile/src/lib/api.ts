@@ -4,7 +4,7 @@ import axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
 } from 'axios';
-import { isTransientError } from './authRestore';
+import { classifyRefreshError, interceptorRefreshOutcome } from './authRestore';
 import { parseStoredTokens, serializeTokens } from './authTokens';
 import {
   deleteStoredValue,
@@ -61,6 +61,7 @@ export type Me = {
     googleId: string | null;
     termsVersion: string | null;
     privacyVersion: string | null;
+    emailVerified: boolean;
   };
   tenant: {
     id: string;
@@ -1024,11 +1025,9 @@ async function refreshTokens(): Promise<AuthTokens | null | 'transient'> {
     return next;
   } catch (err) {
     // Réseau coupé, délai dépassé ou panne serveur : la session reste valable, on ne déconnecte pas.
-    if (isTransientError(err)) return 'transient';
-    const status = (err as AxiosError)?.response?.status;
-    if (status === 401 || status === 403) {
-      await clearAuthTokens(true);
-    }
+    const action = classifyRefreshError(err);
+    if (action === 'transient') return 'transient';
+    if (action === 'purge') await clearAuthTokens(true);
     return null;
   }
 }
@@ -1063,9 +1062,21 @@ apiClient.interceptors.response.use(
         refreshInFlight = null;
       });
       const refreshed = await refreshInFlight;
-      if (refreshed === 'transient') return Promise.reject(error);
-      if (!refreshed) {
-        if (isInitiator) await clearAuthTokens(true);
+      const outcome = interceptorRefreshOutcome(refreshed, isInitiator);
+      if (outcome !== 'retry' || !refreshed || refreshed === 'transient') {
+        if (outcome === 'purge-and-reject') await clearAuthTokens(true);
+        if (refreshed === 'transient') {
+          // Refresh TRANSITOIRE (serveur injoignable / 5xx, ex. redéploiement) :
+          // ne PAS propager le 401 brut, sinon le bootstrap le prend pour un rejet
+          // d'auth → faux logout. On rejette une erreur marquée transitoire pour
+          // que la session soit conservée + écran Réessayer.
+          return Promise.reject(
+            Object.assign(new Error('refresh_transient'), {
+              isTransient: true as const,
+              cause: error,
+            }),
+          );
+        }
         return Promise.reject(error);
       }
       original.headers = original.headers ?? {};
@@ -1244,6 +1255,12 @@ export const api = {
         newPassword,
       });
     },
+    async verifyEmail(email: string, code: string): Promise<void> {
+      await apiClient.post('/auth/verify-email', { email, code });
+    },
+    async resendVerification(email: string): Promise<void> {
+      await apiClient.post('/auth/resend-verification', { email });
+    },
   },
 
   routerLinks: {
@@ -1266,6 +1283,13 @@ export const api = {
       );
       return unwrap(res);
     },
+    async rename(id: string, name: string): Promise<RouterLinkView> {
+      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
+        `/router-links/${id}`,
+        { name },
+      );
+      return unwrap(res);
+    },
     async addMembers(id: string, routerIds: string[]): Promise<RouterLinkView> {
       const res = await apiClient.post<ApiEnvelope<RouterLinkView>>(
         `/router-links/${id}/members`,
@@ -1278,6 +1302,9 @@ export const api = {
         `/router-links/${id}/members/${routerId}`,
       );
       return unwrap(res);
+    },
+    async remove(id: string): Promise<void> {
+      await apiClient.delete(`/router-links/${id}`);
     },
     async activate(id: string): Promise<{ total: number; ready: number }> {
       const res = await apiClient.post<ApiEnvelope<{ total: number; ready: number }>>(
@@ -2293,13 +2320,6 @@ export const api = {
       const res = await apiClient.get<
         ApiEnvelope<{ items: InvoiceItem[]; total: number; page: number; limit: number }>
       >('/accounting/invoices', { params: { page, limit } });
-      return unwrap(res);
-    },
-    async generateInvoice(periodStart: string, periodEnd: string): Promise<InvoiceItem> {
-      const res = await apiClient.post<ApiEnvelope<InvoiceItem>>(
-        '/accounting/invoices/generate',
-        { periodStart, periodEnd },
-      );
       return unwrap(res);
     },
   },

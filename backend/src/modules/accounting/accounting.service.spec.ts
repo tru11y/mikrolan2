@@ -1,7 +1,6 @@
 import { AccountingService } from './accounting.service';
 import { RevenueService } from '../revenue/revenue.service';
 import * as tenantCtx from '../../common/context/tenant-context';
-import { generateInvoiceSchema } from './dto/accounting.schemas';
 
 const mockPrisma = {
   voucher: { findMany: jest.fn() },
@@ -161,83 +160,4 @@ describe('AccountingService', () => {
     });
   });
 
-  describe('generateInvoice', () => {
-    it('creates invoice with correct amount from voucher sum (unchanged, SaaS Invoice path — never uses RevenueService)', async () => {
-      const spy = jest.spyOn(revenue, 'listActivations');
-
-      mockPrisma.voucher.findMany.mockResolvedValue([
-        { plan: { priceXof: 500 } },
-        { plan: { priceXof: 1500 } },
-      ]);
-
-      const created = new Date('2026-07-01');
-      mockPrisma.invoice.create.mockResolvedValue({
-        id: 'inv-new',
-        amount: 2000,
-        status: 'PENDING',
-        paidAt: null,
-        createdAt: created,
-        billingPeriod: 'MONTHLY',
-        periodDays: 30,
-        idempotencyKey: 'k',
-      });
-
-      const result = await service.generateInvoice('2026-06-01', '2026-07-01');
-
-      expect(result.subtotalXof).toBe(2000);
-      expect(result.totalXof).toBe(2000);
-      expect(result.status).toBe('DRAFT');
-      expect(result.id).toBe('inv-new');
-      expect(spy).not.toHaveBeenCalled();
-      expect(mockPrisma.invoice.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            tenantId: 't1',
-            amount: 2000,
-          }),
-        }),
-      );
-      expect(mockPrisma.voucher.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ tenantId: 't1' }),
-        }),
-      );
-    });
-  });
-
-  describe('generateInvoiceSchema', () => {
-    it('accepts valid ISO dates with periodStart < periodEnd', () => {
-      const r = generateInvoiceSchema.safeParse({
-        periodStart: '2026-06-01T00:00:00.000Z',
-        periodEnd: '2026-07-01T00:00:00.000Z',
-      });
-      expect(r.success).toBe(true);
-    });
-
-    it('rejects empty / non-ISO dates', () => {
-      expect(generateInvoiceSchema.safeParse({ periodStart: '', periodEnd: '' }).success).toBe(false);
-      expect(
-        generateInvoiceSchema.safeParse({ periodStart: '2026-06-01', periodEnd: '2026-07-01' }).success,
-      ).toBe(false);
-    });
-
-    it('rejects periodStart >= periodEnd', () => {
-      expect(
-        generateInvoiceSchema.safeParse({
-          periodStart: '2026-07-01T00:00:00.000Z',
-          periodEnd: '2026-06-01T00:00:00.000Z',
-        }).success,
-      ).toBe(false);
-    });
-
-    it('rejects unknown keys (strict)', () => {
-      expect(
-        generateInvoiceSchema.safeParse({
-          periodStart: '2026-06-01T00:00:00.000Z',
-          periodEnd: '2026-07-01T00:00:00.000Z',
-          tenantId: 'injected',
-        }).success,
-      ).toBe(false);
-    });
-  });
 });

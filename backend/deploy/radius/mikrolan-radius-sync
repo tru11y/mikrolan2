@@ -7,8 +7,15 @@
 #
 # L'API génère le contenu de clients.d/mikrolan-clients.conf et le PIPE sur
 # STDIN (jamais en argv : les secrets RADIUS n'apparaissent dans aucune ligne de
-# commande ni journal). Le wrapper valide, écrit atomiquement, puis recharge
-# freeradius (HUP, pas de restart).
+# commande ni journal). Le wrapper valide, écrit atomiquement, puis REDÉMARRE
+# freeradius (restart, pas HUP).
+#
+# Pourquoi restart et non reload (HUP) : FreeRADIUS 3.0.x NE recharge PAS la
+# liste des clients (NAS) sur SIGHUP — seuls certains modules se rechargent. Un
+# routeur fraîchement provisionné resterait « unknown client » jusqu'au prochain
+# restart complet. Un restart recharge clients.d/ de façon fiable. Les sessions
+# en cours tombent brièvement à chaque sync, mais les changements de NAS sont
+# rares (enrôlement d'un routeur), donc ce compromis est acceptable.
 #
 # Tout est fixé ici : aucun argument, aucune variable d'environnement de
 # l'appelant, aucun fichier contrôlé par `mikrolan` n'est lu.
@@ -75,7 +82,7 @@ write_json_atomic() {
   mv -f "${jtmp}" "${dest}" 2>/dev/null || true
 }
 
-# En cas d'échec (validation ou reload), on écrit un .err avec le hash (aucun ack
+# En cas d'échec (validation ou restart), on écrit un .err avec le hash (aucun ack
 # de succès) pour que l'API ne confonde jamais échec et application effective.
 on_exit() {
   rc=$?
@@ -126,12 +133,14 @@ chmod 0600 "${tmp}"
 mv -f "${tmp}" "${TARGET}"
 tmp=""
 
-# ── Rechargement (HUP) ───────────────────────────────────────────────────────
-# set -e : si le reload échoue, on sort en erreur → on_exit écrit le .err, PAS d'ack.
-systemctl reload freeradius
+# ── Redémarrage (restart) ────────────────────────────────────────────────────
+# restart et non reload : FreeRADIUS 3.0.x ne recharge pas les clients (NAS) sur
+# HUP (cf. en-tête). set -e : si le restart échoue, on sort en erreur → on_exit
+# écrit le .err, PAS d'ack.
+systemctl restart freeradius
 
-# ── Accusé d'application (ack) — reload confirmé ─────────────────────────────
-# Écrit UNIQUEMENT après un reload réussi : l'API poll ce fichier pour confirmer
+# ── Accusé d'application (ack) — restart confirmé ────────────────────────────
+# Écrit UNIQUEMENT après un restart réussi : l'API poll ce fichier pour confirmer
 # l'application (hash + timestamp, jamais de secret). On purge un éventuel .err périmé.
 write_json_atomic "${ACK_FILE}" \
   "$(printf '{"sha256":"%s","appliedAt":"%s"}' "${content_hash}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
