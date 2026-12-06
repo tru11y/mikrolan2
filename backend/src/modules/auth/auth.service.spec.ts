@@ -259,6 +259,28 @@ describe('AuthService', () => {
       });
     });
 
+    it('backfills a verification code on login when the account is unverified', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ ...activeUser, emailVerifiedAt: null });
+      mockPrisma.emailVerificationCode.count.mockResolvedValue(0);
+
+      await service.login({ email: 'A@b.com', password: PASSWORD });
+      await new Promise((r) => setImmediate(r)); // laisse le best-effort fire-and-forget se résoudre
+
+      expect(mockPrisma.emailVerificationCode.create).toHaveBeenCalled();
+      expect(mockMail.sendEmailVerification).toHaveBeenCalled();
+    });
+
+    it('does not emit a code on login when the account is already verified', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ ...activeUser, emailVerifiedAt: new Date() });
+
+      await service.login({ email: 'A@b.com', password: PASSWORD });
+      await new Promise((r) => setImmediate(r));
+
+      expect(mockPrisma.emailVerificationCode.create).not.toHaveBeenCalled();
+    });
+
     it('rejects wrong password with uniform error', async () => {
       const service = buildService();
       mockPrisma.user.findUnique.mockResolvedValue(activeUser);
