@@ -109,6 +109,7 @@ function RouterLinksManager({
   const [addTarget, setAddTarget] = useState<RouterLinkView | null>(null);
   const [renameTarget, setRenameTarget] = useState<RouterLinkView | null>(null);
   const [confirm, setConfirm] = useState<{ linkId: string; routerId: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RouterLinkView | null>(null);
 
   const openCreate = (initial: CreateLinkInitial | null) => {
     setCreateInitial(initial);
@@ -159,6 +160,7 @@ function RouterLinksManager({
   });
   const activateM = useMutation({ mutationFn: (id: string) => api.routerLinks.activate(id), onSuccess: invalidate });
   const deactivateM = useMutation({ mutationFn: (id: string) => api.routerLinks.deactivate(id), onSuccess: invalidate });
+  const deleteM = useMutation({ mutationFn: (id: string) => api.routerLinks.remove(id), onSuccess: invalidate });
   const removeM = useMutation({
     mutationFn: (v: { linkId: string; routerId: string }) => api.routerLinks.removeMember(v.linkId, v.routerId),
     onSuccess: invalidate,
@@ -249,6 +251,7 @@ function RouterLinksManager({
                 onAddMembers={() => setAddTarget(link)}
                 onRename={() => setRenameTarget(link)}
                 onDuplicate={() => duplicate(link)}
+                onDelete={() => setDeleteTarget(link)}
               />
             </FadeIn>
           ))
@@ -302,6 +305,22 @@ function RouterLinksManager({
           const c = confirm;
           setConfirm(null);
           if (c) run(() => removeM.mutateAsync(c)).catch(() => {});
+        }}
+      />
+
+      <ConfirmDialog
+        visible={deleteTarget !== null}
+        icon="trash-outline"
+        title={t('routerLinks.deleteLinkTitle')}
+        message={t('routerLinks.deleteLinkMessage', { name: deleteTarget?.name ?? '' })}
+        confirmLabel={t('routerLinks.deleteLink')}
+        tone="danger"
+        busy={deleteM.isPending}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          const l = deleteTarget;
+          setDeleteTarget(null);
+          if (l) run(() => deleteM.mutateAsync(l.id)).catch(() => {});
         }}
       />
       <BottomNav active="index" />
@@ -403,6 +422,7 @@ function LinkCard({
   onAddMembers,
   onRename,
   onDuplicate,
+  onDelete,
 }: {
   link: RouterLinkView;
   theme: ThemeColors;
@@ -414,6 +434,7 @@ function LinkCard({
   onAddMembers: () => void;
   onRename: () => void;
   onDuplicate: () => void;
+  onDelete: () => void;
 }) {
   const { t } = useTranslation();
   const isRadius = link.authMode === 'RADIUS';
@@ -502,6 +523,20 @@ function LinkCard({
           </View>
         ) : null}
       </Row>
+
+      <Press
+        onPress={onDelete}
+        hitSlop={8}
+        accessibilityLabel={t('routerLinks.deleteLink')}
+        style={{ alignItems: 'center', paddingVertical: space.xs }}
+      >
+        <Row style={{ justifyContent: 'center', gap: space.xs }}>
+          <Ionicons name="trash-outline" size={icon.sm} color={theme.danger} />
+          <Text style={{ color: theme.danger, fontSize: type.caption, fontWeight: weight.medium }}>
+            {t('routerLinks.deleteLink')}
+          </Text>
+        </Row>
+      </Press>
     </View>
   );
 }

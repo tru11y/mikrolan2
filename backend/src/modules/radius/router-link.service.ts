@@ -168,7 +168,8 @@ export class RouterLinkService {
 
   async listLinks(tenantId: string): Promise<RouterLinkView[]> {
     return this.prisma.routerLink.findMany({
-      where: { tenantId },
+      // Les liens archivés (supprimés) sont masqués de la liste active.
+      where: { tenantId, status: { not: RouterLinkStatus.ARCHIVED } },
       select: ROUTER_LINK_SELECT,
       orderBy: { createdAt: 'desc' },
     });
@@ -359,6 +360,31 @@ export class RouterLinkService {
       'RouterLink',
       id,
       { op: 'deactivate' },
+      { tenantId, userId: actorId },
+    );
+  }
+
+  /**
+   * Suppression d'un lien = archivage (soft-delete). Si le lien est encore RADIUS
+   * (délégation active), on démantèle d'abord proprement sur les routeurs
+   * (use-radius=no + retrait de clients.conf, idempotent) puis on passe le lien en
+   * ARCHIVED → il disparaît de la liste. Les vouchers conservent leur linkId pour
+   * l'historique/compta ; ils deviennent non distribuables (via deactivateLink).
+   */
+  async archive(tenantId: string, actorId: string, id: string): Promise<void> {
+    const link = await this.assertOwnLink(tenantId, id);
+    if (link.authMode === RouterLinkAuthMode.RADIUS) {
+      await this.deactivateLink(id);
+    }
+    await this.prisma.routerLink.update({
+      where: { id },
+      data: { status: RouterLinkStatus.ARCHIVED },
+    });
+    await this.eventLog.success(
+      AuditAction.DELETE,
+      'RouterLink',
+      id,
+      { op: 'archive' },
       { tenantId, userId: actorId },
     );
   }
