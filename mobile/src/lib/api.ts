@@ -2295,13 +2295,6 @@ export const api = {
       >('/accounting/invoices', { params: { page, limit } });
       return unwrap(res);
     },
-    async generateInvoice(periodStart: string, periodEnd: string): Promise<InvoiceItem> {
-      const res = await apiClient.post<ApiEnvelope<InvoiceItem>>(
-        '/accounting/invoices/generate',
-        { periodStart, periodEnd },
-      );
-      return unwrap(res);
-    },
   },
   analytics: {
     async overview(filters: AnalyticsFilters): Promise<AnalyticsOverview> {
