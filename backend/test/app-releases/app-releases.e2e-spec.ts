@@ -49,6 +49,9 @@ describe('APK releases — intégration réelle (PostgreSQL isolé)', () => {
     jest.spyOn(storage, 'headSize').mockImplementation(async (key) =>
       key.includes('missing') ? null : 5000,
     );
+    jest.spyOn(storage, 'sha256').mockImplementation(async (key) =>
+      key.includes('missing') ? null : 'a'.repeat(64),
+    );
     jest
       .spyOn(storage, 'presignUpload')
       .mockImplementation(async (key, size) => `https://s3.test/put/${key}?len=${size}`);
