@@ -285,6 +285,9 @@ model User {
   termsVersion         String?
   privacyAcceptedAt    DateTime?
   privacyVersion       String?
+  // Vérification d'email (double opt-in). Null = non vérifié. Enforcement SOFT :
+  // ne bloque jamais le login, sert à fiabiliser les communications légales/RGPD.
+  emailVerifiedAt      DateTime?
   // Suppression de compte : deletedAt = demande, anonymizedAt = effacement des données personnelles (J+30).
   deletedAt            DateTime?
   anonymizedAt         DateTime?
@@ -328,6 +331,18 @@ model RefreshToken {
 }
 
 model PasswordResetCode {
+  id        String   @id @default(uuid())
+  email     String
+  codeHash  String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+model EmailVerificationCode {
   id        String   @id @default(uuid())
   email     String
   codeHash  String
