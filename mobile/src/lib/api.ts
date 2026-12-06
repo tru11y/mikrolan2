@@ -4,7 +4,7 @@ import axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
 } from 'axios';
-import { isTransientError } from './authRestore';
+import { classifyRefreshError, interceptorRefreshOutcome } from './authRestore';
 import { parseStoredTokens, serializeTokens } from './authTokens';
 import {
   deleteStoredValue,
@@ -1025,11 +1025,9 @@ async function refreshTokens(): Promise<AuthTokens | null | 'transient'> {
     return next;
   } catch (err) {
     // Réseau coupé, délai dépassé ou panne serveur : la session reste valable, on ne déconnecte pas.
-    if (isTransientError(err)) return 'transient';
-    const status = (err as AxiosError)?.response?.status;
-    if (status === 401 || status === 403) {
-      await clearAuthTokens(true);
-    }
+    const action = classifyRefreshError(err);
+    if (action === 'transient') return 'transient';
+    if (action === 'purge') await clearAuthTokens(true);
     return null;
   }
 }
@@ -1064,9 +1062,9 @@ apiClient.interceptors.response.use(
         refreshInFlight = null;
       });
       const refreshed = await refreshInFlight;
-      if (refreshed === 'transient') return Promise.reject(error);
-      if (!refreshed) {
-        if (isInitiator) await clearAuthTokens(true);
+      const outcome = interceptorRefreshOutcome(refreshed, isInitiator);
+      if (outcome !== 'retry' || !refreshed || refreshed === 'transient') {
+        if (outcome === 'purge-and-reject') await clearAuthTokens(true);
         return Promise.reject(error);
       }
       original.headers = original.headers ?? {};

@@ -2,7 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fetchProfileWithRetry, isTransientError } from './authRestore.ts';
+import {
+  fetchProfileWithRetry,
+  isTransientError,
+  classifyRefreshError,
+  interceptorRefreshOutcome,
+  bootstrapRestoreAction,
+  shouldPurgeOnReconnect,
+} from './authRestore.ts';
 
 /**
  * Non-régression des 2 causes récurrentes de déconnexion automatique intempestive côté mobile.
@@ -57,38 +64,38 @@ test('regression-b : un 401 au démarrage remonte immédiatement (pas de retry m
   assert.equal(calls, 1);
 });
 
-test('regression-b statique : refreshTokens ne vide la session QUE sur 401/403, et renvoie « transient » sur réseau', () => {
-  const src = readSrc('lib', 'api.ts');
-  // Branche transitoire : retour anticipé AVANT tout clearAuthTokens.
-  assert.match(src, /if \(isTransientError\(err\)\) return 'transient';/);
-  // La purge de jetons est strictement conditionnée au rejet explicite 401/403.
-  assert.match(src, /if \(status === 401 \|\| status === 403\) \{\s*await clearAuthTokens\(true\);/);
+test('regression-b : classifyRefreshError — transitoire garde la session, 401/403 purge, autre rejet sans purge', () => {
+  // refreshTokens() consomme cette décision : transitoire → jamais de clearAuthTokens.
+  for (const e of [new Error('Network Error'), { code: 'ECONNABORTED' }, undefined, http(408), http(429), http(500), http(503)]) {
+    assert.equal(classifyRefreshError(e), 'transient');
+  }
+  assert.equal(classifyRefreshError(http(401)), 'purge');
+  assert.equal(classifyRefreshError(http(403)), 'purge');
+  for (const s of [400, 404, 409]) assert.equal(classifyRefreshError(http(s)), 'noop', String(s));
 });
 
-test('regression-b statique : l\'intercepteur réseau re-rejette sur « transient » sans toucher aux jetons', () => {
-  const src = readSrc('lib', 'api.ts');
-  assert.match(src, /if \(refreshed === 'transient'\) return Promise\.reject\(error\);/);
-  // clearAuthTokens au refresh raté n'est atteint qu'après avoir écarté le cas transitoire.
-  const flipIdx = src.indexOf("refreshed === 'transient'");
-  const clearIdx = src.indexOf('if (isInitiator) await clearAuthTokens(true);');
-  assert.ok(flipIdx !== -1 && clearIdx !== -1 && flipIdx < clearIdx);
+test('regression-b : interceptorRefreshOutcome — « transient » rejette sans purge ; échec purge seulement si initiateur ; succès rejoue', () => {
+  assert.equal(interceptorRefreshOutcome('transient', true), 'reject');
+  assert.equal(interceptorRefreshOutcome('transient', false), 'reject');
+  assert.equal(interceptorRefreshOutcome(null, true), 'purge-and-reject');
+  assert.equal(interceptorRefreshOutcome(null, false), 'reject');
+  assert.equal(interceptorRefreshOutcome({ accessToken: 'a', refreshToken: 'r' }, true), 'retry');
 });
 
-test('regression-b statique : le bootstrap garde les jetons sur erreur transitoire (branche Réessayer, pas de purge)', () => {
-  const src = readSrc('providers', 'auth-provider.tsx');
-  const catchIdx = src.indexOf("reportSilent('auth.restore-session', e);");
-  const block = src.slice(catchIdx, catchIdx + 700);
-  assert.match(block, /if \(isTransientError\(e\)\) \{/);
-  assert.match(block, /setRestorePending\(true\)/);
-  // La purge n'existe que dans le `else` (rejet non transitoire).
-  assert.equal(/if \(isTransientError\(e\)\) \{[\s\S]*?await clearAuthTokens\(\);[\s\S]*?\} else/.test(block), false);
-  assert.match(block, /\} else \{\s*await clearAuthTokens\(\);/);
+test('regression-b : bootstrapRestoreAction — transitoire garde la session (retry), non transitoire purge', () => {
+  // Le bootstrap branche sur retry-pending (setRestorePending, pas de purge) vs purge.
+  for (const e of [new Error('Network Error'), { code: 'ECONNABORTED' }, undefined, http(503), http(429)]) {
+    assert.equal(bootstrapRestoreAction(e), 'retry-pending');
+  }
+  for (const s of [400, 401, 403, 404]) assert.equal(bootstrapRestoreAction(http(s)), 'purge', String(s));
 });
 
-test('regression-b statique : au retour réseau, un échec transitoire ne purge pas la session', () => {
-  const src = readSrc('providers', 'auth-provider.tsx');
-  // Dans le catch de reconnexion NetInfo : retour anticipé si transitoire, avant clearAuthTokens.
-  assert.match(src, /if \(isTransientError\(e\) \|\| !active\) return;\s*await clearAuthTokens\(\);/);
+test('regression-b : shouldPurgeOnReconnect — ne purge QUE si actif ET non transitoire', () => {
+  // Retour réseau NetInfo : un échec transitoire (ou écran inactif) ne purge jamais.
+  assert.equal(shouldPurgeOnReconnect(http(401), true), true);
+  assert.equal(shouldPurgeOnReconnect(http(401), false), false); // inactif → pas de purge
+  assert.equal(shouldPurgeOnReconnect(new Error('Network Error'), true), false); // transitoire → pas de purge
+  assert.equal(shouldPurgeOnReconnect(http(503), true), false);
 });
 
 // ───────────────────────── (a) flip heartbeat ~5 min ─────────────────────────
