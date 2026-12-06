@@ -17,6 +17,7 @@ function makePrisma() {
       findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockResolvedValue({ id: 'link-new' }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      update: jest.fn().mockResolvedValue({}),
     },
     routerLinkMember: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -491,6 +492,30 @@ describe('deactivate (tenant-aware)', () => {
       'RouterLink',
       'link-1',
       expect.objectContaining({ op: 'deactivate' }),
+      { tenantId: 't1', userId: 'u1' },
+    );
+  });
+});
+
+describe('archive (suppression de lien)', () => {
+  it('RADIUS : démantèle puis passe le lien en ARCHIVED + audit DELETE', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue({ id: 'link-1', authMode: RouterLinkAuthMode.RADIUS, status: 'ACTIVE' });
+    prisma.routerLinkMember.findMany.mockResolvedValue([]);
+    await build(prisma).archive('t1', 'u1', 'link-1');
+    expect(prisma.voucher.updateMany).toHaveBeenCalledWith({
+      where: { linkId: 'link-1' },
+      data: { radiusDistributable: false },
+    }); // via deactivateLink (démantèlement)
+    expect(prisma.routerLink.update).toHaveBeenCalledWith({
+      where: { id: 'link-1' },
+      data: { status: 'ARCHIVED' },
+    });
+    expect(eventLog.success).toHaveBeenCalledWith(
+      expect.anything(),
+      'RouterLink',
+      'link-1',
+      expect.objectContaining({ op: 'archive' }),
       { tenantId: 't1', userId: 'u1' },
     );
   });

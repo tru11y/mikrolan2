@@ -76,6 +76,14 @@ export class RouterLinkController {
     return this.links.addMembers(user.tenantId, user.userId, id, dto.routerIds);
   }
 
+  @Delete(':id')
+  remove(
+    @CurrentUser() user: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.links.archive(user.tenantId, user.userId, id);
+  }
+
   @Delete(':id/members/:routerId')
   removeMember(
     @CurrentUser() user: TenantContext,
