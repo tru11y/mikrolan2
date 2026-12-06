@@ -1412,7 +1412,14 @@
     "membersTitle_other": "{{count}} routeurs reliés",
     "addRouters": "Ajouter des routeurs",
     "noRouterToAdd": "Tous vos routeurs sont déjà dans ce lien.",
-    "loadError": "Impossible de charger les liens de routeurs."
+    "loadError": "Impossible de charger les liens de routeurs.",
+    "rename": "Renommer",
+    "renameA11y": "Renommer le lien",
+    "renameTitle": "Renommer le lien",
+    "save": "Enregistrer",
+    "duplicate": "Dupliquer",
+    "duplicateA11y": "Dupliquer le lien",
+    "duplicateSuffix": "{{name}} (copie)"
   },
   "remoteTunnel": {
     "title": "Accès à distance",

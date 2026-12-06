@@ -18,9 +18,11 @@ import { RouterLinkService } from './router-link.service';
 import {
   addMembersSchema,
   createRouterLinkSchema,
+  renameRouterLinkSchema,
   setAuthModeSchema,
   type AddMembersDto,
   type CreateRouterLinkDto,
+  type RenameRouterLinkDto,
   type SetAuthModeDto,
 } from './dto/router-link.schemas';
 
@@ -53,6 +55,15 @@ export class RouterLinkController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.links.getLink(user.tenantId, id);
+  }
+
+  @Patch(':id')
+  rename(
+    @CurrentUser() user: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(renameRouterLinkSchema)) dto: RenameRouterLinkDto,
+  ) {
+    return this.links.renameLink(user.tenantId, user.userId, id, dto.name);
   }
 
   @Post(':id/members')

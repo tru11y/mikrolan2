@@ -1412,7 +1412,14 @@
     "membersTitle_other": "{{count}} linked routers",
     "addRouters": "Add routers",
     "noRouterToAdd": "All your routers are already in this link.",
-    "loadError": "Could not load router links."
+    "loadError": "Could not load router links.",
+    "rename": "Rename",
+    "renameA11y": "Rename link",
+    "renameTitle": "Rename link",
+    "save": "Save",
+    "duplicate": "Duplicate",
+    "duplicateA11y": "Duplicate link",
+    "duplicateSuffix": "{{name}} (copy)"
   },
   "remoteTunnel": {
     "title": "Remote access",
