@@ -1279,6 +1279,9 @@ export const api = {
       );
       return unwrap(res);
     },
+    async remove(id: string): Promise<void> {
+      await apiClient.delete(`/router-links/${id}`);
+    },
     async activate(id: string): Promise<{ total: number; ready: number }> {
       const res = await apiClient.post<ApiEnvelope<{ total: number; ready: number }>>(
         `/router-links/${id}/activate`,
