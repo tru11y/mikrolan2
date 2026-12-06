@@ -1,5 +1,5 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -104,8 +104,23 @@ function RouterLinksManager({
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
+  const [createInitial, setCreateInitial] = useState<CreateLinkInitial | null>(null);
+  const [createNonce, setCreateNonce] = useState(0);
   const [addTarget, setAddTarget] = useState<RouterLinkView | null>(null);
+  const [renameTarget, setRenameTarget] = useState<RouterLinkView | null>(null);
   const [confirm, setConfirm] = useState<{ linkId: string; routerId: string } | null>(null);
+
+  const openCreate = (initial: CreateLinkInitial | null) => {
+    setCreateInitial(initial);
+    setCreateNonce((n) => n + 1);
+    setShowCreate(true);
+  };
+  const duplicate = (link: RouterLinkView) =>
+    openCreate({
+      name: t('routerLinks.duplicateSuffix', { name: link.name }),
+      authMode: link.authMode,
+      routerIds: link.routers.map((m) => m.routerId),
+    });
 
   const linksQuery = useQuery({ queryKey: ['router-links'], queryFn: () => api.routerLinks.list() });
   const routersQuery = useQuery({ queryKey: ['routers'], queryFn: () => api.routers.list() });
@@ -132,6 +147,13 @@ function RouterLinksManager({
       api.routerLinks.addMembers(v.linkId, v.routerIds),
     onSuccess: () => {
       setAddTarget(null);
+      invalidate();
+    },
+  });
+  const renameM = useMutation({
+    mutationFn: (v: { id: string; name: string }) => api.routerLinks.rename(v.id, v.name),
+    onSuccess: () => {
+      setRenameTarget(null);
       invalidate();
     },
   });
@@ -197,7 +219,7 @@ function RouterLinksManager({
         ) : null}
 
         {!loading && !failed ? (
-          <Button title={t('routerLinks.newLink')} onPress={() => setShowCreate(true)} />
+          <Button title={t('routerLinks.newLink')} onPress={() => openCreate(null)} />
         ) : null}
 
         {loading ? (
@@ -225,6 +247,8 @@ function RouterLinksManager({
                 onDeactivate={() => run(() => deactivateM.mutateAsync(link.id)).catch(() => {})}
                 onRemoveMember={(routerId) => setConfirm({ linkId: link.id, routerId })}
                 onAddMembers={() => setAddTarget(link)}
+                onRename={() => setRenameTarget(link)}
+                onDuplicate={() => duplicate(link)}
               />
             </FadeIn>
           ))
@@ -232,13 +256,25 @@ function RouterLinksManager({
       </ScrollView>
 
       <CreateLinkSheet
+        key={createNonce}
         visible={showCreate}
+        initial={createInitial}
         theme={theme}
         routers={routers}
         healthByRouter={healthByRouter}
         submitting={createM.isPending}
         onClose={() => setShowCreate(false)}
         onSubmit={(v) => run(() => createM.mutateAsync(v)).catch(() => {})}
+      />
+
+      <RenameLinkSheet
+        link={renameTarget}
+        theme={theme}
+        submitting={renameM.isPending}
+        onClose={() => setRenameTarget(null)}
+        onSubmit={(name) =>
+          renameTarget && run(() => renameM.mutateAsync({ id: renameTarget.id, name })).catch(() => {})
+        }
       />
 
       <AddMembersSheet
@@ -340,6 +376,8 @@ function EmptyState({
   );
 }
 
+type CreateLinkInitial = { name: string; authMode: RouterLinkAuthMode; routerIds: string[] };
+
 // ─── Statut d'un lien ────────────────────────────────────────────────────────
 
 function linkStatus(link: RouterLinkView, t: TFunction): { label: string; tone: Tone } {
@@ -363,6 +401,8 @@ function LinkCard({
   onDeactivate,
   onRemoveMember,
   onAddMembers,
+  onRename,
+  onDuplicate,
 }: {
   link: RouterLinkView;
   theme: ThemeColors;
@@ -372,6 +412,8 @@ function LinkCard({
   onDeactivate: () => void;
   onRemoveMember: (routerId: string) => void;
   onAddMembers: () => void;
+  onRename: () => void;
+  onDuplicate: () => void;
 }) {
   const { t } = useTranslation();
   const isRadius = link.authMode === 'RADIUS';
@@ -394,7 +436,17 @@ function LinkCard({
             </Text>
           </Row>
         </View>
-        <Badge label={status.label} tone={status.tone} />
+        <View style={{ alignItems: 'flex-end', gap: space.sm }}>
+          <Badge label={status.label} tone={status.tone} />
+          <Row style={{ gap: space.md }}>
+            <Press onPress={onRename} hitSlop={8} accessibilityLabel={t('routerLinks.renameA11y')}>
+              <Ionicons name="create-outline" size={icon.md} color={theme.textMuted} />
+            </Press>
+            <Press onPress={onDuplicate} hitSlop={8} accessibilityLabel={t('routerLinks.duplicateA11y')}>
+              <Ionicons name="copy-outline" size={icon.md} color={theme.textMuted} />
+            </Press>
+          </Row>
+        </View>
       </Row>
 
       <View style={{ height: 1, backgroundColor: theme.border }} />
@@ -552,6 +604,7 @@ function SheetFrame({
 
 function CreateLinkSheet({
   visible,
+  initial,
   theme,
   routers,
   healthByRouter,
@@ -560,6 +613,7 @@ function CreateLinkSheet({
   onSubmit,
 }: {
   visible: boolean;
+  initial: CreateLinkInitial | null;
   theme: ThemeColors;
   routers: RouterItem[];
   healthByRouter: Map<string, RouterHealth>;
@@ -568,9 +622,9 @@ function CreateLinkSheet({
   onSubmit: (v: { name: string; authMode: RouterLinkAuthMode; routerIds: string[] }) => void;
 }) {
   const { t } = useTranslation();
-  const [name, setName] = useState('');
-  const [authMode, setAuthMode] = useState<RouterLinkAuthMode>('RADIUS');
-  const [selected, setSelected] = useState<string[]>([]);
+  const [name, setName] = useState(initial?.name ?? '');
+  const [authMode, setAuthMode] = useState<RouterLinkAuthMode>(initial?.authMode ?? 'RADIUS');
+  const [selected, setSelected] = useState<string[]>(initial?.routerIds ?? []);
 
   const reset = () => {
     setName('');
@@ -659,6 +713,59 @@ function CreateLinkSheet({
             onPress={() => onSubmit({ name: name.trim(), authMode, routerIds: selected })}
             loading={submitting}
             disabled={!canCreate}
+          />
+        </View>
+      </Row>
+    </SheetFrame>
+  );
+}
+
+function RenameLinkSheet({
+  link,
+  theme,
+  submitting,
+  onClose,
+  onSubmit,
+}: {
+  link: RouterLinkView | null;
+  theme: ThemeColors;
+  submitting: boolean;
+  onClose: () => void;
+  onSubmit: (name: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState('');
+
+  useEffect(() => {
+    if (link) setName(link.name);
+  }, [link]);
+
+  const trimmed = name.trim();
+  const canSave = trimmed.length > 0 && !submitting;
+
+  return (
+    <SheetFrame
+      visible={link !== null}
+      theme={theme}
+      title={t('routerLinks.renameTitle')}
+      onClose={onClose}
+    >
+      <Field
+        label={t('routerLinks.linkName')}
+        value={name}
+        onChangeText={setName}
+        placeholder={t('routerLinks.linkNamePlaceholder')}
+      />
+      <Row style={{ gap: space.sm, marginTop: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Button title={t('common.cancel')} variant="ghost" onPress={onClose} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            title={t('routerLinks.save')}
+            onPress={() => onSubmit(trimmed)}
+            loading={submitting}
+            disabled={!canSave}
           />
         </View>
       </Row>
