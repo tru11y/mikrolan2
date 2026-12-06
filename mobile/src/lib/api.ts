@@ -1065,6 +1065,18 @@ apiClient.interceptors.response.use(
       const outcome = interceptorRefreshOutcome(refreshed, isInitiator);
       if (outcome !== 'retry' || !refreshed || refreshed === 'transient') {
         if (outcome === 'purge-and-reject') await clearAuthTokens(true);
+        if (refreshed === 'transient') {
+          // Refresh TRANSITOIRE (serveur injoignable / 5xx, ex. redéploiement) :
+          // ne PAS propager le 401 brut, sinon le bootstrap le prend pour un rejet
+          // d'auth → faux logout. On rejette une erreur marquée transitoire pour
+          // que la session soit conservée + écran Réessayer.
+          return Promise.reject(
+            Object.assign(new Error('refresh_transient'), {
+              isTransient: true as const,
+              cause: error,
+            }),
+          );
+        }
         return Promise.reject(error);
       }
       original.headers = original.headers ?? {};
