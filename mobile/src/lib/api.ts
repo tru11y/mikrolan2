@@ -1266,6 +1266,13 @@ export const api = {
       );
       return unwrap(res);
     },
+    async rename(id: string, name: string): Promise<RouterLinkView> {
+      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
+        `/router-links/${id}`,
+        { name },
+      );
+      return unwrap(res);
+    },
     async addMembers(id: string, routerIds: string[]): Promise<RouterLinkView> {
       const res = await apiClient.post<ApiEnvelope<RouterLinkView>>(
         `/router-links/${id}/members`,
