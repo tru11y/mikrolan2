@@ -854,9 +854,34 @@ export class VoucherService {
   // Point lookup for the counter-side "vérifier un ticket" flow — must not
   // depend on the `list()` `take: 500` cap, or old (but still valid) tickets
   // get falsely reported as unknown/fake.
+  /**
+   * Routeurs dont les tickets sont visibles depuis `routerId` : lui-même + tous
+   * les co-membres d'un lien RADIUS ACTIF (tickets partagés / roaming). Permet à
+   * la vérification et au lookup de reconnaître un code émis sur un routeur lié,
+   * cohérent avec l'authz RADIUS (isIsolationOk). Hors lien : juste `routerId`.
+   */
+  private async linkedRouterIds(routerId: string): Promise<string[]> {
+    const memberships = await this.prisma.routerLinkMember.findMany({
+      where: {
+        routerId,
+        link: { authMode: RouterLinkAuthMode.RADIUS, status: RouterLinkStatus.ACTIVE },
+      },
+      select: { linkId: true },
+    });
+    if (memberships.length === 0) return [routerId];
+    const peers = await this.prisma.routerLinkMember.findMany({
+      where: { linkId: { in: memberships.map((m) => m.linkId) } },
+      select: { routerId: true },
+    });
+    return [...new Set([routerId, ...peers.map((p) => p.routerId)])];
+  }
+
   async lookupByCode(routerId: string, code: string) {
     const voucher = await this.prisma.voucher.findFirst({
-      where: { routerId, code: { equals: code, mode: 'insensitive' } },
+      where: {
+        routerId: { in: await this.linkedRouterIds(routerId) },
+        code: { equals: code, mode: 'insensitive' },
+      },
       select: {
         ...VOUCHER_PUBLIC,
         plan: {
@@ -875,9 +900,15 @@ export class VoucherService {
   }
 
   async verifyVoucherForOperator(dto: VerifyVoucherDto) {
+    // Tickets partagés : un code émis sur un routeur lié (même lien RADIUS actif)
+    // est reconnu ici. Sans ça, verify filtrait sur le routeur exact → « code
+    // inconnu » pour un ticket d'un routeur du groupe.
+    const scopeRouterIds = dto.routerId
+      ? await this.linkedRouterIds(dto.routerId)
+      : undefined;
     const where: Prisma.VoucherWhereInput = {
       code: { equals: dto.ticket, mode: 'insensitive' },
-      ...(dto.routerId ? { routerId: dto.routerId } : {}),
+      ...(scopeRouterIds ? { routerId: { in: scopeRouterIds } } : {}),
     };
 
     const ctx = getTenantContext();
