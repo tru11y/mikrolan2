@@ -180,6 +180,12 @@ export function validateEnv(raw: Record<string, unknown>): AppConfig {
     ) {
       problems.push('RADIUS_INTERNAL_TOKEN est vide (secret partagé requis quand RADIUS_ENABLED)');
     }
+    if (parsed.data.SMTP_HOST.length === 0) {
+      problems.push('SMTP_HOST est vide (mail désactivé silencieusement en prod)');
+    }
+    if (parsed.data.ALERT_EMAIL.length === 0) {
+      problems.push('ALERT_EMAIL est vide (alertes droppées silencieusement en prod)');
+    }
     if (problems.length) {
       throw new Error(`Invalid production configuration: ${problems.join('; ')}`);
     }
