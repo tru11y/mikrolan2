@@ -17,6 +17,11 @@ test('rejets définitifs : 400, 401, 403, 404', () => {
   for (const s of [400, 401, 403, 404]) assert.equal(isTransientError(http(s)), false, String(s));
 });
 
+test('marqueur isTransient : reclasse transitoire même sur un 401 (refresh injoignable)', () => {
+  assert.equal(isTransientError({ isTransient: true }), true);
+  assert.equal(isTransientError({ isTransient: true, response: { status: 401 } }), true);
+});
+
 test('relecture du profil : succès après 2 pannes réseau', async () => {
   let calls = 0;
   const waits: number[] = [];
