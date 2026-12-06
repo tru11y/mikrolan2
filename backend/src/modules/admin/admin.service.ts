@@ -438,9 +438,19 @@ export class AdminService {
     try {
       const owners = await this.prisma.user.findMany({
         where: { tenantId, role: UserRole.OWNER, status: UserStatus.ACTIVE },
-        select: { email: true },
+        select: { email: true, emailVerifiedAt: true },
       });
-      for (const owner of owners) {
+      // Préférer les e-mails vérifiés : un avis d'effacement envoyé à une adresse
+      // non prouvée ne garantit rien. On ne retombe sur les non vérifiés que si
+      // aucun OWNER vérifié n'existe, pour ne pas priver le compte de tout avis.
+      const verified = owners.filter((o) => o.emailVerifiedAt !== null);
+      const recipients = verified.length > 0 ? verified : owners;
+      if (verified.length === 0 && owners.length > 0) {
+        this.logger.warn(
+          `Avis de purge envoyé à des e-mails NON vérifiés (tenant ${tenantId}): aucun OWNER vérifié.`,
+        );
+      }
+      for (const owner of recipients) {
         await send(owner.email);
       }
     } catch (err) {
