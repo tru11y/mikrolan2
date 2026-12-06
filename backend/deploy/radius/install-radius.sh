@@ -92,6 +92,50 @@ log "pose du virtual server mikrolan"
 install -o "${FR_USER}" -g "${FR_USER}" -m 0640 \
   "${SRC}/sites-available/mikrolan" "${FR_DIR}/sites-available/mikrolan"
 
+# ── 3bis. Injection du token X-Radius-Token dans le virtual server ───────────
+# Sur FreeRADIUS 3.0.26, `header=` du module rlm_rest est ignoré : l'en-tête
+# X-Radius-Token est posé via l'attribut de contrôle REST-HTTP-Header dans le
+# site (cf. commentaire en tête de sites-available/mikrolan). La valeur est un
+# SECRET → le fichier committé ne contient que le marqueur @RADIUS_INTERNAL_TOKEN@,
+# remplacé ici à l'install. Source du token (sans fuite en argv/journal) :
+#   1. variable d'env RADIUS_INTERNAL_TOKEN si exportée ;
+#   2. sinon la MÊME source que le module rest : mikrolan-secrets.conf.
+# Idempotent : le site est recopié depuis SRC à chaque run (marqueur neuf), donc
+# la substitution rejoue proprement. Le token n'est JAMAIS affiché.
+readonly SITE_DEST="${FR_DIR}/sites-available/mikrolan"
+readonly SECRETS_FILE="${FR_DIR}/mikrolan-secrets.conf"
+
+resolve_radius_token() {
+  if [ -n "${RADIUS_INTERNAL_TOKEN:-}" ]; then
+    printf '%s' "${RADIUS_INTERNAL_TOKEN}"
+    return 0
+  fi
+  if [ -f "${SECRETS_FILE}" ]; then
+    sed -n 's/^[[:space:]]*radius_internal_token[[:space:]]*=[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' \
+      "${SECRETS_FILE}" | head -n1
+    return 0
+  fi
+  return 0
+}
+
+radius_token="$(resolve_radius_token)"
+if [ -n "${radius_token}" ]; then
+  # perl -i via variable d'env (pas d'argv) ; \Q..\E = pattern littéral, le
+  # remplacement est une variable → robuste aux caractères spéciaux du token.
+  RADIUS_TOKEN_INJECT="${radius_token}" perl -pi \
+    -e 's/\Q@RADIUS_INTERNAL_TOKEN@\E/$ENV{RADIUS_TOKEN_INJECT}/g' "${SITE_DEST}"
+  unset RADIUS_TOKEN_INJECT
+  # perl -i recrée le fichier (root:root 0644) : on restaure proprio/perms.
+  chown "${FR_USER}:${FR_USER}" "${SITE_DEST}"
+  chmod 0640 "${SITE_DEST}"
+  log "token X-Radius-Token injecté dans le virtual server (REST-HTTP-Header)"
+else
+  log "ATTENTION : token introuvable (ni \$RADIUS_INTERNAL_TOKEN ni ${SECRETS_FILE})."
+  log "  Le marqueur @RADIUS_INTERNAL_TOKEN@ reste dans ${SITE_DEST} → auth KO (403)."
+  log "  Posez mikrolan-secrets.conf (ou exportez RADIUS_INTERNAL_TOKEN) puis relancez."
+fi
+unset radius_token
+
 # ── 4. Désactivation des sites et modules par défaut (idempotent) ────────────
 log "désactivation des sites par défaut"
 rm -f "${FR_DIR}/sites-enabled/default" "${FR_DIR}/sites-enabled/inner-tunnel"

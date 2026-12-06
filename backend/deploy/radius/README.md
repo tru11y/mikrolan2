@@ -21,7 +21,7 @@ Aucune ouverture sur l'IP publique.
 | `freeradius/mikrolan-secrets.conf.example` | `/etc/freeradius/3.0/mikrolan-secrets.conf` (à la main) | `X-Radius-Token` partagé |
 | `freeradius/clients.conf.include.example` | doc | `$INCLUDE clients.d/` + bloc client type |
 | `systemd/freeradius.service.d/mikrolan.conf` | `/etc/systemd/system/freeradius.service.d/mikrolan.conf` | ordre de démarrage, restart |
-| `mikrolan-radius-sync` | `/usr/local/sbin/mikrolan-radius-sync` (root:root 0750) | wrapper root : valide, écrit `clients.d/`, reload, écrit l'ack |
+| `mikrolan-radius-sync` | `/usr/local/sbin/mikrolan-radius-sync` (root:root 0750) | wrapper root : valide, écrit `clients.d/`, **restart** freeradius, écrit l'ack |
 | `systemd/mikrolan-radius-sync.path` | `/etc/systemd/system/mikrolan-radius-sync.path` | surveille le spool écrit par l'API |
 | `systemd/mikrolan-radius-sync.service` | `/etc/systemd/system/mikrolan-radius-sync.service` | oneshot root : pipe le spool dans le wrapper |
 
@@ -109,12 +109,16 @@ chaînon API → FreeRADIUS est donc découplé (pas de pipe sudo) :
    aucun secret en ligne de commande/journal). Le wrapper valide le format, écrit
    atomiquement `/etc/freeradius/3.0/clients.d/mikrolan-clients.conf`
    (0600 `freerad:freerad` — l'utilisateur du démon), sérialise via `flock`, puis
-   `systemctl reload freeradius` (HUP, pas restart). Il journalise uniquement le
-   nombre de clients et un hash court — jamais un secret.
+   `systemctl restart freeradius`. **restart et non reload (HUP)** : FreeRADIUS
+   3.0.x ne recharge PAS les clients (NAS) sur SIGHUP — un routeur fraîchement
+   provisionné resterait « unknown client » jusqu'au prochain restart. Les
+   sessions tombent brièvement à chaque sync, acceptable car l'enrôlement d'un
+   NAS est rare. Il journalise uniquement le nombre de clients et un hash court
+   — jamais un secret.
 
 ### Accusé d'application (ack) — `RADIUS_SYNC_ACK`
 
-Déposer le spool ne prouve pas que FreeRADIUS a rechargé. Après un reload
+Déposer le spool ne prouve pas que FreeRADIUS a redémarré. Après un restart
 **réussi**, le wrapper écrit atomiquement un accusé
 `/opt/mikrolan2/backend/run/radius-clients.ack` (0644, lisible par l'API) :
 
@@ -123,7 +127,7 @@ Déposer le spool ne prouve pas que FreeRADIUS a rechargé. Après un reload
 ```
 
 Le hash est celui du `clients.conf` effectivement écrit, identique à celui que
-l'API calcule sur le contenu spoolé. En cas d'échec (validation ou reload), le
+l'API calcule sur le contenu spoolé. En cas d'échec (validation ou restart), le
 wrapper n'écrit **pas** d'ack de succès mais un `radius-clients.err` (même hash) ;
 aucun secret n'apparaît dans l'ack, l'err ou un journal.
 
@@ -158,7 +162,11 @@ joignable du VPS vers le routeur via `wg-mgmt` (cf. checklist §6).
 1. Générer un nouveau secret.
 2. Mettre à jour `RADIUS_INTERNAL_TOKEN` dans `backend/.env`.
 3. Mettre la MÊME valeur dans `/etc/freeradius/3.0/mikrolan-secrets.conf`.
-4. `sudo systemctl reload freeradius` puis `sudo systemctl restart mikrolan-api`.
+4. **Relancer `sudo backend/deploy/radius/install-radius.sh`** : le token est aussi
+   injecté dans le virtual server (`REST-HTTP-Header`, cf. ci-dessous) — l'install
+   recopie le site et réinjecte la nouvelle valeur. Le script redémarre ensuite
+   freeradius via l'unit path si besoin ; sinon `sudo systemctl restart freeradius`.
+5. `sudo systemctl restart mikrolan-api`.
 
 Les deux valeurs doivent toujours coïncider, sinon toute auth est rejetée
 (fail-closed).
@@ -201,10 +209,17 @@ Les deux valeurs doivent toujours coïncider, sinon toute auth est rejetée
 
 ## TODO / points dépendant de la machine (à vérifier sur le VPS)
 
-- **Directive `header` de `rlm_rest`** : CONFIRMÉ OK sur le VPS (Ubuntu,
-  `freeradius-rest` ≈ 3.0.26) — `header = "X-Radius-Token: ..."` dans la section
-  `rest` est accepté par `freeradius -XC` (« Configuration appears to be OK »).
-  Aucun repli (basic auth) nécessaire.
+- **En-tête `X-Radius-Token` sur `rlm_rest`** : la directive `header = "..."` du
+  module `rest` est acceptée par `freeradius -XC` mais **IGNORÉE à l'exécution sur
+  3.0.26** (ajoutée plus tard en amont) → aucun en-tête n'était émis, l'API
+  répondait 403 et toute auth échouait. Correctif durable : l'en-tête est posé via
+  l'attribut de contrôle **`REST-HTTP-Header`** dans le virtual server
+  (`sites-available/mikrolan`, sections `authorize`/`authenticate`/`accounting`,
+  avant chaque `rest`). Le token (secret) est injecté dans ce fichier par
+  `install-radius.sh` (marqueur `@RADIUS_INTERNAL_TOKEN@` → valeur réelle lue dans
+  `mikrolan-secrets.conf` ou `$RADIUS_INTERNAL_TOKEN`), jamais committé en clair.
+  Les lignes `header=` sont conservées (sans effet) en prévision d'une montée de
+  version. Déjà actif en prod (hot-patch manuel), cette conf le rend reproductible.
 - **Dictionnaire MikroTik** : `Mikrotik-Rate-Limit` / `Mikrotik-Total-Limit`
   supposent `dictionary.mikrotik` chargé (fourni par le paquet freeradius).
   Vérifier dans `freeradius -XC` qu'aucun attribut inconnu n'est signalé.
