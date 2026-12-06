@@ -2,6 +2,7 @@ import {
   disableHotspotRadius,
   ensureHotspotUsesRadius,
   ensureRadiusClient,
+  ensureRadiusIncoming,
   hotspotProfileUsesRadius,
 } from './hotspot.ops';
 import type { RouterOsApiClient } from './routeros-api.client';
@@ -44,6 +45,31 @@ describe('ensureRadiusClient (idempotent, .proplist)', () => {
     });
     await ensureRadiusClient(client, { server: '10.20.0.1', secret: 's' });
     expect(calls[1][0]).toBe('/radius/add');
+  });
+});
+
+describe('ensureRadiusIncoming (CoA, singleton set idempotent)', () => {
+  it('pose accept=yes port=3799 par défaut', async () => {
+    const { client, calls } = makeClient({ 0: [] });
+    await ensureRadiusIncoming(client);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual(['/radius/incoming/set', '=accept=yes', '=port=3799']);
+  });
+
+  it('respecte un port fourni', async () => {
+    const { client, calls } = makeClient({ 0: [] });
+    await ensureRadiusIncoming(client, { port: 1700 });
+    expect(calls[0]).toEqual(['/radius/incoming/set', '=accept=yes', '=port=1700']);
+  });
+
+  it('idempotent : deux appels émettent le même set (pas de print, pas de add)', async () => {
+    const { client, calls } = makeClient({ 0: [], 1: [] });
+    await ensureRadiusIncoming(client);
+    await ensureRadiusIncoming(client);
+    expect(calls).toEqual([
+      ['/radius/incoming/set', '=accept=yes', '=port=3799'],
+      ['/radius/incoming/set', '=accept=yes', '=port=3799'],
+    ]);
   });
 });
 
