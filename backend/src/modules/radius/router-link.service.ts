@@ -22,6 +22,7 @@ import {
   disableHotspotRadius,
   ensureHotspotUsesRadius,
   ensureRadiusClient,
+  ensureRadiusIncoming,
   hotspotProfileUsesRadius,
   profileNameForServer,
   HS_SERVER,
@@ -498,6 +499,9 @@ export class RouterLinkService {
       const secret = await this.ensureRouterSecret(member.routerId);
       const ready = await this.remote.run(member.routerId, async (c) => {
         await ensureRadiusClient(c, { server: ctx.server, secret });
+        // CoA entrant : sans `/radius incoming accept=yes`, le routeur ignore les
+        // Disconnect émis par le VPS → déconnexion active inopérante.
+        await ensureRadiusIncoming(c);
         const profile = await profileNameForServer(c, HS_SERVER);
         await ensureHotspotUsesRadius(c, profile, { interimUpdate: ctx.interimUpdate });
         return hotspotProfileUsesRadius(c, profile);
