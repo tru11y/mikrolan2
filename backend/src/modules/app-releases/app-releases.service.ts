@@ -143,10 +143,31 @@ export class AppReleasesService {
       );
     }
 
+    // Empreinte d'intégrité calculée côté serveur depuis l'objet réellement
+    // stocké (autoritaire) : permet au client de vérifier l'APK au
+    // téléchargement. Si le publieur a déclaré un sha256, on le recoupe pour
+    // détecter une corruption entre son calcul local et S3.
+    const sha256 = await this.storage.sha256(dto.storageKey);
+    if (sha256 === null) {
+      throw new BusinessException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCode.RELEASE_FILE_MISSING,
+        'Fichier APK introuvable dans le stockage',
+      );
+    }
+    if (dto.sha256 && dto.sha256 !== sha256) {
+      throw new BusinessException(
+        HttpStatus.BAD_REQUEST,
+        ErrorCode.RELEASE_SHA256_MISMATCH,
+        'Le SHA-256 déclaré ne correspond pas au fichier stocké',
+        { declared: dto.sha256, stored: sha256 },
+      );
+    }
+
     let row: AppRelease;
     try {
       row = await this.prisma.appRelease.create({
-        data: { ...dto, createdById: actor.userId },
+        data: { ...dto, sha256, createdById: actor.userId },
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
