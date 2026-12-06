@@ -61,6 +61,7 @@ export type Me = {
     googleId: string | null;
     termsVersion: string | null;
     privacyVersion: string | null;
+    emailVerified: boolean;
   };
   tenant: {
     id: string;
@@ -1241,6 +1242,12 @@ export const api = {
         code,
         newPassword,
       });
+    },
+    async verifyEmail(email: string, code: string): Promise<void> {
+      await apiClient.post('/auth/verify-email', { email, code });
+    },
+    async resendVerification(email: string): Promise<void> {
+      await apiClient.post('/auth/resend-verification', { email });
     },
   },
 
