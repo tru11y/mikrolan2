@@ -6,6 +6,16 @@
 # backend/deploy/wg-mgmt.conf.example). Aucune ouverture sur l'IP publique.
 #
 # Toute la logique est déléguée à l'API NestJS via le module `rest`.
+#
+# EN-TÊTE X-Radius-Token (RadiusInternalGuard côté API) : sur FreeRADIUS 3.0.26
+# la directive `header = "..."` du module rlm_rest (mods-available/rest) est
+# IGNORÉE (ajoutée dans une version ultérieure) → aucun en-tête n'est envoyé →
+# l'API répond 403 et TOUTE auth échoue. Le mécanisme qui fonctionne en 3.0.26
+# est l'attribut de contrôle REST-HTTP-Header (dictionnaire interne), posé AVANT
+# chaque appel `rest`. Le token est un secret : le marqueur @RADIUS_INTERNAL_TOKEN@
+# ci-dessous est remplacé À L'INSTALL par install-radius.sh (jamais committé en
+# clair, lu depuis mikrolan-secrets.conf / l'env). Garder ce marqueur tel quel.
+#
 # Désactiver les sites par défaut après installation :
 #   rm -f /etc/freeradius/3.0/sites-enabled/default
 #   rm -f /etc/freeradius/3.0/sites-enabled/inner-tunnel
@@ -34,6 +44,8 @@ server mikrolan {
 	authorize {
 		update control {
 			Auth-Type := REST
+			#  Token interne envoyé à l'API (header= ignoré en 3.0.26, cf. en-tête).
+			REST-HTTP-Header := "X-Radius-Token: @RADIUS_INTERNAL_TOKEN@"
 		}
 
 		rest
@@ -48,6 +60,9 @@ server mikrolan {
 	#
 	authenticate {
 		Auth-Type REST {
+			update control {
+				REST-HTTP-Header := "X-Radius-Token: @RADIUS_INTERNAL_TOKEN@"
+			}
 			rest
 		}
 	}
@@ -73,6 +88,9 @@ server mikrolan {
 	}
 
 	accounting {
+		update control {
+			REST-HTTP-Header := "X-Radius-Token: @RADIUS_INTERNAL_TOKEN@"
+		}
 		rest
 	}
 }

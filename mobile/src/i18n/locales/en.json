@@ -1,15 +1,59 @@
 {
   "enums": {
-    "mode": { "LOCAL": "Local", "REMOTE": "Remote" },
-    "paymentStatus": { "PENDING": "Pending", "PAID": "Paid", "FAILED": "Failed", "REFUNDED": "Refunded" },
-    "subscriptionStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "PAST_DUE": "Past due", "CANCELED": "Canceled" },
-    "health": { "ONLINE": "Online", "OFFLINE": "Offline", "DEGRADED": "Degraded", "UNKNOWN": "Unknown", "ERROR": "Error" },
-    "staleness": { "OK": "Up to date", "STALE_24H": "No contact for 24h", "NEVER_CONNECTED": "Never connected" },
-    "role": { "SUPER_ADMIN": "Super admin", "ADMIN": "Admin", "MEMBER": "Member", "TICKET_VERIFIER": "Verifier" },
-    "plan": { "FREE": "Free", "PRO": "Pro" },
-    "billingPeriod": { "MONTHLY": "Monthly", "ANNUAL": "Annual" },
-    "accountStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "DELETED": "Deleted" },
-    "voucherStatus": { "GENERATED": "Available", "ACTIVE": "In use", "USED": "Used", "EXPIRED": "Expired", "REVOKED": "Revoked" }
+    "mode": {
+      "LOCAL": "Local",
+      "REMOTE": "Remote"
+    },
+    "paymentStatus": {
+      "PENDING": "Pending",
+      "PAID": "Paid",
+      "FAILED": "Failed",
+      "REFUNDED": "Refunded"
+    },
+    "subscriptionStatus": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended",
+      "PAST_DUE": "Past due",
+      "CANCELED": "Canceled"
+    },
+    "health": {
+      "ONLINE": "Online",
+      "OFFLINE": "Offline",
+      "DEGRADED": "Degraded",
+      "UNKNOWN": "Unknown",
+      "ERROR": "Error"
+    },
+    "staleness": {
+      "OK": "Up to date",
+      "STALE_24H": "No contact for 24h",
+      "NEVER_CONNECTED": "Never connected"
+    },
+    "role": {
+      "SUPER_ADMIN": "Super admin",
+      "ADMIN": "Admin",
+      "MEMBER": "Member",
+      "TICKET_VERIFIER": "Verifier"
+    },
+    "plan": {
+      "FREE": "Free",
+      "PRO": "Pro"
+    },
+    "billingPeriod": {
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
+    "accountStatus": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended",
+      "DELETED": "Deleted"
+    },
+    "voucherStatus": {
+      "GENERATED": "Available",
+      "ACTIVE": "In use",
+      "USED": "Used",
+      "EXPIRED": "Expired",
+      "REVOKED": "Revoked"
+    }
   },
   "common": {
     "back": "Back",
@@ -446,7 +490,15 @@
     "lastMonth": "Last month",
     "prevMonth": "Previous month",
     "nextMonth": "Next month",
-    "weekDaysShort": ["M", "T", "W", "T", "F", "S", "S"],
+    "weekDaysShort": [
+      "M",
+      "T",
+      "W",
+      "T",
+      "F",
+      "S",
+      "S"
+    ],
     "applyDays_one": "Show {{count}} day",
     "applyDays_other": "Show {{count}} days",
     "pickTwoDates": "Tap two dates",
@@ -1344,7 +1396,23 @@
     "memberReady": "ready",
     "memberPending": "pending",
     "deactivate": "Deactivate",
-    "activate": "Activate"
+    "activate": "Activate",
+    "heroTitle": "Router links",
+    "statLinks_one": "link",
+    "statLinks_other": "links",
+    "statRouters_one": "linked router",
+    "statRouters_other": "linked routers",
+    "howTitle": "How it works",
+    "step1": "Create a link and give it a name (e.g. your neighborhood).",
+    "step2": "Connect two or more routers to the same link.",
+    "step3": "A single Wi‑Fi ticket then works across all of them.",
+    "emptyTitle": "No link yet",
+    "emptyBody": "Connect several routers so a single Wi‑Fi ticket works across all of them, with a shared quota.",
+    "membersTitle_one": "{{count}} linked router",
+    "membersTitle_other": "{{count}} linked routers",
+    "addRouters": "Add routers",
+    "noRouterToAdd": "All your routers are already in this link.",
+    "loadError": "Could not load router links."
   },
   "remoteTunnel": {
     "title": "Remote access",
