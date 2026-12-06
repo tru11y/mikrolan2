@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { writeFile, rename } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { writeFile, rename, readFile } from "node:fs/promises";
+import { randomBytes, createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { ManagementMode, RouterLinkAuthMode } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -23,6 +23,23 @@ import type { AppConfig } from "../../config/configuration";
 const SPOOL_FILE = "/opt/mikrolan2/backend/run/radius-clients.req";
 
 /**
+ * Accusé d'application écrit par le wrapper root APRÈS un reload FreeRADIUS réussi
+ * (JSON `{ sha256, appliedAt }`, 0644, sans secret). Le service le POLL pour
+ * confirmer que clients.conf a réellement été appliqué, au lieu de supposer le
+ * succès dès le spool déposé. Voir `RADIUS_SYNC_ACK`.
+ */
+const ACK_FILE = "/opt/mikrolan2/backend/run/radius-clients.ack";
+const ACK_POLL_INTERVAL_MS = 500;
+const ACK_TIMEOUT_MS = 10_000;
+// Le timestamp de l'ack a une granularité d'une seconde (date -u … %SZ) : on
+// tolère ce décalage pour ne pas rejeter un ack valide écrit dans la même
+// seconde que le spool, tout en écartant un ack nettement périmé.
+const ACK_FRESHNESS_SKEW_MS = 2_000;
+
+const delay = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
  * Génère le fichier `clients.conf` de FreeRADIUS (un bloc `client {}` par NAS
  * provisionné) et le dépose dans le spool `SPOOL_FILE` (écriture atomique : fichier
  * temporaire + rename). Une unit systemd root l'applique à FreeRADIUS. Le secret
@@ -40,6 +57,11 @@ export class RadiusClientsSyncService {
   // le spool est une ressource unique, deux régénérations simultanées pourraient
   // s'entrelacer. La file garantit un ordre total et le dernier état gagne.
   private queue: Promise<unknown> = Promise.resolve();
+
+  // Paramètres de poll de l'ack, surchargeables en test pour éviter d'attendre
+  // les délais réels.
+  protected ackPollIntervalMs = ACK_POLL_INTERVAL_MS;
+  protected ackTimeoutMs = ACK_TIMEOUT_MS;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -67,9 +89,64 @@ export class RadiusClientsSyncService {
       return 0;
     }
     const conf = await this.buildClientsConf();
+    const startedAt = Date.now();
     await this.spool(conf.content);
+    if (this.config.get("RADIUS_SYNC_ACK", { infer: true })) {
+      await this.awaitAck(this.hashOf(conf.content), startedAt);
+    }
     this.logger.log({ event: "radius.clients_synced", nas: conf.count });
     return conf.count;
+  }
+
+  /** sha256 hex du contenu — jamais le secret, seulement l'empreinte. */
+  private hashOf(content: string): string {
+    return createHash("sha256").update(content).digest("hex");
+  }
+
+  /**
+   * Poll l'ack écrit par le wrapper root jusqu'à voir un ack au hash attendu et
+   * suffisamment récent, avec timeout borné. Timeout/mismatch → throw (l'appelant
+   * `syncRadiusClients` retournera false → vouchers non distribuables, fail-closed).
+   * Ne bloque jamais indéfiniment : borné par `ackTimeoutMs`.
+   */
+  private async awaitAck(expected: string, startedAt: number): Promise<void> {
+    const deadline = Date.now() + this.ackTimeoutMs;
+    for (;;) {
+      const ack = await this.readAck();
+      if (
+        ack &&
+        ack.sha256 === expected &&
+        Date.parse(ack.appliedAt) >= startedAt - ACK_FRESHNESS_SKEW_MS
+      ) {
+        return;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `clients.conf non confirmé par FreeRADIUS (ack absent, périmé ou hash divergent) après ${this.ackTimeoutMs}ms`,
+        );
+      }
+      await delay(this.ackPollIntervalMs);
+    }
+  }
+
+  /** Lit l'ack ; null si absent, illisible ou JSON invalide (→ on réessaie). */
+  private async readAck(): Promise<{ sha256: string; appliedAt: string } | null> {
+    try {
+      const raw = await readFile(ACK_FILE, "utf8");
+      const parsed = JSON.parse(raw) as {
+        sha256?: unknown;
+        appliedAt?: unknown;
+      };
+      if (
+        typeof parsed.sha256 === "string" &&
+        typeof parsed.appliedAt === "string"
+      ) {
+        return { sha256: parsed.sha256, appliedAt: parsed.appliedAt };
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
 
   /**

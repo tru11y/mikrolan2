@@ -544,3 +544,38 @@ describe('removeMember', () => {
     expect(clientsSync.sync).not.toHaveBeenCalled();
   });
 });
+
+describe('provisionMember — active /radius incoming (CoA)', () => {
+  it('appelle /radius/incoming/set accept=yes sur le routeur', async () => {
+    const prisma = makePrisma();
+    prisma.router.findFirst.mockResolvedValue({ radiusSecretEncrypted: 'enc(sec)' });
+
+    const calls: string[][] = [];
+    const fakeClient = {
+      command: jest.fn(async (words: string[]) => {
+        calls.push(words);
+        if (words[0] === '/ip/hotspot/print') {
+          return [{ '.id': '*s', name: 'mikrolan', profile: 'prof' }];
+        }
+        if (words[0] === '/ip/hotspot/profile/print') {
+          return [{ '.id': '*p', name: 'prof', 'use-radius': 'yes' }];
+        }
+        return [];
+      }),
+    };
+    const remote = { run: jest.fn(async (_id: string, fn: any) => fn(fakeClient)) };
+
+    const ok = await build(prisma, remote).provisionMember(
+      'link-1',
+      { id: 'm1', routerId: 'r1', radiusReadyAt: null },
+      { server: '10.20.0.1', interimUpdate: '30s' },
+    );
+
+    expect(ok).toBe(true);
+    expect(calls).toContainEqual(['/radius/incoming/set', '=accept=yes', '=port=3799']);
+    expect(prisma.routerLinkMember.update).toHaveBeenCalledWith({
+      where: { id: 'm1' },
+      data: { radiusReadyAt: expect.any(Date) },
+    });
+  });
+});
