@@ -11,6 +11,10 @@ export function httpStatus(err: unknown): number | undefined {
 
 /** Transitoire = pas de réponse du serveur (réseau, délai) ou réponse 408/429/5xx : on garde la session. */
 export function isTransientError(err: unknown): boolean {
+  // Marqueur explicite : un 401 dont le refresh a échoué TRANSITOIREMENT (serveur
+  // injoignable) est reclassé transitoire par l'interceptor pour éviter un faux
+  // logout au bootstrap.
+  if ((err as { isTransient?: boolean } | null)?.isTransient === true) return true;
   const status = httpStatus(err);
   if (status === undefined) return true;
   return status === 408 || status === 429 || status >= 500;
