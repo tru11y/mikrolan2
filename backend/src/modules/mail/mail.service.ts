@@ -71,6 +71,10 @@ export class MailService {
     return this.send(to, 'Réinitialisation de mot de passe', resetHtml(code, expiresMinutes));
   }
 
+  async sendEmailVerification(to: string, code: string, expiresMinutes: number): Promise<MailSendResult> {
+    return this.send(to, 'Vérifiez votre adresse e-mail MikroLan', emailVerificationHtml(code, expiresMinutes));
+  }
+
   async sendRouterOffline(to: string, routerName: string): Promise<MailSendResult> {
     return this.send(to, `Routeur ${routerName} hors ligne`, routerOfflineHtml(routerName));
   }
@@ -130,6 +134,16 @@ function resetHtml(code: string, minutes: number): string {
     <h1 style="letter-spacing:4px;font-family:monospace">${esc(code)}</h1>
     <p>Ce code expire dans ${minutes} minutes.</p>
     <p>Si vous n'avez pas demandé cette réinitialisation, ignorez cet email.</p>
+  `;
+}
+
+function emailVerificationHtml(code: string, minutes: number): string {
+  return `
+    <h2>Vérifiez votre adresse e-mail</h2>
+    <p>Bienvenue sur MikroLan ! Pour finaliser la vérification de votre adresse, saisissez ce code :</p>
+    <h1 style="letter-spacing:4px;font-family:monospace">${esc(code)}</h1>
+    <p>Ce code expire dans ${minutes} minutes.</p>
+    <p>Si vous n'êtes pas à l'origine de cette inscription, ignorez cet email.</p>
   `;
 }
 

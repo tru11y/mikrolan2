@@ -40,15 +40,21 @@ import {
   DeleteAccountDto,
   LoginDto,
   RequestPasswordResetDto,
+  ResendVerificationDto,
   SetPasswordDto,
   SignupDto,
   UpdateNotificationsDto,
   UpdateProfileDto,
+  VerifyEmailDto,
 } from './dto/auth.schemas';
 
 const RESET_CODE_EXPIRY_MINUTES = 10;
 const RESET_MAX_ATTEMPTS_PER_HOUR = 5;
 const RESET_MAX_CODE_GUESSES = 5;
+
+const VERIFY_CODE_EXPIRY_MINUTES = 10;
+const VERIFY_MAX_ATTEMPTS_PER_HOUR = 5;
+const VERIFY_MAX_CODE_GUESSES = 5;
 
 // Argon2id params (fintech-grade) — see global profile.
 const ARGON: argon2.Options = {
@@ -186,6 +192,10 @@ export class AuthService {
       .sendWelcome(dto.email, dto.tenantName)
       .catch(logAndContinue(this.logger, 'Welcome mail'));
 
+    // Vérification d'email best-effort : ne bloque pas l'inscription, n'attend
+    // pas l'envoi. Le compte est créé avec emailVerifiedAt=null (SOFT).
+    await this.issueEmailVerification(dto.email.toLowerCase());
+
     return this.tokens.issueTokens({
       id: user.id,
       tenantId: user.tenantId,
@@ -261,6 +271,7 @@ export class AuthService {
           googleId: true,
           termsVersion: true,
           privacyVersion: true,
+          emailVerifiedAt: true,
         },
       }),
       this.prisma.tenant.findUnique({
@@ -287,7 +298,14 @@ export class AuthService {
       user.role === 'SUPER_ADMIN'
         ? { tier: 'PRO' as const, localAllowed: true, remoteAllowed: true, endsAt: null, daysLeft: null, tierKey: null, routerLimit: null, userLimit: null, cloudBackup: true, a4Printing: true, prioritySupport: true, routerLinking: true }
         : await this.subscriptions.getEntitlement(tenantId);
-    return { user, tenant, subscription, entitlement, legal: LEGAL_VERSIONS };
+    const { emailVerifiedAt, ...userRest } = user;
+    return {
+      user: { ...userRest, emailVerified: emailVerifiedAt !== null },
+      tenant,
+      subscription,
+      entitlement,
+      legal: LEGAL_VERSIONS,
+    };
   }
 
   async acceptLegal(userId: string, dto: AcceptLegalDto): Promise<{ accepted: true }> {
@@ -722,6 +740,90 @@ export class AuthService {
         data: { revoked: true },
       }),
     ]);
+  }
+
+  /**
+   * Émet un code de vérification d'email (best-effort). Rate-limité par heure.
+   * L'appelant est responsable de ne l'invoquer que pour un compte légitime.
+   */
+  private async issueEmailVerification(email: string): Promise<void> {
+    const oneHourAgo = new Date(Date.now() - 3_600_000);
+    const recentCount = await this.prisma.emailVerificationCode.count({
+      where: { email, createdAt: { gte: oneHourAgo } },
+    });
+    if (recentCount >= VERIFY_MAX_ATTEMPTS_PER_HOUR) return;
+
+    const code = Array.from({ length: 6 }, () => randomInt(0, 10).toString()).join('');
+    const codeHash = createHash('sha256').update(code).digest('hex');
+
+    await this.prisma.emailVerificationCode.create({
+      data: {
+        email,
+        codeHash,
+        expiresAt: new Date(Date.now() + VERIFY_CODE_EXPIRY_MINUTES * 60_000),
+      },
+    });
+
+    // Non attendu : l'inscription/renvoi ne doit pas dépendre de l'envoi SMTP.
+    this.mail
+      .sendEmailVerification(email, code, VERIFY_CODE_EXPIRY_MINUTES)
+      .catch(logAndContinue(this.logger, 'Email verification mail'));
+  }
+
+  async verifyEmail(dto: VerifyEmailDto): Promise<{ verified: true }> {
+    const email = dto.email.toLowerCase();
+
+    // Idempotent : un compte déjà vérifié renvoie succès sans brûler de code.
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { emailVerifiedAt: true },
+    });
+    if (user?.emailVerifiedAt) return { verified: true };
+
+    const codeHash = createHash('sha256').update(dto.code).digest('hex');
+
+    const record = await this.prisma.emailVerificationCode.findFirst({
+      where: { email, used: false, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const generic = new UnauthorizedException('Code invalide ou expiré.');
+    if (!record) throw generic;
+
+    const a = Buffer.from(record.codeHash, 'hex');
+    const b = Buffer.from(codeHash, 'hex');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      // Compteur par code : au-delà de N essais le code est brûlé, quelle que soit l'IP.
+      const burned = record.attempts + 1 >= VERIFY_MAX_CODE_GUESSES;
+      await this.prisma.emailVerificationCode.update({
+        where: { id: record.id },
+        data: { attempts: { increment: 1 }, ...(burned && { used: true }) },
+      });
+      throw generic;
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.emailVerificationCode.update({
+        where: { id: record.id },
+        data: { used: true },
+      }),
+      this.prisma.user.update({
+        where: { email },
+        data: { emailVerifiedAt: new Date() },
+      }),
+    ]);
+    return { verified: true };
+  }
+
+  async resendEmailVerification(dto: ResendVerificationDto): Promise<void> {
+    const email = dto.email.toLowerCase();
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { status: true, emailVerifiedAt: true },
+    });
+    // Réponse indifférenciée : ne révèle pas l'existence ni l'état du compte.
+    if (!user || user.status !== 'ACTIVE' || user.emailVerifiedAt) return;
+    await this.issueEmailVerification(email);
   }
 
   async revokeAllSessions(userId: string): Promise<{ revoked: true }> {
