@@ -1,13 +1,15 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import {
   api,
   extractErrorMessage,
+  type RouterHealth,
   type RouterItem,
   type RouterLinkAuthMode,
   type RouterLinkView,
@@ -16,17 +18,32 @@ import { modeLabel } from '@/src/lib/enumLabels';
 import { useAuth } from '@/src/providers/auth-provider';
 import { useTheme } from '@/src/providers/theme-provider';
 import {
-  Banner,
+  AuroraCard,
+  Badge,
   Button,
   ConfirmDialog,
-  Empty,
+  ErrorState,
   Field,
+  FadeIn,
+  IconChip,
+  Label,
   Press,
+  Row,
+  SectionTitle,
   SegmentedOption,
+  SkeletonCard,
   Subtitle,
   Title,
+  type Tone,
+  icon,
+  radius,
+  routerHealth,
   space,
+  type,
+  weight,
+  withAlpha,
 } from '@/src/components/ui';
+import { RouterStatusDot } from '@/src/components/RouterStatusDot';
 import { AppHeader } from '@/src/components/AppHeader';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 
@@ -43,29 +60,25 @@ export default function RouterLinksScreen() {
   const qc = useQueryClient();
   const navHeight = useBottomNavHeight();
   const { entitlement } = useAuth();
-  const allowed = entitlement.routerLinking;
 
-  if (!allowed) {
+  if (!entitlement.routerLinking) {
     return (
       <View style={{ flex: 1, backgroundColor: theme.bg }}>
         <AppHeader title={t('routerLinks.title')} back />
-        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
-          <View
-            style={{
-              backgroundColor: theme.surface,
-              borderRadius: 16,
-              padding: space.lg,
-              gap: space.md,
-              alignItems: 'center',
-            }}
-          >
-            <Ionicons name="git-network-outline" size={40} color={theme.gold} />
-            <Title>{t('routerLinks.lockedTitle')}</Title>
-            <Text style={{ color: theme.textMuted, textAlign: 'center' }}>
-              {t('routerLinks.lockedBody')}
-            </Text>
-            <Button title={t('routerLinks.seePlans')} variant="gold" onPress={() => router.push('/pro')} />
-          </View>
+        <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: navHeight }}>
+          <FadeIn>
+            <AuroraCard style={{ gap: space.md }}>
+              <IconChip name="git-network-outline" color={theme.onStrong} size="lg" outlined />
+              <Text style={{ color: theme.onStrong, fontSize: type.h2, fontWeight: weight.heavy }}>
+                {t('routerLinks.lockedTitle')}
+              </Text>
+              <Text style={{ color: theme.onStrong, opacity: 0.85, fontSize: type.body, lineHeight: 20 }}>
+                {t('routerLinks.lockedBody')}
+              </Text>
+            </AuroraCard>
+          </FadeIn>
+          <HowItWorks theme={theme} t={t} />
+          <Button title={t('routerLinks.seePlans')} variant="gold" onPress={() => router.push('/pro')} />
         </ScrollView>
         <BottomNav active="index" />
       </View>
@@ -75,13 +88,15 @@ export default function RouterLinksScreen() {
   return <RouterLinksManager theme={theme} router={router} qc={qc} navHeight={navHeight} />;
 }
 
+type ThemeColors = ReturnType<typeof useTheme>;
+
 function RouterLinksManager({
   theme,
   router,
   qc,
   navHeight,
 }: {
-  theme: ReturnType<typeof useTheme>;
+  theme: ThemeColors;
   router: ReturnType<typeof useRouter>;
   qc: ReturnType<typeof useQueryClient>;
   navHeight: number;
@@ -89,9 +104,7 @@ function RouterLinksManager({
   const { t } = useTranslation();
   const [error, setError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [name, setName] = useState('');
-  const [authMode, setAuthMode] = useState<RouterLinkAuthMode>('RADIUS');
-  const [selected, setSelected] = useState<string[]>([]);
+  const [addTarget, setAddTarget] = useState<RouterLinkView | null>(null);
   const [confirm, setConfirm] = useState<{ linkId: string; routerId: string } | null>(null);
 
   const linksQuery = useQuery({ queryKey: ['router-links'], queryFn: () => api.routerLinks.list() });
@@ -107,11 +120,18 @@ function RouterLinksManager({
   };
 
   const createM = useMutation({
-    mutationFn: () => api.routerLinks.create({ name: name.trim(), authMode, routerIds: selected }),
+    mutationFn: (v: { name: string; authMode: RouterLinkAuthMode; routerIds: string[] }) =>
+      api.routerLinks.create(v),
     onSuccess: () => {
       setShowCreate(false);
-      setName('');
-      setSelected([]);
+      invalidate();
+    },
+  });
+  const addMembersM = useMutation({
+    mutationFn: (v: { linkId: string; routerIds: string[] }) =>
+      api.routerLinks.addMembers(v.linkId, v.routerIds),
+    onSuccess: () => {
+      setAddTarget(null);
       invalidate();
     },
   });
@@ -124,110 +144,114 @@ function RouterLinksManager({
 
   const links = linksQuery.data ?? [];
   const routers = routersQuery.data ?? [];
-  const canCreate = name.trim().length > 0 && selected.length >= 1 && !createM.isPending;
+  const busy = activateM.isPending || deactivateM.isPending;
 
-  const toggleRouter = (id: string) =>
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const healthByRouter = useMemo(() => {
+    const m = new Map<string, RouterHealth>();
+    for (const r of routers) m.set(r.id, r.health);
+    return m;
+  }, [routers]);
+
+  const sharedRouterCount = useMemo(() => {
+    const ids = new Set<string>();
+    for (const l of links) for (const m of l.routers) ids.add(m.routerId);
+    return ids.size;
+  }, [links]);
+
+  const loading = linksQuery.isLoading;
+  const failed = linksQuery.isError && links.length === 0;
+  const empty = !loading && !failed && links.length === 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title={t('routerLinks.title')} back />
       <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: navHeight }}>
-        {error ? <Banner tone="danger">{error}</Banner> : null}
+        {error ? (
+          <ErrorState message={error} onRetry={() => setError(null)} compact />
+        ) : null}
 
-        {!showCreate ? (
-          <Button title={t('routerLinks.newLink')} onPress={() => setShowCreate(true)} />
-        ) : (
-          <View style={{ backgroundColor: theme.surface, borderRadius: 16, padding: space.lg, gap: space.md }}>
-            <Title>{t('routerLinks.newLink')}</Title>
-            <Field label={t('routerLinks.linkName')} value={name} onChangeText={setName} placeholder={t('routerLinks.linkNamePlaceholder')} />
-            <Subtitle>{t('routerLinks.sharingMode')}</Subtitle>
-            <View style={{ flexDirection: 'row', gap: space.sm }}>
-              <SegmentedOption
-                active={authMode === 'RADIUS'}
-                onPress={() => setAuthMode('RADIUS')}
-                title={t('routerLinks.sharedQuotaTitle')}
-                desc={t('routerLinks.sharedQuotaDesc')}
-                icon="shield-checkmark-outline"
-              />
-              <SegmentedOption
-                active={authMode === 'DIRECT'}
-                onPress={() => setAuthMode('DIRECT')}
-                title={t('routerLinks.noSharedQuotaTitle')}
-                desc={t('routerLinks.noSharedQuotaDesc')}
-                icon="link-outline"
-              />
-            </View>
-            <Subtitle>{t('routerLinks.routersInLink')}</Subtitle>
-            {routers.length === 0 ? (
-              <Text style={{ color: theme.textMuted }}>{t('routerLinks.noRouterAvailable')}</Text>
-            ) : (
-              routers.map((r: RouterItem) => {
-                const on = selected.includes(r.id);
-                return (
-                  <Press
-                    key={r.id}
-                    onPress={() => toggleRouter(r.id)}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: space.md,
-                      borderWidth: 1,
-                      borderColor: on ? theme.primary : theme.border,
-                      borderRadius: 12,
-                    }}
-                  >
-                    <View>
-                      <Text style={{ color: theme.text, fontWeight: '600' }}>{r.alias ?? r.identity}</Text>
-                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>{modeLabel(t, r.mode)}</Text>
-                    </View>
-                    <Ionicons
-                      name={on ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={22}
-                      color={on ? theme.primary : theme.textMuted}
-                    />
-                  </Press>
-                );
-              })
-            )}
-            {authMode === 'RADIUS' ? (
-              <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                {t('routerLinks.sharedQuotaNeedsRemote', { mode: modeLabel(t, 'REMOTE') })}
-              </Text>
-            ) : null}
-            <View style={{ flexDirection: 'row', gap: space.sm }}>
-              <View style={{ flex: 1 }}>
-                <Button title={t('common.cancel')} variant="ghost" onPress={() => setShowCreate(false)} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  title={t('routerLinks.create')}
-                  onPress={() => run(() => createM.mutateAsync()).catch(() => {})}
-                  loading={createM.isPending}
-                  disabled={!canCreate}
+        {!loading && !empty ? (
+          <FadeIn>
+            <AuroraCard style={{ gap: space.md }}>
+              <Row style={{ alignItems: 'flex-start' }}>
+                <View style={{ flex: 1, gap: space.xs }}>
+                  <Text style={{ color: theme.onStrong, fontSize: type.title, fontWeight: weight.heavy }}>
+                    {t('routerLinks.heroTitle')}
+                  </Text>
+                  <Text style={{ color: theme.onStrong, opacity: 0.85, fontSize: type.caption, lineHeight: 18 }}>
+                    {t('routerLinks.menuSubtitle')}
+                  </Text>
+                </View>
+                <IconChip name="git-network-outline" color={theme.onStrong} size="md" outlined />
+              </Row>
+              <Row style={{ gap: space.xl, justifyContent: 'flex-start' }}>
+                <HeroStat value={links.length} label={t('routerLinks.statLinks', { count: links.length })} theme={theme} />
+                <HeroStat
+                  value={sharedRouterCount}
+                  label={t('routerLinks.statRouters', { count: sharedRouterCount })}
+                  theme={theme}
                 />
-              </View>
-            </View>
-          </View>
-        )}
+              </Row>
+            </AuroraCard>
+          </FadeIn>
+        ) : null}
 
-        {links.length === 0 && !linksQuery.isLoading ? (
-          <Empty text={t('routerLinks.noLinkYet')} icon="git-network-outline" />
+        {!loading && !failed ? (
+          <Button title={t('routerLinks.newLink')} onPress={() => setShowCreate(true)} />
+        ) : null}
+
+        {loading ? (
+          <>
+            <SkeletonCard lines={2} />
+            <SkeletonCard lines={3} />
+          </>
+        ) : failed ? (
+          <ErrorState
+            message={t('routerLinks.loadError')}
+            onRetry={() => linksQuery.refetch()}
+            retrying={linksQuery.isRefetching}
+          />
+        ) : empty ? (
+          <EmptyState theme={theme} t={t} onCreate={() => setShowCreate(true)} />
         ) : (
-          links.map((link: RouterLinkView) => (
-            <LinkCard
-              key={link.id}
-              link={link}
-              theme={theme}
-              onActivate={() => run(() => activateM.mutateAsync(link.id)).catch(() => {})}
-              onDeactivate={() => run(() => deactivateM.mutateAsync(link.id)).catch(() => {})}
-              onRemoveMember={(routerId) => setConfirm({ linkId: link.id, routerId })}
-              busy={activateM.isPending || deactivateM.isPending}
-            />
+          links.map((link, i) => (
+            <FadeIn key={link.id} delay={i * 55}>
+              <LinkCard
+                link={link}
+                theme={theme}
+                healthByRouter={healthByRouter}
+                busy={busy}
+                onActivate={() => run(() => activateM.mutateAsync(link.id)).catch(() => {})}
+                onDeactivate={() => run(() => deactivateM.mutateAsync(link.id)).catch(() => {})}
+                onRemoveMember={(routerId) => setConfirm({ linkId: link.id, routerId })}
+                onAddMembers={() => setAddTarget(link)}
+              />
+            </FadeIn>
           ))
         )}
       </ScrollView>
+
+      <CreateLinkSheet
+        visible={showCreate}
+        theme={theme}
+        routers={routers}
+        healthByRouter={healthByRouter}
+        submitting={createM.isPending}
+        onClose={() => setShowCreate(false)}
+        onSubmit={(v) => run(() => createM.mutateAsync(v)).catch(() => {})}
+      />
+
+      <AddMembersSheet
+        link={addTarget}
+        theme={theme}
+        routers={routers}
+        healthByRouter={healthByRouter}
+        submitting={addMembersM.isPending}
+        onClose={() => setAddTarget(null)}
+        onSubmit={(routerIds) =>
+          addTarget && run(() => addMembersM.mutateAsync({ linkId: addTarget.id, routerIds })).catch(() => {})
+        }
+      />
 
       <ConfirmDialog
         visible={confirm !== null}
@@ -236,6 +260,7 @@ function RouterLinksManager({
         message={t('routerLinks.removeRouterMessage')}
         confirmLabel={t('routerLinks.remove')}
         tone="danger"
+        busy={removeM.isPending}
         onCancel={() => setConfirm(null)}
         onConfirm={() => {
           const c = confirm;
@@ -248,67 +273,472 @@ function RouterLinksManager({
   );
 }
 
-function LinkCard({
-  link,
+function HeroStat({ value, label, theme }: { value: number; label: string; theme: ThemeColors }) {
+  return (
+    <View style={{ gap: 2 }}>
+      <Text style={{ color: theme.onStrong, fontSize: type.h1, fontWeight: weight.heavy }}>{value}</Text>
+      <Text style={{ color: theme.onStrong, opacity: 0.8, fontSize: type.micro }}>{label}</Text>
+    </View>
+  );
+}
+
+function HowItWorks({ theme, t }: { theme: ThemeColors; t: TFunction }) {
+  const steps: Array<{ icon: keyof typeof Ionicons.glyphMap; text: string }> = [
+    { icon: 'add-circle-outline', text: t('routerLinks.step1') },
+    { icon: 'git-network-outline', text: t('routerLinks.step2') },
+    { icon: 'ticket-outline', text: t('routerLinks.step3') },
+  ];
+  return (
+    <View
+      style={{
+        backgroundColor: theme.surface,
+        borderRadius: radius.lg,
+        padding: space.lg,
+        gap: space.md,
+      }}
+    >
+      <SectionTitle>{t('routerLinks.howTitle')}</SectionTitle>
+      {steps.map((s, i) => (
+        <Row key={i} style={{ justifyContent: 'flex-start', gap: space.md, alignItems: 'center' }}>
+          <IconChip name={s.icon} color={theme.primary} size="sm" />
+          <Text style={{ color: theme.textMuted, fontSize: type.body, flex: 1, lineHeight: 19 }}>{s.text}</Text>
+        </Row>
+      ))}
+    </View>
+  );
+}
+
+function EmptyState({
   theme,
-  onActivate,
-  onDeactivate,
-  onRemoveMember,
-  busy,
+  t,
+  onCreate,
 }: {
-  link: RouterLinkView;
-  theme: ReturnType<typeof useTheme>;
-  onActivate: () => void;
-  onDeactivate: () => void;
-  onRemoveMember: (routerId: string) => void;
-  busy: boolean;
+  theme: ThemeColors;
+  t: TFunction;
+  onCreate: () => void;
 }) {
-  const { t } = useTranslation();
+  return (
+    <FadeIn style={{ gap: space.lg }}>
+      <View
+        style={{
+          backgroundColor: theme.surface,
+          borderRadius: radius.lg,
+          padding: space.xl,
+          gap: space.md,
+          alignItems: 'center',
+        }}
+      >
+        <IconChip name="git-network-outline" color={theme.primary} size="xl" outlined />
+        <Title>{t('routerLinks.emptyTitle')}</Title>
+        <Text style={{ color: theme.textMuted, textAlign: 'center', fontSize: type.body, lineHeight: 20 }}>
+          {t('routerLinks.emptyBody')}
+        </Text>
+      </View>
+      <HowItWorks theme={theme} t={t} />
+      <Button title={t('routerLinks.newLink')} onPress={onCreate} />
+    </FadeIn>
+  );
+}
+
+// ─── Statut d'un lien ────────────────────────────────────────────────────────
+
+function linkStatus(link: RouterLinkView, t: TFunction): { label: string; tone: Tone } {
   const isRadius = link.authMode === 'RADIUS';
-  // « Actif » (RADIUS) = au moins un routeur provisionné (radiusReadyAt) ; `status` reste le cycle de vie (ARCHIVED).
+  // « Actif » (RADIUS) = au moins un routeur provisionné (radiusReadyAt) ;
+  // `status` reste le cycle de vie (ARCHIVED).
   const isActive = isRadius
     ? link.routers.some((m) => m.radiusReadyAt !== null)
     : link.status === 'ACTIVE';
-  const statusColor = isActive ? theme.success : theme.textMuted;
+  if (isActive) return { label: t('routerLinks.statusActive'), tone: 'success' };
+  if (isRadius) return { label: t('routerLinks.statusInactive'), tone: 'warning' };
+  return { label: t('routerLinks.statusArchived'), tone: 'muted' };
+}
+
+function LinkCard({
+  link,
+  theme,
+  healthByRouter,
+  busy,
+  onActivate,
+  onDeactivate,
+  onRemoveMember,
+  onAddMembers,
+}: {
+  link: RouterLinkView;
+  theme: ThemeColors;
+  healthByRouter: Map<string, RouterHealth>;
+  busy: boolean;
+  onActivate: () => void;
+  onDeactivate: () => void;
+  onRemoveMember: (routerId: string) => void;
+  onAddMembers: () => void;
+}) {
+  const { t } = useTranslation();
+  const isRadius = link.authMode === 'RADIUS';
+  const status = linkStatus(link, t);
+  const isActive = status.tone === 'success';
 
   return (
-    <View style={{ backgroundColor: theme.surface, borderRadius: 16, padding: space.lg, gap: space.md }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Title>{link.name}</Title>
-        <Text style={{ color: statusColor, fontSize: 12, fontWeight: '700' }}>
-          {isActive ? t('routerLinks.statusActive') : isRadius ? t('routerLinks.statusInactive') : t('routerLinks.statusArchived')}
-        </Text>
-      </View>
-      <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-        {isRadius ? t('routerLinks.modeSharedQuota') : t('routerLinks.modeNoSharedQuota')}
-      </Text>
-
-      {link.routers.map((m) => (
-        <View
-          key={m.routerId}
-          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-        >
-          <View>
-            <Text style={{ color: theme.text }}>{m.router.alias ?? m.router.identity}</Text>
-            <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-              {modeLabel(t, m.router.mode)}
-              {isRadius ? (m.radiusReadyAt ? ` · ${t('routerLinks.memberReady')}` : ` · ${t('routerLinks.memberPending')}`) : ''}
+    <View style={{ backgroundColor: theme.surface, borderRadius: radius.lg, padding: space.lg, gap: space.md }}>
+      <Row style={{ alignItems: 'flex-start' }}>
+        <View style={{ flex: 1, gap: space.xs }}>
+          <Title>{link.name}</Title>
+          <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
+            <Ionicons
+              name={isRadius ? 'shield-checkmark-outline' : 'link-outline'}
+              size={icon.sm}
+              color={theme.textMuted}
+            />
+            <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+              {isRadius ? t('routerLinks.modeSharedQuota') : t('routerLinks.modeNoSharedQuota')}
             </Text>
-          </View>
-          <Press onPress={() => onRemoveMember(m.routerId)} accessibilityLabel={t('routerLinks.removeRouterA11y')}>
-            <Ionicons name="close-circle-outline" size={20} color={theme.danger} />
-          </Press>
+          </Row>
         </View>
-      ))}
+        <Badge label={status.label} tone={status.tone} />
+      </Row>
 
-      {isRadius ? (
-        <Button
-          title={isActive ? t('routerLinks.deactivate') : t('routerLinks.activate')}
-          variant={isActive ? 'danger' : 'primary'}
-          onPress={isActive ? onDeactivate : onActivate}
-          loading={busy}
-        />
-      ) : null}
+      <View style={{ height: 1, backgroundColor: theme.border }} />
+
+      <Label>{t('routerLinks.membersTitle', { count: link.routers.length })}</Label>
+      <View style={{ gap: space.sm }}>
+        {link.routers.map((m) => {
+          const health = healthByRouter.get(m.routerId) ?? 'UNKNOWN';
+          const hc = routerHealth(t, health);
+          return (
+            <Row key={m.routerId} style={{ gap: space.md }}>
+              <Row style={{ flex: 1, justifyContent: 'flex-start', gap: space.sm }}>
+                <RouterStatusDot health={health} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: theme.text, fontSize: type.body }} numberOfLines={1}>
+                    {m.router.alias ?? m.router.identity}
+                  </Text>
+                  <Text style={{ color: theme.textMuted, fontSize: type.micro }}>
+                    {modeLabel(t, m.router.mode)} · {hc.label}
+                  </Text>
+                </View>
+              </Row>
+              {isRadius ? (
+                <Badge
+                  label={m.radiusReadyAt ? t('routerLinks.memberReady') : t('routerLinks.memberPending')}
+                  tone={m.radiusReadyAt ? 'success' : 'warning'}
+                />
+              ) : null}
+              <Press
+                onPress={() => onRemoveMember(m.routerId)}
+                hitSlop={8}
+                accessibilityLabel={t('routerLinks.removeRouterA11y')}
+              >
+                <Ionicons name="close-circle-outline" size={icon.md} color={theme.danger} />
+              </Press>
+            </Row>
+          );
+        })}
+      </View>
+
+      <Row style={{ gap: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Button title={t('routerLinks.addRouters')} variant="ghost" onPress={onAddMembers} />
+        </View>
+        {isRadius ? (
+          <View style={{ flex: 1 }}>
+            <Button
+              title={isActive ? t('routerLinks.deactivate') : t('routerLinks.activate')}
+              variant={isActive ? 'danger' : 'primary'}
+              onPress={isActive ? onDeactivate : onActivate}
+              loading={busy}
+            />
+          </View>
+        ) : null}
+      </Row>
     </View>
+  );
+}
+
+// ─── Sélecteur de routeurs partagé (création + ajout) ─────────────────────────
+
+function RouterPickRow({
+  router,
+  theme,
+  health,
+  selected,
+  onToggle,
+}: {
+  router: RouterItem;
+  theme: ThemeColors;
+  health: RouterHealth;
+  selected: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const hc = routerHealth(t, health);
+  return (
+    <Press
+      onPress={onToggle}
+      accessibilityRole="radio"
+      accessibilityLabel={router.alias ?? router.identity}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: space.md,
+        borderWidth: 1,
+        borderColor: selected ? theme.primary : theme.border,
+        backgroundColor: selected ? withAlpha(theme.primary, 0.08) : theme.surfaceAlt,
+        borderRadius: radius.md,
+        gap: space.sm,
+      }}
+    >
+      <Row style={{ flex: 1, justifyContent: 'flex-start', gap: space.sm }}>
+        <RouterStatusDot health={health} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: theme.text, fontWeight: weight.semibold }} numberOfLines={1}>
+            {router.alias ?? router.identity}
+          </Text>
+          <Text style={{ color: theme.textMuted, fontSize: type.micro }}>
+            {modeLabel(t, router.mode)} · {hc.label}
+          </Text>
+        </View>
+      </Row>
+      <Ionicons
+        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+        size={icon.lg}
+        color={selected ? theme.primary : theme.textMuted}
+      />
+    </Press>
+  );
+}
+
+function SheetFrame({
+  visible,
+  theme,
+  title,
+  onClose,
+  children,
+}: {
+  visible: boolean;
+  theme: ThemeColors;
+  title: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#000000cc', justifyContent: 'flex-end' }}>
+        <View
+          style={{
+            backgroundColor: theme.surface,
+            borderTopLeftRadius: radius.xl,
+            borderTopRightRadius: radius.xl,
+            maxHeight: '88%',
+          }}
+        >
+          <Row style={{ padding: space.lg, paddingBottom: space.md }}>
+            <Title>{title}</Title>
+            <Press onPress={onClose} hitSlop={10} accessibilityLabel="Fermer">
+              <Ionicons name="close" size={icon.lg} color={theme.textMuted} />
+            </Press>
+          </Row>
+          <ScrollView
+            contentContainerStyle={{ padding: space.lg, paddingTop: 0, gap: space.md }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function CreateLinkSheet({
+  visible,
+  theme,
+  routers,
+  healthByRouter,
+  submitting,
+  onClose,
+  onSubmit,
+}: {
+  visible: boolean;
+  theme: ThemeColors;
+  routers: RouterItem[];
+  healthByRouter: Map<string, RouterHealth>;
+  submitting: boolean;
+  onClose: () => void;
+  onSubmit: (v: { name: string; authMode: RouterLinkAuthMode; routerIds: string[] }) => void;
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState('');
+  const [authMode, setAuthMode] = useState<RouterLinkAuthMode>('RADIUS');
+  const [selected, setSelected] = useState<string[]>([]);
+
+  const reset = () => {
+    setName('');
+    setAuthMode('RADIUS');
+    setSelected([]);
+  };
+
+  const toggle = (id: string) =>
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+
+  const canCreate = name.trim().length > 0 && selected.length >= 1 && !submitting;
+
+  return (
+    <SheetFrame
+      visible={visible}
+      theme={theme}
+      title={t('routerLinks.newLink')}
+      onClose={() => {
+        reset();
+        onClose();
+      }}
+    >
+      <Field
+        label={t('routerLinks.linkName')}
+        value={name}
+        onChangeText={setName}
+        placeholder={t('routerLinks.linkNamePlaceholder')}
+      />
+
+      <Subtitle>{t('routerLinks.sharingMode')}</Subtitle>
+      <Row style={{ gap: space.sm, alignItems: 'stretch' }}>
+        <SegmentedOption
+          active={authMode === 'RADIUS'}
+          onPress={() => setAuthMode('RADIUS')}
+          title={t('routerLinks.sharedQuotaTitle')}
+          desc={t('routerLinks.sharedQuotaDesc')}
+          icon="shield-checkmark-outline"
+        />
+        <SegmentedOption
+          active={authMode === 'DIRECT'}
+          onPress={() => setAuthMode('DIRECT')}
+          title={t('routerLinks.noSharedQuotaTitle')}
+          desc={t('routerLinks.noSharedQuotaDesc')}
+          icon="link-outline"
+        />
+      </Row>
+      {authMode === 'RADIUS' ? (
+        <Row style={{ justifyContent: 'flex-start', gap: space.xs + 2 }}>
+          <Ionicons name="information-circle-outline" size={icon.sm} color={theme.textMuted} />
+          <Text style={{ color: theme.textMuted, fontSize: type.micro, flex: 1 }}>
+            {t('routerLinks.sharedQuotaNeedsRemote', { mode: modeLabel(t, 'REMOTE') })}
+          </Text>
+        </Row>
+      ) : null}
+
+      <Subtitle>{t('routerLinks.routersInLink')}</Subtitle>
+      {routers.length === 0 ? (
+        <Text style={{ color: theme.textMuted }}>{t('routerLinks.noRouterAvailable')}</Text>
+      ) : (
+        routers.map((r) => (
+          <RouterPickRow
+            key={r.id}
+            router={r}
+            theme={theme}
+            health={healthByRouter.get(r.id) ?? r.health}
+            selected={selected.includes(r.id)}
+            onToggle={() => toggle(r.id)}
+          />
+        ))
+      )}
+
+      <Row style={{ gap: space.sm, marginTop: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Button
+            title={t('common.cancel')}
+            variant="ghost"
+            onPress={() => {
+              reset();
+              onClose();
+            }}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            title={t('routerLinks.create')}
+            onPress={() => onSubmit({ name: name.trim(), authMode, routerIds: selected })}
+            loading={submitting}
+            disabled={!canCreate}
+          />
+        </View>
+      </Row>
+    </SheetFrame>
+  );
+}
+
+function AddMembersSheet({
+  link,
+  theme,
+  routers,
+  healthByRouter,
+  submitting,
+  onClose,
+  onSubmit,
+}: {
+  link: RouterLinkView | null;
+  theme: ThemeColors;
+  routers: RouterItem[];
+  healthByRouter: Map<string, RouterHealth>;
+  submitting: boolean;
+  onClose: () => void;
+  onSubmit: (routerIds: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const [selected, setSelected] = useState<string[]>([]);
+
+  const memberIds = useMemo(() => new Set(link?.routers.map((m) => m.routerId) ?? []), [link]);
+  const available = useMemo(() => routers.filter((r) => !memberIds.has(r.id)), [routers, memberIds]);
+
+  const toggle = (id: string) =>
+    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+
+  return (
+    <SheetFrame
+      visible={link !== null}
+      theme={theme}
+      title={t('routerLinks.addRouters')}
+      onClose={() => {
+        setSelected([]);
+        onClose();
+      }}
+    >
+      {available.length === 0 ? (
+        <Text style={{ color: theme.textMuted }}>{t('routerLinks.noRouterToAdd')}</Text>
+      ) : (
+        available.map((r) => (
+          <RouterPickRow
+            key={r.id}
+            router={r}
+            theme={theme}
+            health={healthByRouter.get(r.id) ?? r.health}
+            selected={selected.includes(r.id)}
+            onToggle={() => toggle(r.id)}
+          />
+        ))
+      )}
+      <Row style={{ gap: space.sm, marginTop: space.sm }}>
+        <View style={{ flex: 1 }}>
+          <Button
+            title={t('common.cancel')}
+            variant="ghost"
+            onPress={() => {
+              setSelected([]);
+              onClose();
+            }}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            title={t('routerLinks.addRouters')}
+            onPress={() => {
+              onSubmit(selected);
+              setSelected([]);
+            }}
+            loading={submitting}
+            disabled={selected.length === 0 || submitting}
+          />
+        </View>
+      </Row>
+    </SheetFrame>
   );
 }
