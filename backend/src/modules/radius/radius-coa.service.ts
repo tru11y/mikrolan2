@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { execFile } from 'node:child_process';
-import { SessionStatus } from '@prisma/client';
+import { Prisma, SessionStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AppConfig } from '../../config/configuration';
 
@@ -31,8 +31,29 @@ export class RadiusCoaService {
   }
 
   async disconnectVoucherEverywhere(voucherId: string): Promise<void> {
+    await this.disconnect(
+      { voucherId, status: SessionStatus.ACTIVE },
+      `voucherId=${voucherId}`,
+    );
+  }
+
+  /**
+   * Quota partagé du lien épuisé : déconnecte TOUTES les sessions actives de
+   * TOUS les vouchers du lien (best-effort par NAS, comme pour un voucher).
+   */
+  async disconnectLinkEverywhere(linkId: string): Promise<void> {
+    await this.disconnect(
+      { status: SessionStatus.ACTIVE, voucher: { linkId } },
+      `linkId=${linkId}`,
+    );
+  }
+
+  private async disconnect(
+    where: Prisma.SessionWhereInput,
+    label: string,
+  ): Promise<void> {
     const sessions = await this.prisma.session.findMany({
-      where: { voucherId, status: SessionStatus.ACTIVE },
+      where,
       select: {
         acctSessionId: true,
         nasIdentifier: true,
@@ -49,20 +70,20 @@ export class RadiusCoaService {
 
     if (!this.enabled) {
       this.logger.log(
-        `CoA disabled (RADIUS_COA_ENABLED=false) — skip disconnect voucherId=${voucherId} nasCount=${sessions.length}`,
+        `CoA disabled (RADIUS_COA_ENABLED=false) — skip disconnect ${label} nasCount=${sessions.length}`,
       );
       return;
     }
     const secret = this.config.get('RADIUS_COA_SECRET', { infer: true });
     if (!secret) {
-      this.logger.warn(`CoA enabled but RADIUS_COA_SECRET empty — skip voucherId=${voucherId}`);
+      this.logger.warn(`CoA enabled but RADIUS_COA_SECRET empty — skip ${label}`);
       return;
     }
 
     for (const session of sessions) {
       const nasIp = session.router.remotePeer?.wgIp ?? hostOf(session.router.localAddress);
       if (!nasIp) {
-        this.logger.warn(`CoA no NAS address for voucherId=${voucherId} — skip one session`);
+        this.logger.warn(`CoA no NAS address for ${label} — skip one session`);
         continue;
       }
       const attrs = [
@@ -71,11 +92,11 @@ export class RadiusCoaService {
       ].join(',');
       try {
         await this.radclient(nasIp, secret, attrs);
-        this.logger.log(`CoA disconnect sent voucherId=${voucherId} nas=${nasIp}`);
+        this.logger.log(`CoA disconnect sent ${label} nas=${nasIp}`);
       } catch (err) {
         // Best-effort : on continue sur les autres NAS.
         this.logger.warn(
-          `CoA disconnect failed voucherId=${voucherId} nas=${nasIp}: ${(err as Error).message}`,
+          `CoA disconnect failed ${label} nas=${nasIp}: ${(err as Error).message}`,
         );
       }
     }

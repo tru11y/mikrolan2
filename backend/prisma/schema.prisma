@@ -401,6 +401,10 @@ model RouterLink {
   slug      String
   status    RouterLinkStatus   @default(ACTIVE)
   authMode  RouterLinkAuthMode @default(DIRECT)
+  // Quota DATA partagé au niveau du lien (octets), toutes sessions de tous les
+  // vouchers du lien cumulées. Null = illimité (comportement historique). Le
+  // quota effectif d'un voucher = min(quota voucher/plan, ce quota partagé).
+  linkQuotaBytes BigInt?
   routers   RouterLinkMember[]
   vouchers  Voucher[]
   createdAt DateTime           @default(now())

@@ -248,6 +248,17 @@ export class AuthService {
       .update({ where: { id: user.id }, data: { lastLoginAt: new Date() } })
       .catch(logAndContinue(this.logger, 'lastLoginAt update'));
 
+    // Backfill : les comptes créés avant la vérification d'e-mail ont
+    // emailVerifiedAt null et ne reçoivent jamais de code (émis seulement à
+    // l'inscription). On en émet un à la connexion pour les faire converger ;
+    // issueEmailVerification est lui-même plafonné par heure, donc une
+    // reconnexion répétée ne spamme pas. Best-effort, hors du chemin de login.
+    if (user.emailVerifiedAt === null) {
+      void this.issueEmailVerification(email).catch(
+        logAndContinue(this.logger, 'Email verification backfill'),
+      );
+    }
+
     return this.tokens.issueTokens({
       id: user.id,
       tenantId: user.tenantId,
