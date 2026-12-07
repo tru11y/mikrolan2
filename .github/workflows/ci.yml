@@ -82,9 +82,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck -x -S warning backend/deploy/release/*.sh backend/deploy/release/test/run-tests.sh backend/deploy/radius/*.sh backend/deploy/radius/mikrolan-radius-sync
+        run: shellcheck -x -S warning backend/deploy/release/*.sh backend/deploy/release/test/run-tests.sh backend/deploy/radius/*.sh backend/deploy/radius/mikrolan-radius-sync backend/deploy/backup/mikrolan-exports-backup.sh backend/deploy/backup/mikrolan-backup-staleness-check.sh backend/deploy/backup/test/run-tests.sh
       - name: Tests
-        run: bash backend/deploy/release/test/run-tests.sh
+        run: |
+          bash backend/deploy/release/test/run-tests.sh
+          bash backend/deploy/backup/test/run-tests.sh
 
   # Ancien déploiement (npm ci + build SUR le VPS). Reste le mode PAR DÉFAUT tant que la variable de dépôt
   # DEPLOY_MODE n'est pas « artifact » : fusionner ce changement ne modifie donc rien en production.
