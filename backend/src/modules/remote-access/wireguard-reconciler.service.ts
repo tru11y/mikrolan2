@@ -145,8 +145,37 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
    * cycle. Les règles DNAT résiduelles d'un orphelin n'ont pas à être retirées
    * ici : `syncDnat` vide puis reconstruit entièrement la chaîne à chaque cycle.
    */
-  private async reconcileServerOrphans(): Promise<void> {
-    if (!this.wg.enabled) return;
+  private async reconcileServerOrphans(): Promise<{
+    detected: number;
+    reconciled: number;
+  }> {
+    const orphanKeys = await this.findOrphanKeys();
+    let reconciled = 0;
+    for (const pk of orphanKeys) {
+      this.logger.warn(
+        `Orphan WG peer ${pk} has no RemotePeer row — removing from interface`,
+      );
+      try {
+        await this.wg.removePeer(pk);
+        reconciled++;
+      } catch (err) {
+        this.logger.warn(
+          `Orphan peer removal failed for ${pk}: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+    return { detected: orphanKeys.length, reconciled };
+  }
+
+  /**
+   * Clés publiques présentes sur l'interface wg sans ligne RemotePeer (orphelins).
+   * Lecture seule, idempotente. Retourne `[]` quand l'état est indéterminé (wg
+   * désactivé ou `wg show dump` illisible) : un état inconnu n'est jamais compté
+   * comme « zéro orphelin prouvé », ce qui évite toute fausse alerte côté
+   * observabilité.
+   */
+  private async findOrphanKeys(): Promise<string[]> {
+    if (!this.wg.enabled) return [];
     let livePublicKeys: string[];
     try {
       livePublicKeys = Object.keys(await this.wg.livePeers());
@@ -154,9 +183,9 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(
         `Orphan reconcile: listing live peers failed: ${e instanceof Error ? e.message : e}`,
       );
-      return;
+      return [];
     }
-    if (livePublicKeys.length === 0) return;
+    if (livePublicKeys.length === 0) return [];
 
     const known = await this.prisma.remotePeer.findMany({
       where: { wgPublicKey: { in: livePublicKeys } },
@@ -164,19 +193,17 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
     });
     const knownKeys = new Set(known.map((p: { wgPublicKey: string }) => p.wgPublicKey));
 
-    for (const pk of livePublicKeys) {
-      if (knownKeys.has(pk)) continue;
-      this.logger.warn(
-        `Orphan WG peer ${pk} has no RemotePeer row — removing from interface`,
-      );
-      try {
-        await this.wg.removePeer(pk);
-      } catch (err) {
-        this.logger.warn(
-          `Orphan peer removal failed for ${pk}: ${err instanceof Error ? err.message : err}`,
-        );
-      }
-    }
+    return livePublicKeys.filter((pk) => !knownKeys.has(pk));
+  }
+
+  /**
+   * Compteur d'observabilité : nombre d'orphelins actuellement présents sur
+   * l'interface, sans aucune mutation. Utilisé par l'alerte de seuil planifiée.
+   * La purge reste assurée par la boucle `reconcile()` ; ce backlog devrait donc
+   * rester proche de zéro, un dépassement signalant que la purge échoue.
+   */
+  async countOrphans(): Promise<number> {
+    return (await this.findOrphanKeys()).length;
   }
 
   private async expireStalePending(): Promise<void> {
