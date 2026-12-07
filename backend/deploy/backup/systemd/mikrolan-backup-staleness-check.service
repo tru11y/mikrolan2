@@ -1,0 +1,15 @@
+[Unit]
+Description=MikroLan — vérifie que le backup S3 des exports RGPD n'est pas périmé
+Documentation=file:/opt/mikrolan2/backend/deploy/backup/README.md
+# Sentinelle absente ou trop vieille (exit != 0) → alerte via le MÊME canal que l'échec
+# de sync : journal err + ligne dans mikrolan-backup.log (template réutilisable).
+OnFailure=mikrolan-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+# Lecture seule d'une sentinelle sous /var/lib/mikrolan (appartient à root via le service
+# de backup) ; root pour la lire quel que soit son propriétaire.
+User=root
+ExecStart=/usr/local/sbin/mikrolan-backup-staleness-check
+Nice=10
+IOSchedulingClass=idle
