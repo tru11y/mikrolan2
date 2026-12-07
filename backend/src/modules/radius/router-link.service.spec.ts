@@ -27,6 +27,10 @@ function makePrisma() {
       count: jest.fn().mockResolvedValue(0),
     },
     voucher: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    session: {
+      aggregate: jest.fn().mockResolvedValue({ _sum: { bytesIn: 0n, bytesOut: 0n } }),
+      count: jest.fn().mockResolvedValue(0),
+    },
   };
 }
 
@@ -635,5 +639,89 @@ describe('provisionMember — active /radius incoming (CoA)', () => {
       where: { id: 'm1' },
       data: { radiusReadyAt: expect.any(Date) },
     });
+  });
+});
+
+describe('setQuota', () => {
+  const linkRow = {
+    id: 'link-1',
+    name: 'L',
+    slug: 'l',
+    status: 'ACTIVE',
+    authMode: RouterLinkAuthMode.RADIUS,
+    linkQuotaBytes: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    routers: [],
+  };
+
+  it('convertit les Mo en octets et renvoie linkQuotaMb', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst
+      .mockResolvedValueOnce({ id: 'link-1', authMode: 'RADIUS', status: 'ACTIVE' }) // assertOwnLink
+      .mockResolvedValueOnce({ ...linkRow, linkQuotaBytes: 10n * 1024n * 1024n }); // getLink
+
+    const view = await build(prisma).setQuota('tenant-1', 'actor-1', 'link-1', 10);
+
+    expect(prisma.routerLink.updateMany).toHaveBeenCalledWith({
+      where: { id: 'link-1', tenantId: 'tenant-1' },
+      data: { linkQuotaBytes: 10n * 1024n * 1024n },
+    });
+    expect(view.linkQuotaMb).toBe(10);
+  });
+
+  it('null efface le quota (illimité)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst
+      .mockResolvedValueOnce({ id: 'link-1', authMode: 'RADIUS', status: 'ACTIVE' })
+      .mockResolvedValueOnce(linkRow);
+
+    const view = await build(prisma).setQuota('tenant-1', 'actor-1', 'link-1', null);
+
+    expect(prisma.routerLink.updateMany).toHaveBeenCalledWith({
+      where: { id: 'link-1', tenantId: 'tenant-1' },
+      data: { linkQuotaBytes: null },
+    });
+    expect(view.linkQuotaMb).toBeNull();
+  });
+});
+
+describe('getUsage', () => {
+  it('agrège les octets de tous les vouchers du lien + sessions actives, scopé tenant', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue({ linkQuotaBytes: 10n * 1024n * 1024n });
+    prisma.session.aggregate.mockResolvedValue({
+      _sum: { bytesIn: 2n * 1024n * 1024n, bytesOut: 1n * 1024n * 1024n },
+    });
+    prisma.session.count.mockResolvedValue(3);
+
+    const usage = await build(prisma).getUsage('tenant-1', 'link-1');
+
+    expect(usage).toEqual({
+      usedBytes: (3n * 1024n * 1024n).toString(),
+      quotaBytes: (10n * 1024n * 1024n).toString(),
+      activeSessions: 3,
+    });
+    expect(prisma.session.aggregate).toHaveBeenCalledWith({
+      where: { tenantId: 'tenant-1', voucher: { linkId: 'link-1' } },
+      _sum: { bytesIn: true, bytesOut: true },
+    });
+  });
+
+  it('quotaBytes null quand le lien est illimité', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue({ linkQuotaBytes: null });
+
+    const usage = await build(prisma).getUsage('tenant-1', 'link-1');
+    expect(usage.quotaBytes).toBeNull();
+    expect(usage.usedBytes).toBe('0');
+  });
+
+  it('404 si le lien n’appartient pas au tenant', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue(null);
+    await expect(build(prisma).getUsage('tenant-1', 'link-x')).rejects.toBeInstanceOf(
+      BusinessException,
+    );
   });
 });
