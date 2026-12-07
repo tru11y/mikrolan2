@@ -101,18 +101,70 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
-            set -e
+            set -euo pipefail
             REPO=/opt/mikrolan2
-            cd $REPO
+            HEALTH_URL=http://127.0.0.1:3002/api/health
+            HEALTH_TIMEOUT_S=90
+            cd "$REPO"
+
+            # Contrôle de santé : attend que l'API réponde 200, sinon renvoie 1.
+            wait_health() {
+              local waited=0
+              while [ "$waited" -lt "$HEALTH_TIMEOUT_S" ]; do
+                if curl -fsS -m 3 -o /dev/null "$HEALTH_URL"; then
+                  echo "santé OK après ${waited}s"
+                  return 0
+                fi
+                sleep 2
+                waited=$((waited + 2))
+              done
+              return 1
+            }
+
+            # Construit depuis le code présent dans $REPO, puis redémarre le service.
+            build_and_restart() {
+              cd "$REPO/backend"
+              sudo npm ci --legacy-peer-deps
+              sudo npx prisma generate
+              sudo npx prisma migrate deploy
+              sudo npm run build
+              sudo chown -R mikrolan:mikrolan "$REPO"
+              sudo systemctl restart mikrolan-api
+              cd "$REPO"
+            }
+
+            # Commit en service AVANT la bascule : cible du retour arrière si le déploiement échoue.
+            previous_sha="$(git rev-parse HEAD)"
+            echo "version en service : $previous_sha"
+
             sudo git fetch origin main
             sudo git reset --hard origin/main
-            cd backend
-            sudo npm ci --legacy-peer-deps
-            sudo npx prisma generate
-            sudo npx prisma migrate deploy
-            sudo npm run build
-            sudo chown -R mikrolan:mikrolan $REPO
-            sudo systemctl restart mikrolan-api
+            new_sha="$(git rev-parse HEAD)"
+            echo "déploiement de $new_sha"
+
+            if build_and_restart; then
+              if wait_health; then
+                echo "déploiement OK : $new_sha"
+                exit 0
+              fi
+              echo "::error::la nouvelle version ne répond pas au contrôle de santé"
+            else
+              echo "::error::build/redémarrage de la nouvelle version en échec"
+            fi
+
+            # Retour arrière automatique vers le commit précédent.
+            if [ "$previous_sha" = "$new_sha" ]; then
+              echo "::error::aucune version précédente distincte : retour arrière impossible, intervention manuelle requise"
+              exit 1
+            fi
+            echo "retour arrière vers $previous_sha"
+            sudo git reset --hard "$previous_sha"
+            if build_and_restart && wait_health; then
+              echo "::error::déploiement $new_sha annulé : version précédente $previous_sha remise en service"
+              exit 1
+            fi
+            echo "::error::la version précédente ne répond pas non plus : intervention manuelle requise (docs/runbooks/deploy-interrupted.md)"
+            exit 1
 
   # ── Déploiement par artefact (activé par la variable de dépôt DEPLOY_MODE=artifact) ──────────────────
   # Compilation et dépendances de production en CI ; le VPS ne reçoit qu'une archive vérifiée.
