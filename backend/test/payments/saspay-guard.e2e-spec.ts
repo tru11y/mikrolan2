@@ -169,11 +169,6 @@ describe('SasPay — blocage des actions manuelles (e2e)', () => {
       await http().get(`/api/subscriptions/proofs/${proof.id}`).set(auth(other.token)).expect(404);
     });
 
-    it('GET /admin/invoices/:id/proofs liste la preuve', async () => {
-      const { inv, proof } = await seedProof();
-      const res = await http().get(`/api/admin/invoices/${inv.id}/proofs`).set(auth(admin)).expect(200);
-      expect(JSON.stringify(res.body)).toContain(proof.id);
-    });
   });
 
   describe('provider exposé', () => {

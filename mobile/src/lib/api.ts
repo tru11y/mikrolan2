@@ -312,19 +312,6 @@ export type MetricsSummary = {
   dataQuality?: RevenueDataQuality;
 };
 
-export type RecentClient = {
-  voucherId: string;
-  code: string;
-  status: VoucherStatus;
-  planName: string;
-  priceXof: number;
-  routerName: string;
-  redeemedAt: string | null;
-  macAddress: string | null;
-  ipAddress: string | null;
-  online: boolean;
-};
-
 export type AppNotification = {
   id: string;
   type: string;
@@ -395,40 +382,6 @@ export type VoucherItem = {
    * prouve rien.
    */
   provisioned: boolean;
-};
-
-export type VoucherLookupResult = VoucherItem & {
-  plan: {
-    id: string;
-    name: string;
-    priceXof: number;
-    durationMinutes: number;
-  } | null;
-};
-
-export type RevenueByPeriodItem = {
-  month: string;
-  year: number;
-  monthNum: number;
-  totalXof: number;
-  transactionCount: number;
-  exactXof?: number;
-  estimatedXof?: number;
-  unknownSalesCount?: number;
-  invalidSourceCount?: number;
-  dataQuality?: RevenueDataQuality;
-};
-
-export type RevenueByRouterItem = {
-  routerId: string;
-  routerName: string;
-  totalXof: number;
-  transactionCount: number;
-  exactXof?: number;
-  estimatedXof?: number;
-  unknownSalesCount?: number;
-  invalidSourceCount?: number;
-  dataQuality?: RevenueDataQuality;
 };
 
 // Module Analytics/BI — audit/67. Périodes nommées identiques au backend
@@ -575,101 +528,6 @@ export type SessionStats = {
   }[];
 };
 
-// Prévisions BI explicables — audit/73. Liste fermée backend
-// (forecast.types.ts) : jamais HIGH par intuition, INSUFFICIENT_DATA
-// systématique sous les seuils.
-export type ForecastConfidence = 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT_DATA' | 'UNAVAILABLE';
-export type ForecastModelName =
-  | 'NAIVE'
-  | 'MOVING_AVERAGE_7'
-  | 'MOVING_AVERAGE_14'
-  | 'MOVING_AVERAGE_28'
-  | 'WEEKDAY_SEASONAL'
-  | 'LINEAR_TREND';
-
-export type ForecastPoint = {
-  date: string;
-  predicted: number;
-  lowerBound: number;
-  upperBound: number;
-};
-
-export type ForecastResult = {
-  metric: 'revenueXof' | 'salesCount';
-  points: ForecastPoint[];
-  model: ForecastModelName;
-  confidence: ForecastConfidence;
-  historyStart: string | null;
-  historyEnd: string | null;
-  trainingPoints: number;
-  validationMetric: { mae: number; wape: number | null; bias: number } | null;
-  modelComparison: { model: ForecastModelName; mae: number; wape: number | null; bias: number }[];
-  calculatedAt: string;
-  isForecast: true;
-  warnings: string[];
-};
-
-export type ForecastOverview = {
-  revenueForecast: ForecastResult;
-  salesForecast: ForecastResult;
-  warnings: string[];
-};
-
-export type ForecastTraffic = {
-  salesPeakDays: { dayOfWeek: number; averageCount: number }[];
-  salesPeakHours: { hour: number; averageCount: number }[];
-  sessionsPeakDays: { dayOfWeek: number; averageCount: number }[];
-  sessionsPeakHours: { hour: number; averageCount: number }[];
-  confidence: ForecastConfidence;
-  historyCoverageDays: number;
-  insufficientDataReason: string | null;
-  calculatedAt: string;
-};
-
-export type RouterForecastItem = {
-  routerId: string;
-  routerName: string;
-  currentTrend: 'UP' | 'DOWN' | 'STABLE' | 'UNKNOWN';
-  expectedDirection: 'UP' | 'DOWN' | 'STABLE' | 'UNKNOWN';
-  forecastRevenueXof: number | null;
-  forecastSalesCount: number | null;
-  confidence: ForecastConfidence;
-  warning: string | null;
-};
-
-export type PlanForecastItem = {
-  planId: string;
-  name: string;
-  salesTrend: 'UP' | 'DOWN' | 'STABLE' | 'UNKNOWN';
-  revenueTrend: 'UP' | 'DOWN' | 'STABLE' | 'UNKNOWN';
-  expectedDemand: number | null;
-  confidence: ForecastConfidence;
-  warning: string | null;
-};
-
-export type BusinessInsight = {
-  type: string;
-  title: string;
-  observation: string;
-  evidence: string;
-  period: { from: string; to: string };
-  confidence: ForecastConfidence;
-  recommendedAction: string | null;
-  limitations: string;
-};
-
-export type InvoiceItem = {
-  id: string;
-  number: string;
-  status: 'DRAFT' | 'SENT' | 'PAID' | 'OVERDUE';
-  subtotalXof: number;
-  taxXof: number;
-  totalXof: number;
-  periodStart: string;
-  periodEnd: string;
-  dueDate: string | null;
-  createdAt: string;
-};
 
 export type VoucherSessionInfo = {
   status: 'ACTIVE' | 'TERMINATED' | 'EXPIRED';
@@ -742,13 +600,6 @@ export type CreateIpBindingPayload = {
   server?: string;
   type: IpBindingType;
   comment?: string;
-};
-
-export type VaultEntry = {
-  id: string;
-  fileName: string;
-  sizeByte: number;
-  createdAt: string;
 };
 
 export type VoucherBatchStatus =
@@ -1338,13 +1189,6 @@ export const api = {
     async deactivate(id: string): Promise<void> {
       await apiClient.post(`/router-links/${id}/deactivate`);
     },
-    async setAuthMode(id: string, authMode: RouterLinkAuthMode): Promise<RouterLinkView> {
-      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
-        `/router-links/${id}/auth-mode`,
-        { authMode },
-      );
-      return unwrap(res);
-    },
   },
 
   routers: {
@@ -1403,12 +1247,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    async remoteSystemResource(id: string): Promise<Record<string, string>> {
-      const res = await apiClient.get<ApiEnvelope<Record<string, string>>>(
-        `/routers/${id}/remote/system-resource`,
-      );
-      return unwrap(res);
-    },
     async provisionRemote(
       id: string,
       servicePorts?: Partial<ServicePorts>,
@@ -1447,12 +1285,6 @@ export const api = {
     /** Ferme la fenêtre d'accès distant (et la session tunnel côté backend). */
     async closeAccess(id: string): Promise<void> {
       await apiClient.post<ApiEnvelope<unknown>>(`/routers/${id}/remote/close-access`);
-    },
-    async revokeRemote(id: string): Promise<{ revoked: boolean }> {
-      const res = await apiClient.post<ApiEnvelope<{ revoked: boolean }>>(
-        `/routers/${id}/remote/revoke`,
-      );
-      return unwrap(res);
     },
     async activateRemote(id: string): Promise<{ activated: boolean }> {
       const res = await apiClient.post<ApiEnvelope<{ activated: boolean }>>(
@@ -1510,12 +1342,6 @@ export const api = {
     async listInterfaces(id: string): Promise<RouterInterface[]> {
       const res = await apiClient.get<ApiEnvelope<RouterInterface[]>>(
         `/routers/${id}/hotspot/interfaces`,
-      );
-      return unwrap(res);
-    },
-    async listHotspotServers(id: string): Promise<HotspotServer[]> {
-      const res = await apiClient.get<ApiEnvelope<HotspotServer[]>>(
-        `/routers/${id}/hotspot/servers`,
       );
       return unwrap(res);
     },
@@ -1665,16 +1491,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    // Recherche unitaire par code — n'est pas soumise au plafond des 500
-    // derniers tickets de `listVouchers`, donc reste correcte pour un ticket
-    // ancien présenté au comptoir.
-    async lookupVoucher(id: string, code: string): Promise<VoucherLookupResult> {
-      const res = await apiClient.get<ApiEnvelope<VoucherLookupResult>>(
-        `/routers/${id}/vouchers/lookup`,
-        { params: { code } },
-      );
-      return unwrap(res);
-    },
     /** Recherche paginée (curseur) par préfixe de code ; ne renvoie jamais le mot de passe. */
     async searchVouchers(
       id: string,
@@ -1724,37 +1540,6 @@ export const api = {
         `/routers/${id}/vouchers/cleanup`,
       );
       return unwrap(res);
-    },
-    async uploadBatchPdf(
-      id: string,
-      batchId: string,
-      pdfUri: string,
-      fileName: string,
-    ): Promise<{ id: string; storagePath: string }> {
-      const form = new FormData();
-      form.append('file', {
-        uri: pdfUri,
-        type: 'application/pdf',
-        name: fileName,
-      } as unknown as Blob);
-      const res = await apiClient.post<ApiEnvelope<{ id: string; storagePath: string }>>(
-        `/routers/${id}/vouchers/batches/${batchId}/vault`,
-        form,
-        { headers: { 'Content-Type': 'multipart/form-data' } },
-      );
-      return unwrap(res);
-    },
-    async listBatchPdfs(
-      id: string,
-      batchId: string,
-    ): Promise<VaultEntry[]> {
-      const res = await apiClient.get<ApiEnvelope<VaultEntry[]>>(
-        `/routers/${id}/vouchers/batches/${batchId}/vault`,
-      );
-      return unwrap(res);
-    },
-    vaultDownloadUrl(vaultId: string): string {
-      return `${getApiBaseUrl()}/routers/vault/${vaultId}`;
     },
     async revokeVoucher(
       id: string,
@@ -1845,16 +1630,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    async recentClients(
-      limit = 30,
-      routerId?: string,
-    ): Promise<RecentClient[]> {
-      const res = await apiClient.get<ApiEnvelope<RecentClient[]>>(
-        '/metrics/clients',
-        { params: { limit, ...(routerId ? { routerId } : {}) } },
-      );
-      return unwrap(res);
-    },
   },
 
   plans: {
@@ -1937,18 +1712,8 @@ export const api = {
     },
 
     // ── Plateforme (SUPER_ADMIN) ────────────────────────────
-    // Le serveur refuse ces deux routes à tout autre rôle ; l'app se contente
-    // de ne pas les proposer, elle ne les autorise pas.
-    async activate(
-      tenantId: string,
-      periodDays: number,
-    ): Promise<TenantSubscription> {
-      const res = await apiClient.post<ApiEnvelope<TenantSubscription>>(
-        `/subscriptions/${tenantId}/activate`,
-        { periodDays },
-      );
-      return unwrap(res);
-    },
+    // Le serveur refuse cette route à tout autre rôle ; l'app se contente
+    // de ne pas la proposer, elle ne l'autorise pas.
     async deactivate(tenantId: string): Promise<TenantSubscription> {
       const res = await apiClient.post<ApiEnvelope<TenantSubscription>>(
         `/subscriptions/${tenantId}/deactivate`,
@@ -2171,12 +1936,6 @@ export const api = {
     ): Promise<void> {
       await apiClient.patch(`/admin/tenants/${tenantId}/subscription`, patch);
     },
-    async invoiceProofs(invoiceId: string): Promise<PaymentProof[]> {
-      const res = await apiClient.get<ApiEnvelope<PaymentProof[]>>(
-        `/admin/invoices/${invoiceId}/proofs`,
-      );
-      return unwrap(res);
-    },
     async listTickets(
       params: { status?: string; cursor?: string; limit?: number } = {},
     ): Promise<Page<AdminTicketSummary>> {
@@ -2282,10 +2041,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    async billingAudit(): Promise<unknown> {
-      const res = await apiClient.get<ApiEnvelope<unknown>>('/admin/billing-audit');
-      return unwrap(res);
-    },
   },
   support: {
     async contact(): Promise<{ whatsapp: string | null }> {
@@ -2321,31 +2076,6 @@ export const api = {
     },
   },
 
-  accounting: {
-    async revenueByPeriod(months = 12): Promise<RevenueByPeriodItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RevenueByPeriodItem[]>>(
-        '/accounting/revenue/by-period',
-        { params: { months } },
-      );
-      return unwrap(res);
-    },
-    async revenueByRouter(from?: string, to?: string): Promise<RevenueByRouterItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RevenueByRouterItem[]>>(
-        '/accounting/revenue/by-router',
-        { params: { from, to } },
-      );
-      return unwrap(res);
-    },
-    async invoices(
-      page = 1,
-      limit = 20,
-    ): Promise<{ items: InvoiceItem[]; total: number; page: number; limit: number }> {
-      const res = await apiClient.get<
-        ApiEnvelope<{ items: InvoiceItem[]; total: number; page: number; limit: number }>
-      >('/accounting/invoices', { params: { page, limit } });
-      return unwrap(res);
-    },
-  },
   analytics: {
     async overview(filters: AnalyticsFilters): Promise<AnalyticsOverview> {
       const res = await apiClient.get<ApiEnvelope<AnalyticsOverview>>('/analytics/overview', {
@@ -2385,28 +2115,6 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<SessionStats>>('/analytics/sessions', {
         params: filters,
       });
-      return unwrap(res);
-    },
-    async forecast(params: { horizonDays?: number; routerId?: string; planId?: string }): Promise<ForecastOverview> {
-      const res = await apiClient.get<ApiEnvelope<ForecastOverview>>('/analytics/forecast', { params });
-      return unwrap(res);
-    },
-    async forecastTraffic(routerId?: string): Promise<ForecastTraffic> {
-      const res = await apiClient.get<ApiEnvelope<ForecastTraffic>>('/analytics/forecast/traffic', {
-        params: { routerId },
-      });
-      return unwrap(res);
-    },
-    async forecastRouters(): Promise<RouterForecastItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RouterForecastItem[]>>('/analytics/forecast/routers');
-      return unwrap(res);
-    },
-    async forecastPlans(): Promise<PlanForecastItem[]> {
-      const res = await apiClient.get<ApiEnvelope<PlanForecastItem[]>>('/analytics/forecast/plans');
-      return unwrap(res);
-    },
-    async insights(): Promise<BusinessInsight[]> {
-      const res = await apiClient.get<ApiEnvelope<BusinessInsight[]>>('/analytics/insights');
       return unwrap(res);
     },
   },

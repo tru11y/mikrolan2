@@ -31,7 +31,6 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { EventsModule } from './modules/events/events.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AppReleasesModule } from './modules/app-releases/app-releases.module';
-import { AccountingModule } from './modules/accounting/accounting.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { OpsHealthModule } from './modules/ops-health/ops-health.module';
 import { MailModule } from './modules/mail/mail.module';
@@ -83,7 +82,6 @@ import { AlertingModule } from './modules/alerting/alerting.module';
     RouterGatewayModule,
     MetricsModule,
     NotificationsModule,
-    AccountingModule,
     AnalyticsModule,
     MailModule,
     SupportModule,

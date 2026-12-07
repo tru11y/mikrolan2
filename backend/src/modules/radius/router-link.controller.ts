@@ -19,12 +19,10 @@ import {
   addMembersSchema,
   createRouterLinkSchema,
   renameRouterLinkSchema,
-  setAuthModeSchema,
   setLinkQuotaSchema,
   type AddMembersDto,
   type CreateRouterLinkDto,
   type RenameRouterLinkDto,
-  type SetAuthModeDto,
   type SetLinkQuotaDto,
 } from './dto/router-link.schemas';
 
@@ -130,12 +128,4 @@ export class RouterLinkController {
     return this.links.deactivate(user.tenantId, user.userId, id);
   }
 
-  @Patch(':id/auth-mode')
-  setAuthMode(
-    @CurrentUser() user: TenantContext,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodValidationPipe(setAuthModeSchema)) dto: SetAuthModeDto,
-  ) {
-    return this.links.setAuthMode(user.tenantId, user.userId, id, dto.authMode);
-  }
 }

@@ -375,47 +375,6 @@ export class RouterLinkService {
     return this.getLink(tenantId, id);
   }
 
-  /** Bascule DIRECT↔RADIUS. →RADIUS re-valide les membres ; →DIRECT rollback. */
-  async setAuthMode(
-    tenantId: string,
-    actorId: string,
-    id: string,
-    authMode: RouterLinkAuthMode,
-  ): Promise<RouterLinkView> {
-    const link = await this.assertOwnLink(tenantId, id);
-    if (link.authMode === authMode) return this.getLink(tenantId, id);
-
-    if (authMode === RouterLinkAuthMode.RADIUS) {
-      const members = await this.prisma.routerLinkMember.findMany({
-        where: { linkId: id, tenantId },
-        select: { routerId: true },
-      });
-      for (const member of members) {
-        await this.assertRouterAllowedInRadiusLink(member.routerId);
-      }
-      await this.prisma.routerLink.updateMany({
-        where: { id, tenantId },
-        data: { authMode },
-      });
-    } else {
-      // RADIUS → DIRECT : retirer la délégation RADIUS avant de rebasculer.
-      await this.deactivateLink(id);
-      await this.prisma.routerLink.updateMany({
-        where: { id, tenantId },
-        data: { authMode },
-      });
-    }
-
-    await this.eventLog.success(
-      AuditAction.UPDATE,
-      'RouterLink',
-      id,
-      { op: 'setAuthMode', authMode },
-      { tenantId, userId: actorId },
-    );
-    return this.getLink(tenantId, id);
-  }
-
   /** Activation RADIUS, gatée par l'interrupteur plateforme + isolation tenant. */
   async activate(
     tenantId: string,

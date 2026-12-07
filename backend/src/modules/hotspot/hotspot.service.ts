@@ -10,7 +10,6 @@ import {
   configureHotspot,
   getHotspotSettings,
   isInternetSharingBlocked,
-  listHotspotServers,
   listInterfaces,
   listIpBindings,
   listUserProfiles,
@@ -19,7 +18,6 @@ import {
   setHotspotSettings,
   setInternetSharingBlocked,
   updateUserProfile,
-  type HotspotServer,
   type HotspotSettings,
   type IpBinding,
   type RouterInterface,
@@ -105,12 +103,6 @@ export class HotspotService {
   async listInterfaces(routerId: string): Promise<RouterInterface[]> {
     await this.assertRemote(routerId);
     return this.remote.run(routerId, (client) => listInterfaces(client));
-  }
-
-  /** Lists hotspot servers for the ticket « Serveur Hotspot » dropdown (REMOTE only; LOCAL routers are queried by the app over the LAN). */
-  async listServers(routerId: string): Promise<HotspotServer[]> {
-    await this.assertRemote(routerId);
-    return this.remote.run(routerId, (client) => listHotspotServers(client));
   }
 
   /** IP bindings (bypass/block MAC devices) — REMOTE only; LOCAL is LAN-side. */

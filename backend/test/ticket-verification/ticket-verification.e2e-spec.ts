@@ -569,13 +569,6 @@ describe('Ticket verification (e2e)', () => {
         .expect(403);
     });
 
-    it('TICKET_VERIFIER is refused on GET /api/routers/:id/vouchers/lookup', async () => {
-      await request(app.getHttpServer())
-        .get(`/api/routers/${s.routerA1}/vouchers/lookup?code=VALID1`)
-        .set('Authorization', `Bearer ${verifierToken}`)
-        .expect(403);
-    });
-
     it('TICKET_VERIFIER is refused on GET /api/routers/:id/vouchers/batches', async () => {
       await request(app.getHttpServer())
         .get(`/api/routers/${s.routerA1}/vouchers/batches`)

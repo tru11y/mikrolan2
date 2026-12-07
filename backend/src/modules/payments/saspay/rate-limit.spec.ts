@@ -1,6 +1,5 @@
 import 'reflect-metadata';
 import { SaspayWebhookController } from './saspay-webhook.controller';
-import { VouchersController } from '../../vouchers/vouchers.controller';
 import { AuthController } from '../../auth/auth.controller';
 
 /**
@@ -23,12 +22,6 @@ describe('Rate-limiting endpoints publics', () => {
   it('webhook SasPay : @SkipThrottle (IP fixe, protégé par HMAC+anti-replay+dédup)', () => {
     const h = handler(SaspayWebhookController, 'receive');
     expect(Reflect.getMetadata(SKIP, h)).toBe(true);
-  });
-
-  it('voucher lookupByCode : limite resserrée sous le global (30/min)', () => {
-    const h = handler(VouchersController, 'lookup');
-    expect(Reflect.getMetadata(LIMIT, h)).toBe(30);
-    expect(Reflect.getMetadata(TTL, h)).toBe(60_000);
   });
 
   it('login : reste strict (<=10/min)', () => {

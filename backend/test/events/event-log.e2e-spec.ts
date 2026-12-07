@@ -205,41 +205,6 @@ describe('EventLog unifié (e2e)', () => {
     });
   });
 
-  it('coffre PDF : dépôt SUCCESS, refus de type FAILED, téléchargement SUCCESS, introuvable FAILED', async () => {
-    const base = `/api/routers/${routerId}/vouchers`;
-    const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF');
-
-    const up = await request(app.getHttpServer())
-      .post(`${base}/batches/${batchId}/vault`)
-      .set(auth(owner))
-      .attach('file', pdf, { filename: 'lot.pdf', contentType: 'application/pdf' })
-      .expect(201);
-    const vaultId = up.body.data.id as string;
-    const [stored] = await rows({ entityType: 'TicketVault', action: 'CREATE', outcome: 'SUCCESS' });
-    expect(stored).toMatchObject({ entityId: vaultId });
-    expect(stored.metadata).toMatchObject({ batchId });
-
-    await request(app.getHttpServer())
-      .post(`${base}/batches/${batchId}/vault`)
-      .set(auth(owner))
-      .attach('file', Buffer.from('pas un pdf'), { filename: 'x.txt', contentType: 'text/plain' })
-      .expect(400);
-    const refused = await rows({ entityType: 'TicketVault', action: 'CREATE', outcome: 'FAILED' });
-    expect(refused).toHaveLength(1);
-    expect(refused[0].metadata).toMatchObject({ errorCode: 'FILE_TYPE_UNSUPPORTED' });
-
-    await request(app.getHttpServer()).get(`${base}/vault/${vaultId}`).set(auth(owner)).expect(200);
-    expect(await rows({ entityType: 'TicketVault', action: 'EXPORT', outcome: 'SUCCESS' })).toHaveLength(1);
-
-    await request(app.getHttpServer())
-      .get(`${base}/vault/00000000-0000-4000-8000-000000000000`)
-      .set(auth(owner))
-      .expect(404);
-    const missing = await rows({ entityType: 'TicketVault', action: 'EXPORT', outcome: 'FAILED' });
-    expect(missing).toHaveLength(1);
-    expect(missing[0].metadata).toMatchObject({ errorCode: 'VAULT_PDF_NOT_FOUND', reason: 'not_found' });
-  });
-
   it('action LAN déclarée par l app (reboot diagnostic en échec) : tracée en Diagnostic FAILED', async () => {
     await request(app.getHttpServer())
       .post(`/api/routers/${routerId}/events`)

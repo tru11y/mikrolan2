@@ -109,13 +109,6 @@ export class RemoteRouterService {
     throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.ROUTER_UNREACHABLE, `Routeur injoignable via le tunnel${lastError ? `: ${lastError.message}` : ''}`);
   }
 
-  async systemResource(routerId: string): Promise<ApiRow> {
-    const rows = await this.run(routerId, (c) =>
-      c.command(['/system/resource/print']),
-    );
-    return rows[0] ?? {};
-  }
-
   async reboot(routerId: string): Promise<void> {
     await this.run(routerId, (c) => c.command(['/system/reboot']));
   }

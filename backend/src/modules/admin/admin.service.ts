@@ -973,22 +973,6 @@ export class AdminService {
     return updated;
   }
 
-  async getInvoiceProofs(invoiceId: string) {
-    const invoice = await this.prisma.invoice.findUnique({
-      where: { id: invoiceId },
-      select: {
-        id: true,
-        amount: true,
-        status: true,
-        tenantId: true,
-        tenant: { select: { name: true } },
-        proofs: { orderBy: { createdAt: 'desc' } },
-      },
-    });
-    if (!invoice) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.INVOICE_NOT_FOUND, 'Facture introuvable');
-    return invoice;
-  }
-
   // ── Tickets SAV (vue admin) ───────────────────────────
 
   async listTickets(query: ListTicketsQueryDto): Promise<Page<unknown>> {
@@ -1283,38 +1267,6 @@ export class AdminService {
       month,
       ...data,
     }));
-  }
-
-  // ── Billing Audit (P0-07) ─────────────────────────────
-
-  async billingAudit() {
-    const now = new Date();
-    const ninetyDaysAgo = new Date(now.getTime() - 90 * DAY_MS);
-
-    const [expiredButActive, paidWithoutPro, stalePending] = await Promise.all([
-      this.prisma.subscription.findMany({
-        where: {
-          plan: SubscriptionPlan.PRO,
-          status: SubscriptionStatus.ACTIVE,
-          currentPeriodEnd: { lt: now },
-        },
-        select: { id: true, tenantId: true, currentPeriodEnd: true, tenant: { select: { name: true } } },
-      }),
-      this.prisma.$queryRaw<Array<{ id: string; tenantId: string; amount: number; paidAt: Date }>>`
-        SELECT i.id, i."tenantId", i.amount, i."paidAt"
-        FROM "Invoice" i
-        JOIN "Subscription" s ON s."tenantId" = i."tenantId"
-        WHERE i.status = 'PAID'
-          AND i."paidAt" > ${ninetyDaysAgo}
-          AND s.plan != 'PRO'
-      `,
-      this.prisma.invoice.findMany({
-        where: { status: 'PENDING', createdAt: { lt: ninetyDaysAgo } },
-        select: { id: true, tenantId: true, amount: true, createdAt: true, tenant: { select: { name: true } } },
-      }),
-    ]);
-
-    return { expiredButActive, paidWithoutPro, stalePending };
   }
 
   // ── Diagnostic Mode & Safe Reboot ─────────────────────
