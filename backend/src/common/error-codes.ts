@@ -13,6 +13,10 @@ export const ErrorCode = {
   AUTH_MFA_NOT_PENDING: 'AUTH_MFA_NOT_PENDING',
   AUTH_PASSWORD_REQUIRED: 'AUTH_PASSWORD_REQUIRED',
   AUTH_EMAIL_UNVERIFIED: 'AUTH_EMAIL_UNVERIFIED',
+  // Gate "e-mail vérifié" sur les actions sensibles : refusé tant que
+  // User.emailVerifiedAt est null (403). Distinct de AUTH_EMAIL_UNVERIFIED
+  // (401, e-mail non vérifié côté provider OAuth lors du login).
+  EMAIL_NOT_VERIFIED: 'EMAIL_NOT_VERIFIED',
   AUTH_EMAIL_REQUIRED: 'AUTH_EMAIL_REQUIRED',
   AUTH_NONCE_INVALID: 'AUTH_NONCE_INVALID',
   AUTH_UNSUPPORTED_METHOD: 'AUTH_UNSUPPORTED_METHOD',
