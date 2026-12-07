@@ -185,6 +185,40 @@ restent présents, mais plus de redondance). Vérifier les identifiants et droit
 profil `backup`, la connectivité S3, puis relancer `sudo systemctl start
 mikrolan-exports-backup.service` et confirmer un `s3=OK` dans le log.
 
+### Alerte si le backup est périmé (timer cassé / jamais lancé)
+
+L'`OnFailure=` ci-dessus ne se déclenche **que si le job tourne et échoue**. Si le timer
+est désactivé, cassé, ou que la machine n'allume plus le job, aucune alerte ne part alors
+que la copie hors-site se périme en silence. Un check side-car comble ce trou :
+
+- `mikrolan-exports-backup.sh` touche une **sentinelle de succès**
+  `/var/lib/mikrolan/backup-state/exports-backup.success` à chaque run réussi (SKIP
+  compris) — son `mtime` = date du dernier succès.
+- `mikrolan-backup-staleness-check.sh`, lancé **chaque heure**, lit ce `mtime`. Si la
+  sentinelle est absente ou plus vieille que `MAX_AGE_HOURS` (défaut **26 h** : cadence
+  quotidienne 03:30 + marge), il sort en code non nul → `OnFailure=` relaie l'alerte par
+  le **même** `mikrolan-backup-alert@.service` (journal `err` + ligne
+  `STALE exports-backup … backup-stale=FAIL` dans `/var/log/mikrolan-backup.log`). Il
+  n'interroge **pas** S3 (l'IAM `backup` est write-only) : le `mtime` local fait foi.
+
+Installation sur le VPS (une fois, root) :
+
+```bash
+sudo install -o root -g root -m 0750 backend/deploy/backup/mikrolan-backup-staleness-check.sh \
+  /usr/local/sbin/mikrolan-backup-staleness-check
+sudo install -D -m 644 systemd/mikrolan-backup-staleness-check.service /etc/systemd/system/mikrolan-backup-staleness-check.service
+sudo install -D -m 644 systemd/mikrolan-backup-staleness-check.timer   /etc/systemd/system/mikrolan-backup-staleness-check.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now mikrolan-backup-staleness-check.timer
+# Vérifier : échéance planifiée + premier run manuel (doit finir par backup-stale=OK)
+systemctl list-timers mikrolan-backup-staleness-check.timer
+sudo systemctl start mikrolan-backup-staleness-check.service && tail -n3 /var/log/mikrolan-backup.log
+```
+
+> Prérequis : réinstaller `mikrolan-exports-backup` (version qui écrit la sentinelle) et
+> le laisser réussir une fois, sinon le premier check alerte (sentinelle absente — c'est
+> le comportement voulu). Seuil ajustable via `MIKROLAN_BACKUP_MAX_AGE_HOURS`.
+
 ## RPO : passer de 24 h à quelques minutes (PITR) — à appliquer en prod
 
 La sauvegarde actuelle est **quotidienne** → RPO ≈ 24 h (jusqu'à une journée de

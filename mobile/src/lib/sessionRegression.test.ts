@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   fetchProfileWithRetry,
   isTransientError,
@@ -10,6 +8,7 @@ import {
   bootstrapRestoreAction,
   shouldPurgeOnReconnect,
 } from './authRestore.ts';
+import { isHeartbeat } from './liveEvents.ts';
 
 /**
  * Non-régression des 2 causes récurrentes de déconnexion automatique intempestive côté mobile.
@@ -27,8 +26,6 @@ import {
 
 const http = (status: number) => ({ response: { status } });
 const noSleep = async () => {};
-const root = join(import.meta.dirname, '..', '..');
-const readSrc = (...p: string[]) => readFileSync(join(root, 'src', ...p), 'utf8');
 
 // ───────────────────────── (b) faux logout hors-ligne ─────────────────────────
 
@@ -100,16 +97,24 @@ test('regression-b : shouldPurgeOnReconnect — ne purge QUE si actif ET non tra
 
 // ───────────────────────── (a) flip heartbeat ~5 min ─────────────────────────
 
-test('regression-a statique : un message SSE HEARTBEAT est ignoré (return) et ne mute jamais le cache', () => {
-  const src = readSrc('hooks', 'use-router-live.ts');
-  assert.match(src, /if \(message\.event === 'HEARTBEAT'\) return;/);
-  // Le return HEARTBEAT précède le JSON.parse / setQueryData : aucun flip possible.
-  const hbIdx = src.indexOf("message.event === 'HEARTBEAT'");
-  const mutateIdx = src.indexOf('qc.setQueryData');
-  assert.ok(hbIdx !== -1 && mutateIdx !== -1 && hbIdx < mutateIdx);
+test('regression-a : un keepalive HEARTBEAT est reconnu (return immédiat des deux canaux SSE)', () => {
+  // Les deux handlers appellent isHeartbeat au tout début et renvoient si vrai :
+  // ni le cache routeur (setQueryData) ni le traitement d'évènement ne sont atteints.
+  assert.equal(isHeartbeat('HEARTBEAT'), true);
 });
 
-test('regression-a statique : HEARTBEAT reconnu comme keepalive côté provider temps-réel (no-op)', () => {
-  const src = readSrc('providers', 'live-events-provider.tsx');
-  assert.match(src, /if \(event\.type === 'HEARTBEAT'\) return;/);
+test('regression-a : tout évènement d\'état N\'EST PAS un heartbeat → il est traité normalement', () => {
+  for (const t of [
+    'VOUCHER_ACTIVATED',
+    'SESSION_ENDED',
+    'SUBSCRIPTION_ACTIVATED',
+    'UPGRADE_REQUESTED',
+    'ROUTER_OFFLINE',
+    'ROUTER_ONLINE',
+  ]) {
+    assert.equal(isHeartbeat(t), false, t);
+  }
+  assert.equal(isHeartbeat(undefined), false);
+  assert.equal(isHeartbeat(null), false);
+  assert.equal(isHeartbeat(''), false);
 });

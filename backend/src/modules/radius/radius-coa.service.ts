@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { execFile } from 'node:child_process';
 import { Prisma, SessionStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { CryptoService } from '../../common/crypto/crypto.service';
 import type { AppConfig } from '../../config/configuration';
 
 /** Port standard CoA / Disconnect-Messages (RFC 5176). */
@@ -23,6 +24,7 @@ export class RadiusCoaService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly crypto: CryptoService,
     private readonly config: ConfigService<AppConfig, true>,
   ) {}
 
@@ -61,6 +63,7 @@ export class RadiusCoaService {
         router: {
           select: {
             localAddress: true,
+            radiusSecretEncrypted: true,
             remotePeer: { select: { wgIp: true } },
           },
         },
@@ -74,18 +77,20 @@ export class RadiusCoaService {
       );
       return;
     }
-    const secret = this.config.get('RADIUS_COA_SECRET', { infer: true });
-    if (!secret) {
-      this.logger.warn(`CoA enabled but RADIUS_COA_SECRET empty — skip ${label}`);
-      return;
-    }
-
     for (const session of sessions) {
       const nasIp = session.router.remotePeer?.wgIp ?? hostOf(session.router.localAddress);
       if (!nasIp) {
         this.logger.warn(`CoA no NAS address for ${label} — skip one session`);
         continue;
       }
+      // Chaque NAS a SON propre secret (Router.radiusSecretEncrypted, AES-256-GCM) :
+      // radclient doit signer le Disconnect avec le secret de CE routeur, sinon
+      // FreeRADIUS rejette le paquet. Pas de secret → on saute cette session.
+      if (!session.router.radiusSecretEncrypted) {
+        this.logger.warn(`CoA no secret for router ${label} nas=${nasIp} — skip one session`);
+        continue;
+      }
+      const secret = this.crypto.decrypt(session.router.radiusSecretEncrypted);
       const attrs = [
         `User-Name="${session.voucher.code}"`,
         ...(session.acctSessionId ? [`Acct-Session-Id="${session.acctSessionId}"`] : []),
