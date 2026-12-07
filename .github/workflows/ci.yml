@@ -17,6 +17,7 @@ jobs:
   backend:
     name: Backend — Lint / Type-check / Test
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend
@@ -45,8 +46,11 @@ jobs:
         env:
           NODE_ENV: test
 
+      # Suites e2e sous testcontainers (Postgres via Docker, dispo sur ubuntu-latest).
+      # --runInBand : DB partagée, pas de parallélisme entre suites. Bloquant pour le merge
+      # et donc pour le deploy (needs: [backend]).
       - name: E2E tests
-        run: npx jest --config test/jest-e2e.json --runInBand --ci
+        run: npm run test:e2e -- --ci
         env:
           NODE_ENV: test
 
