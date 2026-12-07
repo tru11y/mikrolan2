@@ -76,6 +76,10 @@ const envSchema = z.object({
   SMTP_PASS: z.string().default(''),
   SMTP_FROM: z.string().default('MikroLan <noreply@mikrolan.net>'),
   ALERT_EMAIL: z.string().email().or(z.literal('')).default(''),
+  // Seuil d'alerte (horaire) sur le backlog de peers WireGuard orphelins
+  // restants sur l'interface. Devrait rester à 0 (la boucle de réconciliation
+  // les purge en continu) ; au-delà, une alerte est émise sur ALERT_EMAIL.
+  WG_ORPHAN_ALERT_THRESHOLD: z.coerce.number().int().min(0).default(5),
 
   // ─── APK releases — S3 privé (désactivé si bucket ou région vide) ──
   // Credentials : chaîne par défaut AWS (AWS_ACCESS_KEY_ID/… ou profil).

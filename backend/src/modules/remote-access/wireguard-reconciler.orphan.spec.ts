@@ -108,3 +108,28 @@ describe('WireGuardReconciler — orphan peers', () => {
     expect(removePeer).not.toHaveBeenCalled();
   });
 });
+
+describe('WireGuardReconciler — countOrphans (observabilité)', () => {
+  it('compte les orphelins sans rien supprimer', async () => {
+    const { reconciler, removePeer } = build({
+      live: {
+        'orphan-a': { latestHandshake: 0 },
+        'orphan-b': { latestHandshake: 0 },
+        'known-key': { latestHandshake: 1 },
+      },
+      dbPeerKeys: new Set(['known-key']),
+    });
+    expect(await reconciler.countOrphans()).toBe(2);
+    expect(removePeer).not.toHaveBeenCalled();
+  });
+
+  it('retourne 0 quand WireGuard est désactivé (état indéterminé, pas de fausse alerte)', async () => {
+    const { reconciler, wg } = build({
+      enabled: false,
+      live: { 'orphan-key': { latestHandshake: 0 } },
+      dbPeerKeys: new Set(),
+    });
+    expect(await reconciler.countOrphans()).toBe(0);
+    expect(wg.livePeers).not.toHaveBeenCalled();
+  });
+});
