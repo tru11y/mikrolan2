@@ -8,7 +8,9 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  UseGuards,
 } from '@nestjs/common';
+import { EmailVerifiedGuard } from '../../common/guards/email-verified.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { UserRole } from '@prisma/client';
@@ -32,6 +34,7 @@ export class RoutersController {
 
   @Post()
   @Roles(UserRole.ADMIN)
+  @UseGuards(EmailVerifiedGuard)
   create(@Body(new ZodValidationPipe(createRouterSchema)) dto: CreateRouterDto) {
     return this.routers.create(dto);
   }
