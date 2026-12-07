@@ -1,4 +1,4 @@
-import { VoucherStatus, SessionStatus } from '@prisma/client';
+import { VoucherStatus } from '@prisma/client';
 import { MetricsService } from './metrics.service';
 import * as tenantCtx from '../../common/context/tenant-context';
 
@@ -132,64 +132,6 @@ describe('MetricsService.summary', () => {
     await expect(buildService().summary({ period: '30d' })).rejects.toThrow(
       'Contexte tenant manquant',
     );
-  });
-});
-
-describe('MetricsService.recentClients', () => {
-  it('returns recent redeemed vouchers with online flag', async () => {
-    const service = buildService();
-    const now = new Date();
-    mockPrisma.voucher.findMany.mockResolvedValue([
-      {
-        id: 'v1',
-        code: 'ABC123',
-        status: VoucherStatus.ACTIVE,
-        usedAt: now,
-        plan: { name: '1h', priceXof: 200 },
-        router: { identity: 'R1', alias: null },
-        sessions: [
-          {
-            macAddress: 'AA:BB:CC',
-            ipAddress: '10.0.0.1',
-            status: SessionStatus.ACTIVE,
-            lastSeenAt: now,
-            startedAt: now,
-          },
-        ],
-      },
-    ]);
-
-    const result = await service.recentClients({ limit: 10 });
-    expect(result[0].online).toBe(true);
-    expect(result[0].routerName).toBe('R1');
-  });
-
-  it('online is false when lastSeenAt > 3 min ago', async () => {
-    const service = buildService();
-    const old = new Date(Date.now() - 5 * 60 * 1000);
-    mockPrisma.voucher.findMany.mockResolvedValue([
-      {
-        id: 'v1',
-        code: 'XYZ',
-        status: VoucherStatus.USED,
-        usedAt: old,
-        plan: { name: '1h', priceXof: 200 },
-        router: { identity: 'R1', alias: 'MyRouter' },
-        sessions: [
-          {
-            macAddress: null,
-            ipAddress: null,
-            status: SessionStatus.ACTIVE,
-            lastSeenAt: old,
-            startedAt: old,
-          },
-        ],
-      },
-    ]);
-
-    const result = await service.recentClients({ limit: 10 });
-    expect(result[0].online).toBe(false);
-    expect(result[0].routerName).toBe('MyRouter');
   });
 });
 

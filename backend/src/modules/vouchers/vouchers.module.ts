@@ -3,15 +3,12 @@ import { VouchersController } from './vouchers.controller';
 import { VouchersGlobalController } from './vouchers-global.controller';
 import { VoucherService } from './voucher.service';
 import { VoucherSearchService } from './voucher-search.service';
-import { TicketVaultService } from './ticket-vault.service';
 import { VoucherExpiryCron } from './voucher-expiry.cron';
 import { RemoteAccessModule } from '../remote-access/remote-access.module';
-import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 
 @Module({
-  imports: [RemoteAccessModule, SubscriptionsModule],
+  imports: [RemoteAccessModule],
   controllers: [VouchersController, VouchersGlobalController],
-  providers: [VoucherService, VoucherSearchService, TicketVaultService, VoucherExpiryCron],
-  exports: [TicketVaultService],
+  providers: [VoucherService, VoucherSearchService, VoucherExpiryCron],
 })
 export class VouchersModule {}

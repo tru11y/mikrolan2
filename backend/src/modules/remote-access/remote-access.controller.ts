@@ -73,11 +73,6 @@ export class RemoteAccessController {
     return this.remote.status(id);
   }
 
-  @Get('system-resource')
-  systemResource(@Param('id', ParseUUIDPipe) id: string) {
-    return this.remoteRouter.systemResource(id);
-  }
-
   @Post('provision')
   @Roles(UserRole.ADMIN)
   @HttpCode(200)
@@ -117,16 +112,6 @@ export class RemoteAccessController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.remote.closeAccess(id, user.userId);
-  }
-
-  @Post('revoke')
-  @Roles(UserRole.ADMIN)
-  @HttpCode(200)
-  revoke(
-    @CurrentUser() user: TenantContext,
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    return this.remote.revoke(id, user.userId);
   }
 
   @Post('activate')

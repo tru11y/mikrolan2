@@ -16,7 +16,6 @@ describe('Matrice d’autorisation par rôle (e2e)', () => {
   let app: NestFastifyApplication;
   const tokens: Record<string, string> = {};
   let routerA: string;
-  let batchA: string;
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -51,8 +50,6 @@ describe('Matrice d’autorisation par rôle (e2e)', () => {
       data: { tenantId: userA.tenantId, routerId: router2.id, name: '1H', slug: '1h', durationMinutes: 60, sharedUsers: 1, priceXof: 500 },
     });
     await prisma.voucher.create({ data: { tenantId: userA.tenantId, planId: plan2.id, routerId: router2.id, code: 'OTHER1', password: 'x', mikrotikId: '*2' } });
-    const batch = await prisma.voucherBatch.create({ data: { tenantId: userA.tenantId, planId: plan.id, routerId: routerA, quantity: 1 } });
-    batchA = batch.id;
   }, 120_000);
 
   afterAll(async () => {
@@ -65,18 +62,14 @@ describe('Matrice d’autorisation par rôle (e2e)', () => {
     `/api/routers/${routerA}/plans`,
     `/api/routers/${routerA}/sessions`,
     `/api/routers/${routerA}/hotspot/user-profiles`,
-    `/api/routers/${routerA}/hotspot/servers`,
     `/api/routers/${routerA}/hotspot/ip-bindings`,
     `/api/routers/${routerA}/hotspot/internet-sharing`,
     `/api/routers/${routerA}/hotspot/settings`,
     `/api/routers/${routerA}/remote`,
-    `/api/routers/${routerA}/remote/system-resource`,
-    `/api/routers/${routerA}/vouchers/batches/${batchA}/vault`,
     '/api/subscriptions/me',
     '/api/subscriptions/invoices',
     '/api/subscriptions/payment-info',
     '/api/analytics/overview',
-    '/api/accounting/revenue/by-period',
     '/api/support/tickets',
   ];
 
@@ -90,8 +83,8 @@ describe('Matrice d’autorisation par rôle (e2e)', () => {
     for (const p of paths()) expect([p, await status(p)]).toEqual([p, 401]);
   });
 
-  it('TICKET_VERIFIER est bien refusé (403) sur les revenus et l’état système du routeur', async () => {
-    for (const p of ['/api/analytics/overview', '/api/accounting/revenue/by-period', `/api/routers/${routerA}/remote/system-resource`]) {
+  it('TICKET_VERIFIER est bien refusé (403) sur les revenus du routeur', async () => {
+    for (const p of ['/api/analytics/overview']) {
       expect([p, await status(p, tokens.verifier)]).toEqual([p, 403]);
     }
   });
@@ -104,28 +97,13 @@ describe('Matrice d’autorisation par rôle (e2e)', () => {
     }
   });
 
-  it('IDOR /vouchers/lookup : un code d’un autre tenant n’est jamais trouvé, ni sur son routeur ni sur le nôtre', async () => {
-    const prisma = app.get(PrismaService);
-    const userB = await prisma.user.findFirstOrThrow({ where: { email: { startsWith: 'az-b-' } } });
-    const routerB = await prisma.router.create({ data: { tenantId: userB.tenantId, identity: `azb-${Date.now()}` } });
-    const planB = await prisma.plan.create({
-      data: { tenantId: userB.tenantId, routerId: routerB.id, name: '1H', slug: '1h', durationMinutes: 60, sharedUsers: 1, priceXof: 500 },
-    });
-    await prisma.voucher.create({ data: { tenantId: userB.tenantId, planId: planB.id, routerId: routerB.id, code: 'IDORB1', password: 'x', mikrotikId: '*1' } });
-    const ask = (router: string, token: string) =>
-      request(app.getHttpServer()).get(`/api/routers/${router}/vouchers/lookup?code=IDORB1`).set('Authorization', `Bearer ${token}`);
-    expect((await ask(routerB.id, tokens.otherTenant)).status).toBe(200); // contrôle : le propriétaire le trouve
-    expect((await ask(routerB.id, tokens.owner)).status).toBe(404);
-    expect((await ask(routerA, tokens.owner)).status).toBe(404);
-  });
-
   const EX_GAP = [
     '/api/routers', // liste
     '/api/subscriptions/me', '/api/subscriptions/invoices', '/api/subscriptions/payment-info',
     '/api/support/tickets',
   ];
 
-  it('ÉCART CORRIGÉ : le vendeur reçoit 403 sur routeurs, forfaits, sessions, hotspot, remote, coffre PDF, facturation, support, analytics', async () => {
+  it('ÉCART CORRIGÉ : le vendeur reçoit 403 sur routeurs, forfaits, sessions, hotspot, remote, facturation, support, analytics', async () => {
     const leaks: string[] = [];
     for (const p of [...paths(), ...EX_GAP]) {
       const code = await status(p, tokens.verifier);

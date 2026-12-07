@@ -9,22 +9,14 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
-  Req,
   Res,
 } from '@nestjs/common';
-import { Throttle } from '@nestjs/throttler';
-import { BusinessException } from '../../common/exceptions/business.exception';
-import { ErrorCode } from '../../common/error-codes';
-import { AuditAction, UserRole, VoucherStatus } from '@prisma/client';
-import { FastifyReply, FastifyRequest } from 'fastify';
+import { UserRole, VoucherStatus } from '@prisma/client';
+import { FastifyReply } from 'fastify';
 import { Roles } from '../../common/decorators/roles.decorator';
-import { NoEnvelope } from '../../common/decorators/no-envelope.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
-import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { IdempotencyKey } from '../../common/decorators/idempotency-key.decorator';
-import { TenantContext } from '../../common/context/tenant-context';
 import { VoucherService } from './voucher.service';
-import { TicketVaultService } from './ticket-vault.service';
 import { VoucherSearchService } from './voucher-search.service';
 import { voucherSearchQuerySchema, type VoucherSearchQuery } from './dto/voucher-search.schemas';
 import {
@@ -40,7 +32,6 @@ import {
 export class VouchersController {
   constructor(
     private readonly vouchers: VoucherService,
-    private readonly vault: TicketVaultService,
     private readonly search: VoucherSearchService,
   ) {}
 
@@ -129,22 +120,6 @@ export class VouchersController {
     return this.search.reprint(id, voucherId);
   }
 
-  // Point lookup by code — used at the counter to verify a ticket without
-  // depending on the recent-only `list()` cap. Must stay above `:voucherId`
-  // routes so "lookup" isn't parsed as a voucher id. TICKET_VERIFIER is
-  // explicitly refused here: that role must use /ticket-verification/verify.
-  // Lookup par code = surface d'énumération (deviner un code ticket). On
-  // resserre sous la limite globale (100/min) sans gêner un usage comptoir.
-  @Get('lookup')
-  @Throttle({ default: { limit: 30, ttl: 60_000 } })
-  @Roles(UserRole.MEMBER)
-  lookup(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Query('code') code: string,
-  ) {
-    return this.vouchers.lookupByCode(id, (code ?? '').trim());
-  }
-
   @Get('batches/:batchId/deletion-preview')
   @Roles(UserRole.ADMIN)
   previewBatchDeletion(@Param('batchId', ParseUUIDPipe) batchId: string) {
@@ -183,51 +158,6 @@ export class VouchersController {
   @Roles(UserRole.ADMIN)
   remove(@Param('voucherId', ParseUUIDPipe) voucherId: string) {
     return this.vouchers.remove(voucherId);
-  }
-
-  @Post('batches/:batchId/vault')
-  @Roles(UserRole.ADMIN)
-  @HttpCode(201)
-  async uploadBatchPdf(
-    @CurrentUser() user: TenantContext,
-    @Param('batchId', ParseUUIDPipe) batchId: string,
-    @Req() req: FastifyRequest,
-  ) {
-    try {
-      const data = await req.file();
-      if (!data) throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.FILE_REQUIRED, 'Fichier PDF requis.');
-      if (data.mimetype !== 'application/pdf') {
-        throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.FILE_TYPE_UNSUPPORTED, 'Seuls les fichiers PDF sont acceptés.');
-      }
-      const buffer = await data.toBuffer();
-      if (buffer.length > 10 * 1024 * 1024) {
-        throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.FILE_TOO_LARGE, 'Le fichier ne doit pas dépasser 10 Mo.');
-      }
-      return await this.vault.store(user.tenantId, batchId, buffer, data.filename);
-    } catch (err) {
-      if (err instanceof BusinessException && err.errorCode !== ErrorCode.VAULT_UPLOAD_FAILED) {
-        await this.vault.traceFailure(user.tenantId, AuditAction.CREATE, batchId, err, { batchId });
-      }
-      throw err;
-    }
-  }
-
-  @Get('batches/:batchId/vault')
-  listBatchPdfs(@Param('batchId', ParseUUIDPipe) batchId: string) {
-    return this.vault.listByBatch(batchId);
-  }
-
-  @Get('vault/:vaultId')
-  @NoEnvelope() // StreamableFile must reach Nest's Fastify reply undecorated
-  async downloadPdf(
-    @CurrentUser() user: TenantContext,
-    @Param('vaultId', ParseUUIDPipe) vaultId: string,
-    @Res({ passthrough: true }) res: FastifyReply,
-  ) {
-    const file = await this.vault.download(vaultId, user.tenantId);
-    res.header('Content-Type', 'application/pdf');
-    res.header('Content-Disposition', `attachment; filename="${file.fileName}"`);
-    return file;
   }
 
   private asStatus(value?: string): VoucherStatus | undefined {

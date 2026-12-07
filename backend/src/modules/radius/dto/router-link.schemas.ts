@@ -26,8 +26,3 @@ export const addMembersSchema = z.object({
   routerIds: z.array(z.string().uuid()).min(1).max(50),
 });
 export type AddMembersDto = z.infer<typeof addMembersSchema>;
-
-export const setAuthModeSchema = z.object({
-  authMode: z.nativeEnum(RouterLinkAuthMode),
-});
-export type SetAuthModeDto = z.infer<typeof setAuthModeSchema>;

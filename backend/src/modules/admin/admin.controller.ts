@@ -260,11 +260,6 @@ export class AdminController {
 
   // ── Validation / rejet de facture ─────────────────────
 
-  @Get('invoices/:id/proofs')
-  getInvoiceProofs(@Param('id', ParseUUIDPipe) id: string) {
-    return this.admin.getInvoiceProofs(id);
-  }
-
   @Post('invoices/:id/validate')
   @HttpCode(200)
   validateInvoice(
@@ -415,12 +410,5 @@ export class AdminController {
     @Query(new ZodValidationPipe(revenueHistoryQuerySchema)) query: RevenueHistoryQueryDto,
   ) {
     return this.admin.revenueHistory(query.months);
-  }
-
-  // ── Billing audit (P0-07) ─────────────────────────────
-
-  @Get('billing-audit')
-  billingAudit() {
-    return this.admin.billingAudit();
   }
 }

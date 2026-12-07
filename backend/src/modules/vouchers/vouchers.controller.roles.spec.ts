@@ -12,7 +12,6 @@ describe('voucher endpoints — @Roles hardening (lot 2)', () => {
     ['global verify', VouchersGlobalController.prototype.verify, 'verify'],
     ['list', VouchersController.prototype.list, 'list'],
     ['batches', VouchersController.prototype.batches, 'batches'],
-    ['lookup', VouchersController.prototype.lookup, 'lookup'],
   ];
 
   it.each(cases)('%s requires MEMBER (TICKET_VERIFIER refused)', (_label, handler) => {

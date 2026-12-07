@@ -200,43 +200,6 @@ describe('VoucherService', () => {
     });
   });
 
-  describe('lookupByCode', () => {
-    it('returns voucher with plan for a valid code', async () => {
-      const { service, prisma } = makeService();
-      prisma.voucher.findFirst.mockResolvedValue(VOUCHER_ROW);
-
-      const result = await service.lookupByCode('router-1', 'ABCD1234');
-
-      expect(result.code).toBe('ABCD1234');
-      expect(result.plan.name).toBe('1h WiFi');
-    });
-
-    it('throws NotFoundException for unknown code', async () => {
-      const { service, prisma } = makeService();
-      prisma.voucher.findFirst.mockResolvedValue(null);
-
-      await expect(
-        service.lookupByCode('router-1', 'UNKNOWN'),
-      ).rejects.toMatchObject({ status: 404 });
-    });
-
-    it('reconnait un code émis sur un routeur LIÉ (même lien RADIUS actif)', async () => {
-      const { service, prisma } = makeService();
-      // router-1 est membre d'un lien actif avec router-2 (tickets partagés).
-      prisma.routerLinkMember.findMany
-        .mockResolvedValueOnce([{ linkId: 'link-1' }]) // appartenance de router-1
-        .mockResolvedValueOnce([{ routerId: 'router-1' }, { routerId: 'router-2' }]); // membres du lien
-      prisma.voucher.findFirst.mockResolvedValue(VOUCHER_ROW);
-
-      await service.lookupByCode('router-1', 'ABCD1234');
-
-      // La recherche porte sur TOUS les routeurs du lien, pas le seul router-1.
-      expect(prisma.voucher.findFirst.mock.calls[0][0].where.routerId).toEqual({
-        in: ['router-1', 'router-2'],
-      });
-    });
-  });
-
   describe('revoke', () => {
     it('throws BadRequestException if already revoked', async () => {
       const { service, prisma } = makeService();

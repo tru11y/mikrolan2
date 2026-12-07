@@ -75,11 +75,6 @@ export class HotspotController {
     return this.hotspot.listInterfaces(id);
   }
 
-  @Get('servers')
-  listServers(@Param('id', ParseUUIDPipe) id: string) {
-    return this.hotspot.listServers(id);
-  }
-
   @Get('ip-bindings')
   listIpBindings(@Param('id', ParseUUIDPipe) id: string) {
     return this.hotspot.listIpBindings(id);

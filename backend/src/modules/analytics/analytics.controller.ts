@@ -3,7 +3,6 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AnalyticsService } from './analytics.service';
-import { ForecastService } from './forecast/forecast.service';
 import {
   overviewQuerySchema,
   routersQuerySchema,
@@ -18,20 +17,11 @@ import {
   type TrafficQueryDto,
   type SessionStatsQueryDto,
 } from './dto/analytics.schemas';
-import {
-  forecastQuerySchema,
-  forecastTrafficQuerySchema,
-  type ForecastQueryDto,
-  type ForecastTrafficQueryDto,
-} from './forecast/forecast.schemas';
 
 @Roles(UserRole.MEMBER)
 @Controller('analytics')
 export class AnalyticsController {
-  constructor(
-    private readonly analytics: AnalyticsService,
-    private readonly forecastService: ForecastService,
-  ) {}
+  constructor(private readonly analytics: AnalyticsService) {}
 
   @Get('overview')
   overview(@Query(new ZodValidationPipe(overviewQuerySchema)) query: OverviewQueryDto) {
@@ -64,30 +54,5 @@ export class AnalyticsController {
   @Get('traffic')
   traffic(@Query(new ZodValidationPipe(trafficQuerySchema)) query: TrafficQueryDto) {
     return this.analytics.traffic(query);
-  }
-
-  @Get('forecast')
-  forecast(@Query(new ZodValidationPipe(forecastQuerySchema)) query: ForecastQueryDto) {
-    return this.forecastService.forecast(query);
-  }
-
-  @Get('forecast/traffic')
-  forecastTraffic(@Query(new ZodValidationPipe(forecastTrafficQuerySchema)) query: ForecastTrafficQueryDto) {
-    return this.forecastService.forecastTraffic(query.routerId);
-  }
-
-  @Get('forecast/routers')
-  forecastRouters() {
-    return this.forecastService.forecastRouters();
-  }
-
-  @Get('forecast/plans')
-  forecastPlans() {
-    return this.forecastService.forecastPlans();
-  }
-
-  @Get('insights')
-  insights() {
-    return this.forecastService.insights();
   }
 }

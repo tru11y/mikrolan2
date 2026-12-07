@@ -191,56 +191,6 @@ export class RemoteAccessService {
     };
   }
 
-  revoke(routerId: string, actorId: string) {
-    return this.eventLog.guard({ action: AuditAction.REVOKE, entityType: 'Router', entityId: routerId, actor: { userId: actorId } }, () => this.revokeInner(routerId, actorId));
-  }
-
-  private async revokeInner(routerId: string, actorId: string) {
-    const tenantId = getTenantContext()?.tenantId;
-    const peer = await this.prisma.remotePeer.findFirst({ where: { routerId } });
-    if (!peer) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.REMOTE_ACCESS_NOT_FOUND, 'Aucun accès à distance actif pour ce routeur.');
-
-    // Coupe les sessions tunnel vivantes + base avant de retirer le peer WG.
-    this.tunnelRegistry.closeByPeer(peer.id, RemoteTunnelCloseReason.REVOKED);
-    await this.tunnel.revokeOpenSessions(peer.id, RemoteTunnelCloseReason.REVOKED);
-
-    let wgRemovalFailure: Prisma.InputJsonObject | null = null;
-    try {
-      await this.wg.removePeer(peer.wgPublicKey);
-      await this.wg.removeDnat(peer.wgIp, peer.allocatedPort, {
-        webfigPort: peer.webfigPort,
-        sshPort: peer.sshPort,
-        winboxPort: peer.winboxPort,
-      }, peer.accessSourceIp);
-    } catch (err) {
-      this.logger.warn(`WireGuard peer removal failed (proceeding with DB revocation): ${err instanceof Error ? err.message : err}`);
-      wgRemovalFailure = { ...describeFailure(err), errorCode: ErrorCode.WG_PEER_REMOVAL_FAILED };
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.remotePeer.update({
-        where: { id: peer.id },
-        data: {
-          status: RemotePeerStatus.REVOKED,
-          revokedAt: new Date(),
-          accessOpenUntil: null,
-          accessSourceIp: null,
-        },
-      });
-      await tx.router.update({
-        where: { id: routerId },
-        data: { mode: ManagementMode.LOCAL },
-      });
-    });
-
-    if (wgRemovalFailure) {
-      await this.eventLog.warning(AuditAction.REVOKE, 'Router', routerId, wgRemovalFailure, { tenantId, userId: actorId });
-    } else {
-      await this.audit(tenantId, actorId, AuditAction.REVOKE, routerId, {});
-    }
-    return { revoked: true };
-  }
-
   activate(routerId: string, actorId: string) {
     return this.eventLog.guard(
       { action: AuditAction.ACTIVATE, entityType: 'Router', entityId: routerId, actor: { userId: actorId } },

@@ -9,7 +9,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { RevenueService, type RevenueDataQuality } from '../revenue/revenue.service';
 import { getTenantContext } from '../../common/context/tenant-context';
-import type { ClientsQueryDto, MetricsQueryDto } from './dto/metrics.schemas';
+import type { MetricsQueryDto } from './dto/metrics.schemas';
 
 export interface PlanBreakdown {
   planId: string;
@@ -26,19 +26,6 @@ export interface PlanBreakdown {
   unknownSalesCount: number;
   invalidSourceCount: number;
   dataQuality: RevenueDataQuality;
-}
-
-export interface RecentClient {
-  voucherId: string;
-  code: string;
-  status: VoucherStatus;
-  planName: string;
-  priceXof: number;
-  routerName: string;
-  redeemedAt: string | null;
-  macAddress: string | null;
-  ipAddress: string | null;
-  online: boolean;
 }
 
 export interface MetricsSummary {
@@ -83,12 +70,6 @@ export interface OperationalHealth {
 
 /** Un paiement SasPay encore PENDING au-delà de ce délai est considéré potentiellement bloqué. */
 const STALE_PAYMENT_MS = 15 * 60 * 1000;
-
-// A LOCAL router's Session rows only get reconciled when the app polls it
-// over the LAN (no server→router push possible on a private network) — a
-// client who left can stay `status: ACTIVE` in DB until the next poll. Past
-// this window we no longer call it "online", regardless of the DB status.
-const ONLINE_FRESHNESS_MS = 3 * 60 * 1000;
 
 function periodStart(period: MetricsQueryDto['period']): Date {
   const now = new Date();
@@ -244,60 +225,5 @@ export class MetricsService {
       activeRemotePeers,
       calculatedAt: now.toISOString(),
     };
-  }
-
-  /**
-   * Recent clients = redeemed vouchers (USED/ACTIVE) with their live session
-   * data, derived from existing rows (no customer entity). Tenant-scoped via
-   * findMany.
-   */
-  async recentClients(query: ClientsQueryDto): Promise<RecentClient[]> {
-    const vouchers = await this.prisma.voucher.findMany({
-      where: {
-        status: { in: [VoucherStatus.USED, VoucherStatus.ACTIVE] },
-        ...(query.routerId ? { routerId: query.routerId } : {}),
-      },
-      orderBy: { updatedAt: 'desc' },
-      take: query.limit,
-      select: {
-        id: true,
-        code: true,
-        status: true,
-        usedAt: true,
-        plan: { select: { name: true, priceXof: true } },
-        router: { select: { identity: true, alias: true } },
-        sessions: {
-          select: {
-            macAddress: true,
-            ipAddress: true,
-            status: true,
-            lastSeenAt: true,
-            startedAt: true,
-          },
-          orderBy: { startedAt: 'desc' },
-        },
-      },
-    });
-
-    const now = Date.now();
-    return vouchers.map((v) => {
-      // Une session active prime sur l'historique ; sinon la plus récente.
-      const session =
-        v.sessions.find((s) => s.status === SessionStatus.ACTIVE) ?? v.sessions[0] ?? null;
-      const seenAt = session?.lastSeenAt ?? session?.startedAt ?? null;
-      const fresh = !!seenAt && now - seenAt.getTime() <= ONLINE_FRESHNESS_MS;
-      return {
-        voucherId: v.id,
-        code: v.code,
-        status: v.status,
-        planName: v.plan.name,
-        priceXof: v.plan.priceXof,
-        routerName: v.router.alias || v.router.identity,
-        redeemedAt: v.usedAt ? v.usedAt.toISOString() : null,
-        macAddress: session?.macAddress ?? null,
-        ipAddress: session?.ipAddress ?? null,
-        online: session?.status === SessionStatus.ACTIVE && fresh,
-      };
-    });
   }
 }

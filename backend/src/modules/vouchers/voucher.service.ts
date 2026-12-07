@@ -876,29 +876,6 @@ export class VoucherService {
     return [...new Set([routerId, ...peers.map((p) => p.routerId)])];
   }
 
-  async lookupByCode(routerId: string, code: string) {
-    const voucher = await this.prisma.voucher.findFirst({
-      where: {
-        routerId: { in: await this.linkedRouterIds(routerId) },
-        code: { equals: code, mode: 'insensitive' },
-      },
-      select: {
-        ...VOUCHER_PUBLIC,
-        plan: {
-          select: { id: true, name: true, priceXof: true, durationMinutes: true },
-        },
-      },
-    });
-    if (!voucher) {
-      throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.VOUCHER_NOT_FOUND, 'Ce code n\'a pas été émis pour ce routeur.');
-    }
-    // Ne jamais exposer `password` via ce lookup (role MEMBER) : la réimpression
-    // du secret passe par le flux `reprint` journalisé (OWNER). L'appelant connaît
-    // déjà le code, qui suffit à identifier le ticket.
-    const { password: _password, ...rest } = voucher;
-    return toPublicVoucher(rest);
-  }
-
   async verifyVoucherForOperator(dto: VerifyVoucherDto) {
     // Tickets partagés : un code émis sur un routeur lié (même lien RADIUS actif)
     // est reconnu ici. Sans ça, verify filtrait sur le routeur exact → « code
