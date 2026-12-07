@@ -22,6 +22,15 @@ uniquement, pas de pièces jointes binaires), notifications, releaseDownloads.
 **Jamais inclus** : hash de mot de passe, secret TOTP, refresh tokens,
 credentials RouterOS/RADIUS chiffrés (`credEncrypted`).
 
+## Rétention / purge automatique
+
+`RgpdRetentionCron.purgeExpiredExports()` (cron quotidien `15 4 * * *`) supprime
+du dossier `TENANT_EXPORT_DIR` chaque export `tenant-*.json.enc` dont la date de
+modification dépasse `RGPD_EXPORT_RETENTION_DAYS` jours (défaut `30`), ainsi que
+son sidecar `.sha256`. Minimisation / limitation de conservation RGPD. Chaque
+exécution logue le nombre de fichiers supprimés et les octets libérés. Les
+erreurs sont gérées fichier par fichier et n'interrompent pas la purge.
+
 ## Clé de chiffrement
 
 La clé est `ROUTER_CRED_KEY` (64 caractères hex = 32 octets), lue via

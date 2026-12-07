@@ -6,8 +6,10 @@ import {
   HttpCode,
   Patch,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { EmailVerifiedGuard } from '../../common/guards/email-verified.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { AlwaysAllowed } from '../../common/decorators/always-allowed.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -159,7 +161,8 @@ export class AuthController {
   @Public()
   @Post('verify-email')
   @HttpCode(200)
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  // Anti-brute-force du code de vérification : 10 tentatives / 15 min.
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
   verifyEmail(@Body(new ZodValidationPipe(verifyEmailSchema)) dto: VerifyEmailDto) {
     return this.auth.verifyEmail(dto);
   }
@@ -167,7 +170,8 @@ export class AuthController {
   @Public()
   @Post('resend-verification')
   @HttpCode(200)
-  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  // Anti-abus d'envoi d'e-mails : limite stricte 3 renvois / 15 min.
+  @Throttle({ default: { limit: 3, ttl: 900_000 } })
   resendVerification(
     @Body(new ZodValidationPipe(resendVerificationSchema)) dto: ResendVerificationDto,
   ) {
@@ -266,6 +270,7 @@ export class AuthController {
 
   @Delete('me')
   @HttpCode(200)
+  @UseGuards(EmailVerifiedGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   deleteAccount(
     @CurrentUser() user: TenantContext,

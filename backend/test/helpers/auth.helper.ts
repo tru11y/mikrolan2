@@ -10,6 +10,12 @@ export async function signupUser(
     tenantName: string;
     email: string;
     password: string;
+    /**
+     * Par défaut l'e-mail est marqué vérifié pour que les helpers d'e2e
+     * passent l'EmailVerifiedGuard (actions sensibles). Mettre à false pour
+     * tester explicitement le gate sur un compte non vérifié.
+     */
+    emailVerified: boolean;
   }> = {},
 ) {
   const payload = {
@@ -23,7 +29,22 @@ export async function signupUser(
     .post('/api/auth/signup')
     .send(payload)
     .expect(201);
+  if (overrides.emailVerified !== false) {
+    await verifyUserEmail(app, payload.email);
+  }
   return { ...res.body.data, ...payload };
+}
+
+/** Marque l'e-mail d'un utilisateur comme vérifié directement en base. */
+export async function verifyUserEmail(
+  app: NestFastifyApplication,
+  email: string,
+) {
+  const prisma = app.get(PrismaService);
+  await prisma.user.update({
+    where: { email },
+    data: { emailVerifiedAt: new Date() },
+  });
 }
 
 export async function loginUser(

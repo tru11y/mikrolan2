@@ -23,13 +23,25 @@ readonly EXPORT_DIR="/var/lib/mikrolan/exports"
 readonly S3_BUCKET="mikrolan-backups"
 readonly S3_PREFIX="exports/"
 readonly LOG_FILE="/var/log/mikrolan-backup.log"
+# Sentinelle de dernier succès : son mtime sert de base à mikrolan-backup-staleness-check
+# (détecte un timer cassé/désactivé, cas qu'aucun OnFailure= ne couvre car le job ne tourne
+# même plus). Écrite à chaque run réussi, SKIP compris (le job s'est terminé sans erreur).
+readonly STATE_DIR="/var/lib/mikrolan/backup-state"
+readonly SUCCESS_SENTINEL="${STATE_DIR}/exports-backup.success"
 readonly AWS_PROFILE_NAME="backup"
 readonly AWS_CREDENTIALS="/home/ubuntu/.aws/credentials"
 readonly AWS_CONFIG="/home/ubuntu/.aws/config"
-readonly START_EPOCH="$(/usr/bin/date +%s)"
+START_EPOCH="$(/usr/bin/date +%s)"
+readonly START_EPOCH
 
 log() {
   /usr/bin/printf '%s %s\n' "$(/usr/bin/date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "${LOG_FILE}"
+}
+
+# Horodate la sentinelle de dernier succès (mtime = date de ce run réussi).
+mark_success() {
+  /bin/mkdir -p "${STATE_DIR}"
+  /usr/bin/date -u +%Y-%m-%dT%H:%M:%SZ > "${SUCCESS_SENTINEL}"
 }
 
 log "START exports-backup"
@@ -37,6 +49,7 @@ log "START exports-backup"
 # Dossier absent (aucun export encore produit) : rien à faire, ce n'est pas une erreur.
 if [ ! -d "${EXPORT_DIR}" ]; then
   log "SKIP exports-backup dir_missing=${EXPORT_DIR}"
+  mark_success
   exit 0
 fi
 
@@ -54,4 +67,5 @@ fi
 END_EPOCH="$(/usr/bin/date +%s)"
 DURATION=$(( END_EPOCH - START_EPOCH ))
 
+mark_success
 log "OK exports-backup dir=${EXPORT_DIR} dest=s3://${S3_BUCKET}/${S3_PREFIX} duration=${DURATION}s s3=OK"
