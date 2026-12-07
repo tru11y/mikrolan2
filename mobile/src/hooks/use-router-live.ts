@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { api, getApiBaseUrl, getAuthTokens, type RouterLiveData } from '@/src/lib/api';
 import { openSse, type SseConnection } from '@/src/lib/sse';
 import { reportSilent } from '@/src/lib/report';
+import { isHeartbeat } from '@/src/lib/liveEvents';
 import { mergeEvent, type RouterLiveEventPayload } from './router-live-merge';
 
 /**
@@ -76,7 +77,7 @@ export function useRouterLive(routerId: string | undefined, enabled: boolean) {
           setSseDegraded(false);
         },
         onMessage: (message) => {
-          if (message.event === 'HEARTBEAT') return;
+          if (isHeartbeat(message.event)) return;
           try {
             const event = JSON.parse(message.data) as RouterLiveEventPayload;
             qc.setQueryData<RouterLiveData | undefined>(['router-live', routerId], (prev) => mergeEvent(prev, event));
