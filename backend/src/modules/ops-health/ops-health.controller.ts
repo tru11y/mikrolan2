@@ -7,6 +7,7 @@ import { OpsHealthService } from './ops-health.service';
 import { WgAlertHealthService } from './wg-alert-health';
 import { AuthEventsService } from '../auth/auth-events.service';
 import { RuntimeHealthService } from './runtime-health';
+import { RadiusCoaService } from '../radius/radius-coa.service';
 
 @Controller('admin/system-health')
 @Roles(UserRole.SUPER_ADMIN)
@@ -18,6 +19,7 @@ export class OpsHealthController {
     private readonly wgAlerts: WgAlertHealthService,
     private readonly authEvents: AuthEventsService,
     private readonly runtime: RuntimeHealthService,
+    private readonly coa: RadiusCoaService,
   ) {}
 
   @Get()
@@ -28,6 +30,13 @@ export class OpsHealthController {
       this.wgAlerts.snapshot(),
       this.authEvents.metrics(),
     ]);
-    return { expiry, routers, wgAlerts, authSessions, runtime: this.runtime.snapshot() };
+    return {
+      expiry,
+      routers,
+      wgAlerts,
+      authSessions,
+      runtime: this.runtime.snapshot(),
+      coa: { lastFailure: this.coa.coaFailureSnapshot() },
+    };
   }
 }

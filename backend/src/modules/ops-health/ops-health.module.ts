@@ -9,9 +9,10 @@ import { RuntimeHealthService } from './runtime-health';
 import { RemoteAccessModule } from '../remote-access/remote-access.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { AuthEventsModule } from '../auth/auth-events.module';
+import { RadiusModule } from '../radius/radius.module';
 
 @Module({
-  imports: [RemoteAccessModule, NotificationsModule, AuthEventsModule],
+  imports: [RemoteAccessModule, NotificationsModule, AuthEventsModule, RadiusModule],
   controllers: [OpsHealthController],
   providers: [OpsHealthService, OpsHealthAlertCron, WgStaleAlertService, WgAlertEpisodeService, WgAlertHealthService, RuntimeHealthService],
 })
