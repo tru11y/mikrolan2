@@ -69,11 +69,13 @@ export class RemoteAccessController {
   ) {}
 
   @Get()
+  @Roles(UserRole.ADMIN)
   status(@Param('id', ParseUUIDPipe) id: string) {
     return this.remote.status(id);
   }
 
   @Get('system-resource')
+  @Roles(UserRole.ADMIN)
   systemResource(@Param('id', ParseUUIDPipe) id: string) {
     return this.remoteRouter.systemResource(id);
   }

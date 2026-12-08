@@ -89,7 +89,18 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
           id: true,
         },
       });
-      await this.wg.syncPeers(peers);
+      // Les peers PENDING non expirés (fenêtre d'activation en cours, cf.
+      // provision()) doivent rester dans le set « wanted » de syncPeers, sinon
+      // le pruning ACTIVE-only les élaguerait de l'interface au cycle suivant
+      // (≤20s) avant la fin de leur fenêtre → activation en échec (NO_HANDSHAKE).
+      const pendingWanted = await this.prisma.remotePeer.findMany({
+        where: {
+          status: RemotePeerStatus.PENDING,
+          provisionedAt: { gte: new Date(Date.now() - PENDING_EXPIRY_MS) },
+        },
+        select: { wgPublicKey: true, wgIp: true },
+      });
+      await this.wg.syncPeers([...peers, ...pendingWanted]);
       // Exclut les peers en mode TUNNEL : aucune règle DNAT (sinon le reconciler
       // republierait les ports hauts bloqués en WiFi filtrant).
       const directWindows = openAccessWindows(peers, new Date()).filter(

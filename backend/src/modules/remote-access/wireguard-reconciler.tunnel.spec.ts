@@ -1,7 +1,7 @@
 import { AccessMode } from '@prisma/client';
 import { WireGuardReconciler } from './wireguard-reconciler.service';
 
-function build() {
+function build(pendingWanted: { wgPublicKey: string; wgIp: string }[] = []) {
   const now = Date.now();
   const directPeer = {
     id: 'p-direct',
@@ -48,8 +48,9 @@ function build() {
     remotePeer: {
       findMany: jest
         .fn()
-        .mockResolvedValueOnce([]) // expireStalePending (PENDING)
-        .mockResolvedValueOnce(peers), // ACTIVE peers
+        .mockResolvedValueOnce([]) // expireStalePending (PENDING stale)
+        .mockResolvedValueOnce(peers) // ACTIVE peers
+        .mockResolvedValueOnce(pendingWanted), // PENDING non expirés (wanted)
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       update: jest.fn().mockResolvedValue({}),
     },
@@ -92,6 +93,14 @@ describe('WireGuardReconciler — TUNNEL handling', () => {
     expect(registry.closeByPeer).toHaveBeenCalledWith('p-tun-exp', expect.anything());
     expect(registry.closeByPeer).not.toHaveBeenCalledWith('p-tun-open', expect.anything());
     expect(tunnel.closeExpiredSessions).toHaveBeenCalled();
+  });
+
+  it('keeps a recent PENDING peer in the syncPeers wanted set (not pruned before its window)', async () => {
+    const pending = { wgPublicKey: 'kp', wgIp: '10.20.0.9' };
+    const { reconciler, wg } = build([pending]);
+    await reconciler.reconcile();
+    const synced = wg.syncPeers.mock.calls[0][0] as { wgPublicKey: string }[];
+    expect(synced.map((p) => p.wgPublicKey)).toContain('kp');
   });
 
   it('resets an expired window back to the DIRECT default (accessMode + window null)', async () => {
