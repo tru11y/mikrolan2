@@ -61,7 +61,13 @@ export class VoucherExpiryCron {
       deletedAt: null,
       OR: [
         { mode: ManagementMode.LOCAL },
-        { mode: ManagementMode.REMOTE, credEncrypted: { not: null }, health: { not: RouterHealth.OFFLINE } },
+        {
+          mode: ManagementMode.REMOTE,
+          credEncrypted: { not: null },
+          // OFFLINE : tunnel WG down. DEGRADED : tunnel up mais API RouterOS muette
+          // (timeouts répétés) — inutile de retenter, on timeout à coup sûr.
+          health: { notIn: [RouterHealth.OFFLINE, RouterHealth.DEGRADED] },
+        },
       ],
     };
     // L'échéance (usedAt + durée du forfait) ne s'exprime pas en SQL via Prisma : on la
