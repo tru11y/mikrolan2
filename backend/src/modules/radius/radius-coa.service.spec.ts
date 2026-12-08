@@ -38,9 +38,13 @@ function session(
   wgIp: string | null,
   secretEnc: string | null,
   acctSessionId: string | null = null,
+  ipAddress: string | null = null,
+  macAddress: string | null = null,
 ) {
   return {
     acctSessionId,
+    ipAddress,
+    macAddress,
     nasIdentifier: null,
     voucher: { code },
     router: {
@@ -50,6 +54,14 @@ function session(
     },
   };
 }
+
+/** Contenu stdin (attributs radclient) écrit lors du `callIndex`-ème appel. */
+function attrsOfCall(callIndex: number): string {
+  return stdinEnd.mock.calls[callIndex][0] as string;
+}
+
+// Capture l'écriture stdin de chaque radclient (attributs du Disconnect-Request).
+const stdinEnd = jest.fn();
 
 /** Le secret passé à radclient : avant-dernier argument de la liste argv. */
 function secretOfCall(callIndex: number): string {
@@ -65,10 +77,11 @@ function targetOfCall(callIndex: number): string {
 
 beforeEach(() => {
   execFileMock.mockReset();
+  stdinEnd.mockReset();
   // execFile(cmd, args, options, cb) — succès immédiat.
   execFileMock.mockImplementation((_cmd, _args, _opts, cb) => {
     cb(null);
-    return { stdin: { end: jest.fn() } };
+    return { stdin: { end: stdinEnd } };
   });
 });
 
@@ -90,6 +103,34 @@ describe('RadiusCoaService', () => {
     expect(targetOfCall(0)).toBe('10.20.0.2:3799');
     expect(secretOfCall(1)).toBe('dec(enc-B)');
     expect(targetOfCall(1)).toBe('10.20.0.3:3799');
+  });
+
+  it('Disconnect inclut Acct-Session-Id + Framed-IP-Address + Calling-Station-Id quand présents', async () => {
+    const { svc } = makeService({
+      sessions: [session('V1', '10.20.0.2', 'enc-A', 'sess-42', '10.5.50.3', 'AA:BB:CC:DD:EE:FF')],
+    });
+
+    await svc.disconnectVoucherEverywhere('vch1');
+
+    const attrs = attrsOfCall(0);
+    expect(attrs).toContain('User-Name="V1"');
+    expect(attrs).toContain('Acct-Session-Id="sess-42"');
+    expect(attrs).toContain('Framed-IP-Address="10.5.50.3"');
+    expect(attrs).toContain('Calling-Station-Id="AA:BB:CC:DD:EE:FF"');
+  });
+
+  it('fallback : sans acctSessionId/IP/MAC, n\'envoie que User-Name (jamais de valeur vide)', async () => {
+    const { svc } = makeService({
+      sessions: [session('V1', '10.20.0.2', 'enc-A')],
+    });
+
+    await svc.disconnectVoucherEverywhere('vch1');
+
+    const attrs = attrsOfCall(0);
+    expect(attrs.trim()).toBe('User-Name="V1"');
+    expect(attrs).not.toContain('Acct-Session-Id');
+    expect(attrs).not.toContain('Framed-IP-Address');
+    expect(attrs).not.toContain('Calling-Station-Id');
   });
 
   it('saute le routeur sans secret (warn) et continue sur les autres', async () => {
