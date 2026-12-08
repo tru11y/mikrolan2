@@ -39,7 +39,7 @@ export class OpsHealthService {
         FROM (
           SELECT v."usedAt" + p."durationMinutes" * interval '1 minute' AS due,
                  (r."deletedAt" IS NOT NULL
-                  OR (r.mode = 'REMOTE' AND (r."credEncrypted" IS NULL OR r.health = 'OFFLINE'))) AS blocked
+                  OR (r.mode = 'REMOTE' AND (r."credEncrypted" IS NULL OR r.health IN ('OFFLINE', 'DEGRADED')))) AS blocked
           FROM "Voucher" v
           JOIN "Plan" p ON p.id = v."planId"
           JOIN "Router" r ON r.id = v."routerId"

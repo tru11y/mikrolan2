@@ -55,7 +55,7 @@ export class RemoteRouterService {
 
     const router = await this.prisma.router.findFirst({
       where: { id: routerId, deletedAt: null },
-      select: { id: true, credEncrypted: true },
+      select: { id: true, credEncrypted: true, syncFailCount: true },
     });
     if (!router) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.ROUTER_NOT_FOUND, 'Routeur introuvable — il a peut-être été supprimé.');
     if (!router.credEncrypted) {
@@ -79,7 +79,7 @@ export class RemoteRouterService {
     let lastError: Error | undefined;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        return await withRouterOsApi(
+        const result = await withRouterOsApi(
           {
             host: peer.wgIp,
             port: ROUTEROS_API_PORT,
@@ -89,6 +89,10 @@ export class RemoteRouterService {
           },
           fn,
         );
+        // L'API a répondu : le routeur est joignable. On efface le compteur
+        // d'échecs pour que RouterHealthCron le repasse ONLINE (sortie du DEGRADED).
+        if (router.syncFailCount > 0) await this.clearSyncFailures(routerId);
+        return result;
       } catch (e) {
         if (e instanceof RouterOsAuthError) {
           throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.ROUTER_CREDS_INVALID, 'Identifiants RouterOS incorrects');
@@ -106,7 +110,34 @@ export class RemoteRouterService {
         }
       }
     }
+    // Tunnel WG up mais API RouterOS muette (timeout) : on incrémente le compteur
+    // d'échecs. Au seuil, RouterHealthCron bascule le routeur en DEGRADED, ce qui
+    // sort ce routeur du périmètre du cron d'expiration (sinon boucle d'échecs).
+    await this.recordSyncFailure(routerId);
     throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.ROUTER_UNREACHABLE, `Routeur injoignable via le tunnel${lastError ? `: ${lastError.message}` : ''}`);
+  }
+
+  /** Jamais throw : un échec d'écriture du compteur ne doit pas masquer l'erreur routeur. */
+  private async recordSyncFailure(routerId: string): Promise<void> {
+    try {
+      await this.prisma.router.updateMany({
+        where: { id: routerId, deletedAt: null },
+        data: { syncFailCount: { increment: 1 } },
+      });
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  private async clearSyncFailures(routerId: string): Promise<void> {
+    try {
+      await this.prisma.router.updateMany({
+        where: { id: routerId, deletedAt: null },
+        data: { syncFailCount: 0 },
+      });
+    } catch {
+      /* best-effort */
+    }
   }
 
   async systemResource(routerId: string): Promise<ApiRow> {
