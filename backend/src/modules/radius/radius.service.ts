@@ -342,8 +342,15 @@ export class RadiusService {
     }
 
     const code = dto['User-Name'];
-    if (!code || !dto['Acct-Unique-Session-Id']) {
-      this.logger.warn(`accounting ${status} sans User-Name/Acct-Unique-Session-Id — ignoré`);
+    // Identifiant de session EXIGÉ = `Acct-Session-Id` (envoyé par le hotspot
+    // RouterOS sur Start/Interim/Stop), PAS `Acct-Unique-Session-Id` : ce dernier
+    // est synthétisé par la policy FreeRADIUS `acct_unique`, qui n'est pas exécutée
+    // dans notre chaîne rlm_rest → il arrive vide → l'accounting était rejeté ici
+    // et `acctSessionId` n'était jamais persisté (0 session avec acctSessionId en
+    // prod → CoA sans identifiant de session → Disconnect-NAK). L'idempotence de
+    // l'upsert repose sur (voucherId, routerId), pas sur cet identifiant.
+    if (!code || !dto['Acct-Session-Id']) {
+      this.logger.warn(`accounting ${status} sans User-Name/Acct-Session-Id — ignoré`);
       return;
     }
 
