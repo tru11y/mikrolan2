@@ -12,6 +12,7 @@ const mockEvents = { publish: jest.fn() };
 const mockNotifications = { sendPushToTenant: jest.fn() };
 const mockConfig = { get: jest.fn().mockReturnValue(30) };
 const mockCoa = { disconnectVoucherEverywhere: jest.fn() };
+const mockActiveDisconnect = { disconnectVoucherEverywhere: jest.fn(), disconnectLinkEverywhere: jest.fn() };
 const mockEventLog = { warning: jest.fn() };
 
 function buildService(): RadiusService {
@@ -21,6 +22,7 @@ function buildService(): RadiusService {
     mockNotifications as any,
     mockConfig as any,
     mockCoa as any,
+    mockActiveDisconnect as any,
     mockEventLog as any,
   );
   jest.spyOn(service, 'resolveNas').mockResolvedValue(NAS);
