@@ -346,6 +346,12 @@ describe('AppReleasesService.latest', () => {
     expect(out.effectiveMinVersionCode).toBe(30);
   });
 
+  it('expose le sha256 de la release dans le payload', async () => {
+    mockPrisma.appRelease.findFirst.mockResolvedValue(row({ isActive: true, sha256: HASH }));
+    mockStorage.presignDownload.mockResolvedValue('u');
+    expect((await build().latest()).sha256).toBe(HASH);
+  });
+
   it('propose un nom de fichier lisible (mikrolan-<version>.apk), pas la clé de stockage', async () => {
     mockPrisma.appRelease.findFirst.mockResolvedValue(row({ isActive: true, versionName: '1.1.6', storageKey: 'releases/android/mikrolan-41-8ff38170bf9f.apk' }));
     mockStorage.presignDownload.mockResolvedValue('u');
@@ -368,6 +374,17 @@ describe('AppReleasesService.latest', () => {
   it('404 quand aucune release n’est active', async () => {
     mockPrisma.appRelease.findFirst.mockResolvedValue(null);
     expect(await codeOf(build().latest())).toBe(ErrorCode.RELEASE_NOT_FOUND);
+  });
+});
+
+describe('AppReleasesService.latestForTenant', () => {
+  it('expose le sha256 sans le storageKey', async () => {
+    mockPrisma.appRelease.findFirst.mockResolvedValue(row({ isActive: true, sha256: HASH }));
+    mockStorage.headSize.mockResolvedValue(1000);
+    mockStorage.presignDownload.mockResolvedValue('u');
+    const out = await build().latestForTenant();
+    expect(out.sha256).toBe(HASH);
+    expect(out).not.toHaveProperty('storageKey');
   });
 });
 
