@@ -8,7 +8,7 @@ import { VouchersGlobalController } from './vouchers-global.controller';
 // now carry an explicit @Roles(MEMBER) → OWNER/ADMIN/MEMBER/SUPER_ADMIN
 // pass (hierarchy / omnipotence) and TICKET_VERIFIER is refused.
 describe('voucher endpoints — @Roles hardening (lot 2)', () => {
-  const cases: Array<[string, Function, string]> = [
+  const cases: Array<[string, (...args: never[]) => unknown, string]> = [
     ['global verify', VouchersGlobalController.prototype.verify, 'verify'],
     ['list', VouchersController.prototype.list, 'list'],
     ['batches', VouchersController.prototype.batches, 'batches'],

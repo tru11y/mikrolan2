@@ -1,5 +1,4 @@
 import { BusinessException } from '../../common/exceptions/business.exception';
-import { NotFoundException } from '@nestjs/common';
 import {
   extensionForMimetype,
   hasValidImageSignature,

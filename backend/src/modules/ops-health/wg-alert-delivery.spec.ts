@@ -1,7 +1,6 @@
 import { buildDeliveryOutcome, combineEmailResults, deliveryEntityRef } from './wg-alert-delivery';
 
 const T0 = Date.UTC(2026, 10, 12, 12, 0, 0);
-const MIN = 60_000;
 const at = new Date(T0);
 
 describe('combineEmailResults', () => {
