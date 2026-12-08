@@ -28,6 +28,6 @@ import { RadiusReconcileCron } from './radius-reconcile.cron';
   imports: [PrismaModule, EventsModule, NotificationsModule, CryptoModule, RemoteAccessModule, SubscriptionsModule],
   controllers: [RadiusController, RouterLinkController],
   providers: [RadiusService, RadiusCoaService, RadiusInternalGuard, RadiusSessionCron, RouterLinkService, RadiusClientsSyncService, RadiusReconcileCron],
-  exports: [RouterLinkService],
+  exports: [RouterLinkService, RadiusCoaService],
 })
 export class RadiusModule {}

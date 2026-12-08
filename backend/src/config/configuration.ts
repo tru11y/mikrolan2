@@ -134,7 +134,6 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  RADIUS_COA_SECRET: z.string().default(''),
   // Acct-Interim-Interval renvoyé au NAS (secondes) : cadence des comptes
   // intermédiaires qui alimentent le quota partagé.
   RADIUS_INTERIM_INTERVAL: z.coerce.number().int().positive().default(30),

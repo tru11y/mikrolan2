@@ -26,8 +26,11 @@ function makeService(
       return undefined;
     }),
   };
-  const svc = new RadiusCoaService(prisma as any, crypto as any, config as any);
-  return { svc, prisma, crypto, config };
+  const alerts = {
+    emit: jest.fn().mockResolvedValue(true),
+  };
+  const svc = new RadiusCoaService(prisma as any, crypto as any, config as any, alerts as any);
+  return { svc, prisma, crypto, config, alerts };
 }
 
 function session(
@@ -147,5 +150,123 @@ describe('RadiusCoaService', () => {
         where: { voucherId: 'vchX', status: SessionStatus.ACTIVE },
       }),
     );
+  });
+
+  describe('observabilité / alerte agrégée', () => {
+    it('plusieurs échecs sur un même appel → UNE seule alerte agrégée (pas N)', async () => {
+      const { svc, alerts } = makeService({
+        sessions: [
+          session('V1', '10.20.0.2', 'enc-A'),
+          session('V2', '10.20.0.3', 'enc-B'),
+        ],
+      });
+      // Les deux radclient échouent.
+      execFileMock.mockImplementation((_cmd, _args, _opts, cb) => {
+        cb(new Error('timeout'));
+        return { stdin: { end: jest.fn() } };
+      });
+
+      await svc.disconnectVoucherEverywhere('vch1');
+
+      expect(alerts.emit).toHaveBeenCalledTimes(1);
+      const [key, title, body, context] = alerts.emit.mock.calls[0];
+      expect(key).toBe('radius.coa-failed:10.20.0.2,10.20.0.3');
+      expect(title).toMatch(/CoA/);
+      expect(body).toContain('2/2');
+      expect(context).toMatchObject({ failedNas: 2, totalNas: 2 });
+      // Jamais de secret ni de code voucher dans l'alerte.
+      const serialized = JSON.stringify(alerts.emit.mock.calls[0]);
+      expect(serialized).not.toContain('enc-A');
+      expect(serialized).not.toContain('dec(enc-A)');
+      expect(serialized).not.toContain('V1');
+    });
+
+    it('expose le dernier échec via coaFailureSnapshot()', async () => {
+      const { svc } = makeService({
+        sessions: [
+          session('V1', '10.20.0.2', 'enc-A'),
+          session('V2', '10.20.0.3', 'enc-B'),
+        ],
+      });
+      execFileMock.mockImplementationOnce((_cmd, _args, _opts, cb) => {
+        cb(new Error('refused'));
+        return { stdin: { end: jest.fn() } };
+      });
+
+      expect(svc.coaFailureSnapshot()).toBeNull();
+      await svc.disconnectVoucherEverywhere('vch1');
+
+      const snap = svc.coaFailureSnapshot();
+      expect(snap).not.toBeNull();
+      expect(snap).toMatchObject({
+        label: 'voucherId=vch1',
+        failedNas: 1,
+        totalNas: 2,
+        nas: ['10.20.0.2'],
+      });
+    });
+
+    it('un routeur sans secret compte comme un échec et déclenche une alerte', async () => {
+      const { svc, alerts } = makeService({
+        sessions: [session('V1', '10.20.0.2', null)],
+      });
+
+      await svc.disconnectVoucherEverywhere('vch1');
+
+      expect(execFileMock).not.toHaveBeenCalled();
+      expect(alerts.emit).toHaveBeenCalledTimes(1);
+      expect(alerts.emit.mock.calls[0][3]).toMatchObject({ failedNas: 1, totalNas: 1 });
+    });
+
+    it('succès complet → aucune alerte, aucun snapshot', async () => {
+      const { svc, alerts } = makeService({
+        sessions: [
+          session('V1', '10.20.0.2', 'enc-A'),
+          session('V2', '10.20.0.3', 'enc-B'),
+        ],
+      });
+
+      await svc.disconnectVoucherEverywhere('vch1');
+
+      expect(alerts.emit).not.toHaveBeenCalled();
+      expect(svc.coaFailureSnapshot()).toBeNull();
+    });
+
+    it('une exception dans l\'alerte n\'interrompt pas la boucle CoA', async () => {
+      const { svc, alerts } = makeService({
+        sessions: [session('V1', '10.20.0.2', 'enc-A')],
+      });
+      alerts.emit.mockImplementation(() => {
+        throw new Error('alerting down');
+      });
+      execFileMock.mockImplementation((_cmd, _args, _opts, cb) => {
+        cb(new Error('timeout'));
+        return { stdin: { end: jest.fn() } };
+      });
+
+      await expect(svc.disconnectVoucherEverywhere('vch1')).resolves.toBeUndefined();
+      // L'échec a quand même été enregistré pour l'observabilité.
+      expect(svc.coaFailureSnapshot()).toMatchObject({ failedNas: 1 });
+    });
+
+    it('rate-limit : deux appels rapprochés avec les mêmes NAS → même clé de dédup', async () => {
+      const { svc, alerts } = makeService({
+        sessions: [session('V1', '10.20.0.2', 'enc-A')],
+      });
+      // AlertService applique le cooldown par clé : ici on vérifie que la clé est
+      // stable entre deux appels rapprochés (même NAS en échec).
+      alerts.emit.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      execFileMock.mockImplementation((_cmd, _args, _opts, cb) => {
+        cb(new Error('timeout'));
+        return { stdin: { end: jest.fn() } };
+      });
+
+      await svc.disconnectVoucherEverywhere('vch1');
+      await svc.disconnectVoucherEverywhere('vch1');
+
+      expect(alerts.emit).toHaveBeenCalledTimes(2);
+      expect(alerts.emit.mock.calls[0][0]).toBe('radius.coa-failed:10.20.0.2');
+      expect(alerts.emit.mock.calls[1][0]).toBe('radius.coa-failed:10.20.0.2');
+    });
   });
 });
