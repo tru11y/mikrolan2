@@ -84,6 +84,8 @@ export class RadiusCoaService {
       where,
       select: {
         acctSessionId: true,
+        ipAddress: true,
+        macAddress: true,
         nasIdentifier: true,
         voucher: { select: { code: true } },
         router: {
@@ -127,9 +129,19 @@ export class RadiusCoaService {
         continue;
       }
       const secret = this.crypto.decrypt(session.router.radiusSecretEncrypted);
+      // Attributs d'identification de session d'un Disconnect-Request RFC 5176 §3.
+      // RouterOS hotspot REFUSE un Disconnect qui ne matche pas une session connue
+      // (Error-Cause 406 Unsupported-Extension observé avec User-Name seul). Le
+      // combo que MikroTik sait matcher : User-Name + Acct-Session-Id (identifiant
+      // exact de la session côté NAS). On ajoute Framed-IP-Address et
+      // Calling-Station-Id quand on les a (captés à l'accounting) pour maximiser le
+      // matching si l'Acct-Session-Id manque (session legacy sans accounting). Un
+      // attribut absent n'est jamais envoyé (pas de valeur vide → pas de NAK).
       const attrs = [
         `User-Name="${session.voucher.code}"`,
         ...(session.acctSessionId ? [`Acct-Session-Id="${session.acctSessionId}"`] : []),
+        ...(session.ipAddress ? [`Framed-IP-Address="${session.ipAddress}"`] : []),
+        ...(session.macAddress ? [`Calling-Station-Id="${session.macAddress}"`] : []),
       ].join(',');
       try {
         await this.radclient(nasIp, secret, attrs);
