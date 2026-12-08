@@ -1753,8 +1753,8 @@ export const api = {
       );
       return unwrap(res);
     },
-    vaultDownloadUrl(vaultId: string): string {
-      return `${getApiBaseUrl()}/routers/vault/${vaultId}`;
+    vaultDownloadUrl(routerId: string, vaultId: string): string {
+      return `${getApiBaseUrl()}/routers/${routerId}/vouchers/vault/${vaultId}`;
     },
     async revokeVoucher(
       id: string,
