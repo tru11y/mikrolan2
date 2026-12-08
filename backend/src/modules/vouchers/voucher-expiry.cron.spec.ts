@@ -87,14 +87,14 @@ describe('VoucherExpiryCron', () => {
     expect(prisma.voucher.findMany.mock.calls[2][0].where.routerId).toEqual({ notIn: [] });
   });
 
-  it('query excludes offline / degraded / credential-less REMOTE routers but keeps LOCAL', async () => {
+  it('query excludes offline / credential-less REMOTE routers but keeps LOCAL and DEGRADED (sonde)', async () => {
     const { cron, prisma } = setup([row({ usedAt: ago(10) })]);
     await cron.run(now);
     const where = prisma.voucher.findMany.mock.calls[0][0].where;
     expect(where.router.deletedAt).toBeNull();
     expect(where.router.OR).toEqual([
       { mode: ManagementMode.LOCAL },
-      { mode: ManagementMode.REMOTE, credEncrypted: { not: null }, health: { notIn: ['OFFLINE', 'DEGRADED'] } },
+      { mode: ManagementMode.REMOTE, credEncrypted: { not: null }, health: { not: 'OFFLINE' } },
     ]);
   });
 

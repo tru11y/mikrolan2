@@ -52,11 +52,16 @@ describe('RemoteRouterService — syncFailCount', () => {
     );
   });
 
-  it("n'écrit pas quand le compteur est déjà à 0 et que l'appel réussit", async () => {
+  it("efface via un where `gt: 0` (idempotent, insensible à la valeur lue avant la boucle)", async () => {
     const { svc, prisma } = setup(0);
     withApi.mockResolvedValue('ok');
     await run(svc, async () => 'ok');
-    expect(prisma.router.updateMany).not.toHaveBeenCalled();
+    expect(prisma.router.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ syncFailCount: { gt: 0 } }),
+        data: { syncFailCount: 0 },
+      }),
+    );
   });
 
   it("n'incrémente pas sur refus de commande (routeur joignable mais rejet)", async () => {
