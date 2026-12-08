@@ -30,7 +30,11 @@ export class OpsHealthService {
 
   async getExpiryHealth(now: Date = new Date()): Promise<ExpiryHealth> {
     const since = new Date(now.getTime() - 24 * 3_600_000);
-    // Même notion de « joignable » que VoucherExpiryCron.run : tout écart fausserait l'alerte.
+    // `blocked` = ticket que le cron ne peut pas appliquer utilement : routeur
+    // supprimé, sans identifiants, hors ligne, OU DEGRADED (API RouterOS muette
+    // malgré le tunnel WG). Divergence VOLONTAIRE avec VoucherExpiryCron.run, qui
+    // retente les DEGRADED comme sonde de récupération : ici on les classe bloqués
+    // pour que l'alerte reste ORANGE (pendingOffline) au lieu de RED en boucle.
     const [pendingRow, applied, last] = await Promise.all([
       this.prisma.$queryRaw<Array<{ pending: bigint; blocked: bigint; oldest: Date | null }>>`
         SELECT COUNT(*) FILTER (WHERE NOT x.blocked) AS pending,
