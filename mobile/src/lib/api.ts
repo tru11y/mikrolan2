@@ -2542,6 +2542,8 @@ export type AppRelease = {
   minVersionCode: number;
   releaseNotes: string;
   fileSize: number;
+  /** Empreinte SHA-256 de l'APK (hex minuscule), calculée serveur. `null` si non disponible. */
+  sha256: string | null;
   publishedAt: string;
   isActive: boolean;
   isRequired: boolean;
