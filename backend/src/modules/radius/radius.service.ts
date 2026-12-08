@@ -16,6 +16,7 @@ import { computeExpiresAt, isProvisioned } from '../vouchers/voucher.service';
 import { firstSightActivation } from '../sessions/first-sight';
 import { ErrorCode } from '../../common/error-codes';
 import { RadiusCoaService } from './radius-coa.service';
+import { RadiusActiveDisconnectService } from './radius-active-disconnect.service';
 import { assembleOctets, isNasLevelStatus, mikrotikRateLimit } from './radius.util';
 import type {
   AccountingDto,
@@ -64,6 +65,7 @@ export class RadiusService {
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
     private readonly coa: RadiusCoaService,
+    private readonly activeDisconnect: RadiusActiveDisconnectService,
     private readonly eventLog: EventLogService,
   ) {}
 
@@ -445,15 +447,23 @@ export class RadiusService {
   }
 
   /**
-   * Quota dépassé → CoA. Quota voucher/plan épuisé : déconnecte ce voucher sur
-   * tous ses NAS. Quota partagé du lien épuisé : déconnecte TOUS les vouchers du
+   * Quota dépassé → coupure. Quota voucher/plan épuisé : coupe ce voucher sur
+   * tous ses routeurs. Quota partagé du lien épuisé : coupe TOUS les vouchers du
    * lien (la conso est mutualisée, tout le monde est au-dessus de la limite).
+   *
+   * Mécanisme PRINCIPAL = coupure via l'API RouterOS (`/ip/hotspot/active/remove`,
+   * RadiusActiveDisconnectService) : le CoA RADIUS est une impasse pour le
+   * hotspot MikroTik (Disconnect-NAK / Error-Cause 406, testé 2× en prod). Le
+   * CoA existant reste appelé en FALLBACK best-effort (au pire un NAK, il ne
+   * nuit pas), toujours gaté par RADIUS_COA_ENABLED. La coupure API passe en
+   * premier et ne dépend PAS de ce flag.
    */
   private async enforceQuota(voucher: LoadedVoucher): Promise<void> {
     const quota = this.quotaBytes(voucher);
     if (quota !== null) {
       const used = await this.usedBytes(voucher.id);
       if (used >= quota) {
+        await this.activeDisconnect.disconnectVoucherEverywhere(voucher.id);
         await this.coa.disconnectVoucherEverywhere(voucher.id);
         return;
       }
@@ -461,6 +471,7 @@ export class RadiusService {
     if (voucher.linkId !== null && voucher.link?.linkQuotaBytes != null) {
       const linkUsed = await this.linkUsedBytes(voucher.linkId);
       if (linkUsed >= voucher.link.linkQuotaBytes) {
+        await this.activeDisconnect.disconnectLinkEverywhere(voucher.linkId);
         await this.coa.disconnectLinkEverywhere(voucher.linkId);
       }
     }
