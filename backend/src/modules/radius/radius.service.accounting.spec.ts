@@ -109,6 +109,25 @@ describe('RadiusService.accounting — Start', () => {
     expect(mockPrisma.session.upsert).toHaveBeenCalledTimes(1);
   });
 
+  it('persiste Acct-Session-Id + IP + MAC sur la Session (identification CoA)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(voucher());
+
+    await service.accounting(acct());
+
+    const call = mockPrisma.session.upsert.mock.calls[0][0];
+    expect(call.create).toMatchObject({
+      acctSessionId: 'sess-1',
+      ipAddress: '10.5.50.3',
+      macAddress: 'AA:BB:CC',
+    });
+    expect(call.update).toMatchObject({
+      acctSessionId: 'sess-1',
+      ipAddress: '10.5.50.3',
+      macAddress: 'AA:BB:CC',
+    });
+  });
+
   it('course perdue (updateMany count 0) → pas de notification', async () => {
     const service = buildService();
     mockPrisma.voucher.findFirst.mockResolvedValue(voucher());
@@ -234,11 +253,18 @@ describe('RadiusService.accounting — isolation / garde-fous', () => {
     expect(mockPrisma.voucher.findFirst).not.toHaveBeenCalled();
   });
 
-  it('ignore un Start sans Acct-Unique-Session-Id', async () => {
+  it('ignore un Start sans Acct-Session-Id', async () => {
     const service = buildService();
-    await service.accounting(acct({ 'Acct-Unique-Session-Id': undefined }));
+    await service.accounting(acct({ 'Acct-Session-Id': undefined }));
     expect(mockPrisma.voucher.findFirst).not.toHaveBeenCalled();
     expect(mockPrisma.session.upsert).not.toHaveBeenCalled();
+  });
+
+  it('traite un Start sans Acct-Unique-Session-Id (attribut non envoyé par RouterOS)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(voucher({ status: VoucherStatus.ACTIVE, usedAt: new Date() }));
+    await service.accounting(acct({ 'Acct-Unique-Session-Id': undefined }));
+    expect(mockPrisma.session.upsert).toHaveBeenCalledTimes(1);
   });
 
   it('ignore un voucher dont l’isolation échoue (cross-tenant)', async () => {
