@@ -30,7 +30,6 @@
 | `SENTRY_DSN` | DSN ingestion Sentry (backend) | `backend/src/instrument.ts:5`, `configuration.ts:70` | `.env` backend |
 | `EXPO_PUBLIC_SENTRY_DSN` | DSN Sentry mobile (**embarqué dans l'APK** = public par nature) | `mobile/src/lib/sentry.ts:20` | build EAS / `.env` mobile |
 | `RADIUS_INTERNAL_TOKEN` | Secret partagé `X-Radius-Token` (`/internal/radius/*`), comparé en timingSafeEqual | module `radius`, `configuration.ts:125` | `.env` backend + conf NAS |
-| `RADIUS_COA_SECRET` | Secret CoA RADIUS (RFC 5176, radclient) | module `radius`, `configuration.ts:133` | `.env` backend + NAS |
 | `SEED_SUPERADMIN_PASSWORD` (`_EMAIL`) | Mot de passe du SUPER_ADMIN initial (seed) | `backend/prisma/seed.ts:16` | passé au seed uniquement |
 | `GOOGLE_CLIENT_ID` | OAuth Google (public côté client, pas un secret strict) | `configuration.ts:87` | `.env` backend |
 
@@ -113,10 +112,13 @@
 - Backend : `.env` → restart. Mobile : le DSN est **embarqué dans l'APK** (public), sa
   rotation implique un **nouveau build/release**. Peu sensible (write-only ingestion).
 
-### RADIUS_INTERNAL_TOKEN / RADIUS_COA_SECRET
-- **Impact** : routes internes RADIUS / CoA. Garde fail-closed si vide.
+### RADIUS_INTERNAL_TOKEN
+- **Impact** : routes internes RADIUS (`/internal/radius/*`). Garde fail-closed si vide.
 - Rotation coordonnée avec la conf des NAS/FreeRADIUS : mettre à jour `.env` **et** la conf
   NAS, puis reload FreeRADIUS. Faire sur une fenêtre si RADIUS actif en prod.
+- Le CoA (RFC 5176, radclient) ne lit plus de secret global : il signe avec le secret
+  **par-routeur** (`Router.radiusSecretEncrypted`). Roter un secret de routeur = re-provisionner
+  ce routeur (met à jour clients.d + conf NAS), pas une variable `.env`.
 
 ### Credentials AWS (profil `backup`)
 - **Impact** : backups Postgres + exports RGPD + WAL PITR vers S3.
@@ -182,6 +184,6 @@ Scan effectué sur les fichiers suivis **et** l'historique git (`git log --all -
 5. **[P1] `VPS_SSH_KEY`** — accès déploiement/VPS.
 6. **[P1] `JWT_ACCESS_SECRET`** — invalide les sessions ; heure creuse.
 7. **[P2] `SMTP_PASS`** — mail/alertes.
-8. **[P2] `RADIUS_INTERNAL_TOKEN` / `RADIUS_COA_SECRET`** — si RADIUS actif.
+8. **[P2] `RADIUS_INTERNAL_TOKEN`** — si RADIUS actif (le CoA utilise le secret par-routeur, voir ci-dessus).
 9. **[P3] `SENTRY_DSN` / `EXPO_PUBLIC_SENTRY_DSN`** — télémétrie (mobile = rebuild).
 10. **[cleanup] Retirer `JWT_REFRESH_SECRET`** de `DEPLOY.md` (secret mort).
