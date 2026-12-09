@@ -1,9 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { ManagementMode, Prisma, RouterHealth } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RouterRow, RoutersHealth, summarizeRouters } from './router-health.logic';
 
 export type HealthLevel = 'GREEN' | 'ORANGE' | 'RED';
+
+export interface RouterApiHealth {
+  /** ORANGE si au moins un routeur a l'API injoignable, sinon GREEN. Jamais RED. */
+  level: HealthLevel;
+  /** Routeurs REMOTE DEGRADED : tunnel WG actif mais API RouterOS muette (timeouts). */
+  degraded: number;
+  /** Échantillon (max 20) trié par nombre d'échecs décroissant, pour le message d'alerte. */
+  routers: Array<{ id: string; name: string; syncFailCount: number }>;
+}
 
 export interface ExpiryHealth {
   level: HealthLevel;
@@ -69,6 +78,27 @@ export class OpsHealthService {
       oldestPendingMinutes,
       appliedLast24h: applied,
       lastExpiredAt: last._max.expiresAt,
+    };
+  }
+
+  /**
+   * Routeurs dont l'API RouterOS est injoignable alors que le tunnel WG est actif
+   * (état DEGRADED, posé sur `syncFailCount >= seuil`). Alerte ORANGE dédiée : le
+   * cron d'expiration suppose à tort ces routeurs joignables (RED désactivé côté
+   * expiry), il faut donc un signal propre « API injoignable » côté opérateur.
+   * Aucun secret lu.
+   */
+  async getRouterApiHealth(): Promise<RouterApiHealth> {
+    const rows = await this.prisma.router.findMany({
+      where: { mode: ManagementMode.REMOTE, deletedAt: null, health: RouterHealth.DEGRADED },
+      select: { id: true, alias: true, identity: true, syncFailCount: true },
+      orderBy: { syncFailCount: 'desc' },
+      take: 20,
+    });
+    return {
+      level: rows.length > 0 ? 'ORANGE' : 'GREEN',
+      degraded: rows.length,
+      routers: rows.map((r) => ({ id: r.id, name: r.alias ?? r.identity, syncFailCount: r.syncFailCount })),
     };
   }
 
