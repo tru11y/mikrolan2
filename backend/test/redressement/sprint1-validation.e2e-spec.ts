@@ -101,7 +101,6 @@ describe('Sprint 1 — Validation fonctionnelle (e2e)', () => {
   describe('Router Health — cron et statut', () => {
     it('détecte un routeur offline et envoie une notification', async () => {
       const user = await signupUser(app);
-      const token = await loginUser(app, user.email, user.password);
       const tenant = await prisma.tenant.findFirst({
         where: { users: { some: { email: user.email } } },
       });
