@@ -86,6 +86,16 @@ describe('syncFromLan — garde d\'identité backend', () => {
     noMutation();
   });
 
+  it('D4. identité générique observée (« MikroTik » par défaut) : refus REQUIRED même si le routeur stocké est générique, 0 mutation', async () => {
+    prisma.router.findFirst.mockResolvedValue({ ...ROUTER_B, identity: 'MikroTik' });
+    await expect(sessions().syncFromLan('B', active, 'MikroTik')).rejects.toMatchObject({
+      status: 409,
+      response: expect.objectContaining({ errorCode: 'ROUTER_IDENTITY_REQUIRED' }),
+    });
+    expect(prisma.session.findMany).not.toHaveBeenCalled();
+    noMutation();
+  });
+
   it('une erreur d\'audit n\'empêche pas le refus', async () => {
     eventLog.warning.mockRejectedValueOnce(new Error('db down'));
     await expect(sessions().syncFromLan('B', active, 'ROUTER_A')).rejects.toMatchObject({ status: 409 });
