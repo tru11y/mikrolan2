@@ -166,10 +166,22 @@ export class RemoteAccessService {
       winboxPort,
     };
 
-    if (existing) {
-      await this.prisma.remotePeer.update({ where: { id: existing.id }, data });
-    } else {
-      await this.prisma.remotePeer.create({ data: { routerId, tenantId, ...data } });
+    // Le peer WG est déjà posé (addPeer ci-dessus). Si le write DB échoue (ex.
+    // P2002 sur une course d'allocation wgIp/port), on retire le peer WG pour ne
+    // pas laisser d'orphelin transitoire sur l'interface avant le reconciler.
+    try {
+      if (existing) {
+        await this.prisma.remotePeer.update({ where: { id: existing.id }, data });
+      } else {
+        await this.prisma.remotePeer.create({ data: { routerId, tenantId, ...data } });
+      }
+    } catch (err) {
+      try {
+        await this.wg.removePeer(keys.publicKey);
+      } catch (cleanupErr) {
+        this.logger.warn(`WireGuard peer cleanup after DB failure failed for router ${routerId}: ${cleanupErr instanceof Error ? cleanupErr.message : cleanupErr}`);
+      }
+      throw err;
     }
 
     await this.audit(tenantId, actorId, AuditAction.PROVISION, routerId, {

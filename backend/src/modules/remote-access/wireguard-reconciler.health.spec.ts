@@ -18,7 +18,8 @@ function build(syncFailCount: number, handshakeAgeS: number) {
   };
   const prisma = {
     remotePeer: {
-      findMany: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([peer]),
+      // 1: expireStalePending (stale PENDING), 2: peers ACTIVE, 3: pendingWanted (PENDING non expirés, inclus dans syncPeers)
+      findMany: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([peer]).mockResolvedValueOnce([]),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       update: jest.fn().mockResolvedValue({}),
     },
