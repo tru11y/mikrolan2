@@ -464,6 +464,7 @@ export class VoucherService {
       });
     } else if (peer) {
       let pushedCount = 0;
+      let pushThrew = false;
       try {
         await this.remote.run(
           routerId,
@@ -478,18 +479,22 @@ export class VoucherService {
                 limitBytesTotal: push.limitBytesTotal,
                 comment: push.comment,
               });
-              if (mikrotikId) {
-                await this.prisma.voucher.updateMany({
-                  where: { batchId: batch.id, code },
-                  data: { mikrotikId },
-                });
-              }
+              // addHotspotUser renvoie '' quand RouterOS n'a pas retourné d'.id :
+              // le voucher n'est pas distribuable (pas de mikrotikId). Ne le compter
+              // comme poussé que si le push a réellement produit un .id, sinon ce code
+              // est un échec (le batch ne sera pas COMPLETED sans vouchers distribuables).
+              if (!mikrotikId) continue;
+              await this.prisma.voucher.updateMany({
+                where: { batchId: batch.id, code },
+                data: { mikrotikId },
+              });
               pushedCount++;
             }
           },
           { timeoutMs: Math.max(60_000, codes.length * 3000) },
         );
       } catch (err) {
+        pushThrew = true;
         const errorMsg = err instanceof Error ? err.message : String(err);
         this.logger.error({
           errorCode: 'VOUCHER_PUSH_FAILED',
@@ -537,6 +542,23 @@ export class VoucherService {
           pushedCount,
           totalCount: codes.length,
           via: 'tunnel',
+        });
+      } else if (!pushThrew) {
+        // Pas d'exception mais addHotspotUser a renvoyé '' pour au moins un code : le
+        // lot n'est pas complet. Sans ce garde il resterait bloqué en GENERATING.
+        await this.prisma.voucherBatch.update({
+          where: { id: batch.id },
+          data:
+            pushedCount > 0
+              ? { status: VoucherBatchStatus.PARTIAL_SUCCESS, generated: pushedCount, completedAt: new Date() }
+              : { status: VoucherBatchStatus.FAILED },
+        });
+        await this.eventLog.emit({
+          action: AuditAction.CREATE,
+          entityType: 'VoucherBatch',
+          entityId: batch.id,
+          outcome: pushedCount > 0 ? EventOutcome.PARTIAL_SUCCESS : EventOutcome.FAILED,
+          metadata: { routerId, pushedCount, totalCount: codes.length, pushErrorCode: ErrorCode.VOUCHER_PUSH_FAILED },
         });
       }
     } else {
