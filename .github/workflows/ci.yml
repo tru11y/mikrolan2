@@ -81,9 +81,10 @@ jobs:
       - name: Lint
         run: npx eslint .
       # Tests de non-régression mobile. Le script `test` est fourni par mobile/package.json (ajouté sur une
-      # autre branche) ; une fois les deux branches fusionnées, cette étape garde les régressions mobile en CI.
+      # autre branche) ; `--if-present` garde l'étape verte tant que le script n'existe pas, puis l'exécute
+      # automatiquement une fois les deux branches fusionnées.
       - name: Unit tests
-        run: npm test
+        run: npm test --if-present
 
   # Scripts de déploiement par artefact : analysés (shellcheck) et testés sans serveur ni réseau.
   deploy-scripts:
@@ -146,12 +147,12 @@ jobs:
             }
 
             # Commit en service AVANT la bascule : cible du retour arrière si le déploiement échoue.
-            previous_sha="$(git rev-parse HEAD)"
+            previous_sha="$(sudo git rev-parse HEAD)"
             echo "version en service : $previous_sha"
 
             sudo git fetch origin main
             sudo git reset --hard origin/main
-            new_sha="$(git rev-parse HEAD)"
+            new_sha="$(sudo git rev-parse HEAD)"
             echo "déploiement de $new_sha"
 
             if build_and_restart; then

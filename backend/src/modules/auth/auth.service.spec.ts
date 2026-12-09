@@ -4,8 +4,16 @@ import * as argon2 from 'argon2';
 import { AuthService } from './auth.service';
 import { LEGACY_LEGAL_VERSION, LEGAL_VERSIONS } from '../legal/legal.versions';
 import appleSignin from 'apple-signin-auth';
+import { OAuth2Client } from 'google-auth-library';
+import { HttpStatus } from '@nestjs/common';
+import { BusinessException } from '../../common/exceptions/business.exception';
+import { ErrorCode } from '../../common/error-codes';
 
 jest.mock('apple-signin-auth', () => ({ __esModule: true, default: { verifyIdToken: jest.fn() } }));
+jest.mock('google-auth-library', () => {
+  const verifyIdToken = jest.fn();
+  return { OAuth2Client: jest.fn(() => ({ verifyIdToken })) };
+});
 
 // ─── Mocks ───────────────────────────────────────────────
 const mockPrisma = {
@@ -636,14 +644,25 @@ describe('AuthService', () => {
       });
     });
 
-    it('is idempotent: an already-verified account succeeds without burning a code', async () => {
+    it('is idempotent: an already-verified account re-submitting a VALID code still succeeds', async () => {
       const service = buildService();
-      mockPrisma.user.findUnique.mockResolvedValue({ emailVerifiedAt: new Date() });
+      mockPrisma.emailVerificationCode.findFirst.mockResolvedValue({ id: 'c1', codeHash, attempts: 0 });
 
       const result = await service.verifyEmail({ email: 'a@b.com', code: VALID_CODE });
 
       expect(result).toEqual({ verified: true });
-      expect(mockPrisma.emailVerificationCode.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('closes the enumeration oracle: no success before the code is checked', async () => {
+      // Avant le fix, un compte existant & vérifié renvoyait 200 sans code valide
+      // (oracle). Désormais, sans code valide, la réponse est un 401 générique,
+      // indistinguable d'un compte inexistant.
+      const service = buildService();
+      mockPrisma.emailVerificationCode.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.verifyEmail({ email: 'a@b.com', code: '000000' }),
+      ).rejects.toMatchObject({ status: 401 });
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
 
@@ -679,6 +698,73 @@ describe('AuthService', () => {
 
       await expect(service.verifyEmail({ email: 'a@b.com', code: VALID_CODE })).rejects.toMatchObject({ status: 401 });
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('OAuth TOTP per-account throttle (brute-force hardening)', () => {
+    const googleVerify = (new (OAuth2Client as unknown as jest.Mock)()).verifyIdToken as jest.Mock;
+    const mfaUser = {
+      id: 'u1',
+      tenantId: 't1',
+      role: UserRole.OWNER,
+      email: 'mfa@b.com',
+      status: UserStatus.ACTIVE,
+      googleId: 'g-sub-1',
+      totpEnabledAt: new Date(),
+      totpSecretEnc: 'enc',
+    };
+
+    function buildGoogleService(mfaThrows: boolean) {
+      const mfa = {
+        assertLogin: jest.fn(() => {
+          if (mfaThrows) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_MFA_INVALID, 'Code invalide.');
+          }
+        }),
+      };
+      const cfg = { get: (k: string) => (k === 'GOOGLE_CLIENT_ID' ? 'gid' : undefined) };
+      return new AuthService(
+        mockPrisma as any,
+        mockTokens as any,
+        mockSubscriptions as any,
+        cfg as any,
+        mockMail as any,
+        mfa as any,
+        mockLoginThrottle as any,
+        mockTenantPurge as any,
+      );
+    }
+
+    beforeEach(() => {
+      googleVerify.mockReset();
+      googleVerify.mockResolvedValue({
+        getPayload: () => ({ sub: 'g-sub-1', email: 'mfa@b.com', email_verified: true }),
+      });
+      mockPrisma.user.findUnique.mockResolvedValue(mfaUser);
+    });
+
+    it('records a per-account failure on each wrong TOTP via /auth/google', async () => {
+      const service = buildGoogleService(true);
+
+      await expect(service.googleLogin('tok', undefined, '000000')).rejects.toMatchObject({ status: 401 });
+      expect(mockLoginThrottle.recordFailure).toHaveBeenCalledWith('mfa@b.com');
+      expect(mockLoginThrottle.reset).not.toHaveBeenCalled();
+    });
+
+    it('rejects a locked account before verifying TOTP (lockout after N failures)', async () => {
+      const service = buildGoogleService(true);
+      mockLoginThrottle.isLocked.mockResolvedValueOnce(true);
+
+      await expect(service.googleLogin('tok', undefined, '123456')).rejects.toMatchObject({ status: 401 });
+      // Verrouillé : on ne touche même pas au secret TOTP.
+      expect(mockLoginThrottle.recordFailure).not.toHaveBeenCalled();
+    });
+
+    it('resets the per-account throttle on a successful OAuth login', async () => {
+      const service = buildGoogleService(false);
+
+      await service.googleLogin('tok', undefined, '123456');
+      expect(mockLoginThrottle.reset).toHaveBeenCalledWith('mfa@b.com');
     });
   });
 
