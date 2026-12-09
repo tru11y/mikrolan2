@@ -66,6 +66,12 @@ const envSchema = z.object({
   // URL publique annoncée au client mobile pour la connexion WSS-mux.
   REMOTE_TUNNEL_URL: z.string().default('wss://vpn.mikrolan.net/remote-tunnel'),
 
+  // ─── Export RGPD (snapshot chiffré d'un tenant avant purge) ──
+  // Dossier durable, hors base, où RgpdExportService écrit les .json.enc (+ sidecar
+  // .sha256), purgés par RgpdRetentionCron. Défaut ABSOLU : un chemin relatif suivrait
+  // le cwd du process (écriture possible hors du volume dédié, permissions incertaines).
+  TENANT_EXPORT_DIR: z.string().default('/var/lib/mikrolan/exports'),
+
   // ─── Observability (optional — disabled if blank) ──
   SENTRY_DSN: z.string().default(''),
 
@@ -170,6 +176,14 @@ export type AppConfig = z.infer<typeof envSchema>;
 
 const PLACEHOLDER_JWT = /change-me|changeme|secret-?key|example/i;
 
+// Entropie manifestement nulle : un seul caractère répété (« aaaa… », « 0000… »)
+// ou un motif court répété (« abababab », « 0101… »). Ne rejette pas une vraie
+// clé aléatoire, qui a de nombreux caractères distincts.
+function isTrivialSecret(value: string): boolean {
+  if (new Set(value).size <= 2) return true;
+  return /^(.{1,4}?)\1+$/.test(value);
+}
+
 export function validateEnv(raw: Record<string, unknown>): AppConfig {
   const parsed = envSchema.safeParse(raw);
   if (!parsed.success) {
@@ -182,9 +196,11 @@ export function validateEnv(raw: Record<string, unknown>): AppConfig {
     const problems: string[] = [];
     if (PLACEHOLDER_JWT.test(parsed.data.JWT_ACCESS_SECRET)) {
       problems.push("JWT_ACCESS_SECRET est une valeur d'exemple");
+    } else if (isTrivialSecret(parsed.data.JWT_ACCESS_SECRET)) {
+      problems.push('JWT_ACCESS_SECRET est trivial (faible entropie : caractère ou motif répété)');
     }
-    if (/^0+$/.test(parsed.data.ROUTER_CRED_KEY)) {
-      problems.push("ROUTER_CRED_KEY est la clé d'exemple (zéros)");
+    if (isTrivialSecret(parsed.data.ROUTER_CRED_KEY)) {
+      problems.push('ROUTER_CRED_KEY est triviale (faible entropie : caractère ou motif répété)');
     }
     if (
       parsed.data.RADIUS_ENABLED &&

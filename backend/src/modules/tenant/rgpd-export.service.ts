@@ -1,8 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { CryptoService } from '../../common/crypto/crypto.service';
+import type { AppConfig } from '../../config/configuration';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /**
@@ -23,6 +25,7 @@ export class RgpdExportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
+    private readonly config: ConfigService<AppConfig, true>,
   ) {}
 
   async exportTenant(tenantId: string): Promise<string> {
@@ -173,7 +176,7 @@ export class RgpdExportService {
       releaseDownloads,
     };
 
-    const dir = process.env.TENANT_EXPORT_DIR ?? './exports';
+    const dir = this.config.get('TENANT_EXPORT_DIR', { infer: true });
     await mkdir(dir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const filePath = resolve(dir, `tenant-${tenantId}-${stamp}.json.enc`);

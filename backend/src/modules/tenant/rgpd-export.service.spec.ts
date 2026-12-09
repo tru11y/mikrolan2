@@ -48,7 +48,11 @@ describe('RgpdExportService.exportTenant', () => {
   });
 
   it('chiffre l export et écrit un fichier .enc sans clair sur disque', async () => {
-    const service = new RgpdExportService(prisma, crypto);
+    const service = new RgpdExportService(
+      prisma,
+      crypto,
+      new ConfigService({ TENANT_EXPORT_DIR: dir }) as never,
+    );
 
     const filePath = await service.exportTenant('t1');
 
@@ -122,7 +126,11 @@ describe('RgpdExportService round-trip (chiffrement + checksum + relecture)', ()
   });
 
   it('exporte, vérifie le checksum, déchiffre et retrouve les nouvelles entités sans secret', async () => {
-    const service = new RgpdExportService(seededPrisma, realCrypto);
+    const service = new RgpdExportService(
+      seededPrisma,
+      realCrypto,
+      new ConfigService({ TENANT_EXPORT_DIR: dir }) as never,
+    );
 
     const filePath = await service.exportTenant('t42');
 
