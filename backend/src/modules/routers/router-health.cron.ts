@@ -5,7 +5,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { RouterHealth } from '@prisma/client';
 
 const OFFLINE_THRESHOLD_MS = 5 * 60 * 1000; // 5 min sans heartbeat = OFFLINE
-const DEGRADED_THRESHOLD = 3; // 3+ sync failures = DEGRADED
+export const DEGRADED_THRESHOLD = 3; // 3+ sync failures = DEGRADED
 
 @Injectable()
 export class RouterHealthCron {
