@@ -108,8 +108,11 @@ si le disque meurt. **`mikrolan-exports-backup.sh`** les synchronise chaque nuit
 `s3://mikrolan-backups/exports/`.
 
 Le sync se fait **sans `--delete`** : le remote conserve les exports même après la purge
-locale par rétention. Dossier absent → `SKIP` + exit 0 ; échec `aws` → `S3 FAIL … s3=FAIL`
-+ exit non nul. Journal commun : `/var/log/mikrolan-backup.log` ; la ligne finale d'un run
+locale par rétention. Dossier **absent** = anomalie d'infra → `ERROR … dir_missing … s3=FAIL`
++ exit non nul (pas de `mark_success` : la sentinelle vieillit et le staleness-check finit
+par alerter) ; dossier **vide** (pas encore d'export) = succès légitime, sentinelle écrite ;
+échec `aws` → `S3 FAIL … s3=FAIL` + exit non nul. Journal commun :
+`/var/log/mikrolan-backup.log` ; la ligne finale d'un run
 réussi finit par **`s3=OK`** (`OK exports-backup … s3=OK`), comme le backup Postgres.
 
 Lancé par le timer systemd `mikrolan-exports-backup.timer` (service oneshot `User=root`,
@@ -153,8 +156,8 @@ semaines (seule trace : une ligne dans un fichier log que personne ne lit). Le s
 OnFailure=mikrolan-backup-alert@%n.service
 ```
 
-Quand le script sort en code non nul (échec réel du sync — dossier absent reste un `SKIP`
-exit 0, pas une alerte), systemd lance le template **`mikrolan-backup-alert@.service`**
+Quand le script sort en code non nul (échec réel du sync, ou **dossier export absent** =
+anomalie d'infra), systemd lance le template **`mikrolan-backup-alert@.service`**
 (`%i` = nom de l'unité en échec). Ce template est **minimal et sans secret** : il
 
 1. journalise l'échec en priorité `err` (`logger -p daemon.err`), visible via
@@ -192,8 +195,9 @@ est désactivé, cassé, ou que la machine n'allume plus le job, aucune alerte n
 que la copie hors-site se périme en silence. Un check side-car comble ce trou :
 
 - `mikrolan-exports-backup.sh` touche une **sentinelle de succès**
-  `/var/lib/mikrolan/backup-state/exports-backup.success` à chaque run réussi (SKIP
-  compris) — son `mtime` = date du dernier succès.
+  `/var/lib/mikrolan/backup-state/exports-backup.success` à chaque run réussi (dossier
+  vide compris, mais **jamais** si le dossier export est absent) — son `mtime` = date du
+  dernier succès.
 - `mikrolan-backup-staleness-check.sh`, lancé **chaque heure**, lit ce `mtime`. Si la
   sentinelle est absente ou plus vieille que `MAX_AGE_HOURS` (défaut **26 h** : cadence
   quotidienne 03:30 + marge), il sort en code non nul → `OnFailure=` relaie l'alerte par
