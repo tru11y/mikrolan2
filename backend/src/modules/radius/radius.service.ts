@@ -196,8 +196,11 @@ export class RadiusService {
   /**
    * Compte central des Sessions ACTIVE du voucher sur les AUTRES routeurs que le
    * NAS demandeur (tous NAS confondus pour un parc multi-routeurs). On exclut
-   * `nas.routerId` car l'upsert d'accounting réutilise la ligne (voucherId, routerId)
-   * de ce NAS : une reconnexion sur le même routeur ne doit pas s'auto-bloquer.
+   * `nas.routerId` : les sessions actives sur le même routeur sont le partage
+   * légitime (sharedUsers) et ne doivent pas s'auto-bloquer. NB : avec la clé de
+   * session par Acct-Unique-Session-Id, plusieurs sessions ACTIVE peuvent coexister
+   * sur un autre routeur ; des sessions orphelines (Stop jamais reçu) sont nettoyées
+   * par le cron closeStaleSessions.
    */
   private async activeSessionsElsewhere(voucherId: string, routerId: string): Promise<number> {
     return this.prisma.session.count({
@@ -407,9 +410,13 @@ export class RadiusService {
   }
 
   /**
-   * Upsert idempotent par (voucherId, routerId). Compteurs ABSOLUS : on garde
-   * `max(reçu, stocké)` pour ne jamais reculer (réordonnancement, rejeu du même
-   * Acct-Unique-Session-Id).
+   * Upsert idempotent par (voucherId, routerId, acctSessionId). Une ligne PAR
+   * session NAS : avec Plan.sharedUsers>1, deux appareils du même voucher sur le
+   * même routeur (Acct-Session-Id distincts) donnent deux lignes, et `usedBytes`
+   * SOMME leurs octets (quota partagé atteint correctement). Compteurs ABSOLUS :
+   * on garde `max(reçu, stocké)` pour ne jamais reculer (réordonnancement, rejeu
+   * du même Acct-Session-Id). `acctSessionId` est toujours présent ici (exigé en
+   * amont par `accountingInTenant`).
    */
   private async upsertSession(
     dto: AccountingDto,
@@ -421,8 +428,10 @@ export class RadiusService {
     now: Date,
     terminatedAt?: Date,
   ): Promise<void> {
+    const acctSessionId = dto['Acct-Session-Id']!;
+    const key = { voucherId_routerId_acctSessionId: { voucherId, routerId: nas.routerId, acctSessionId } };
     const existing = await this.prisma.session.findUnique({
-      where: { voucherId_routerId: { voucherId, routerId: nas.routerId } },
+      where: key,
       select: { bytesIn: true, bytesOut: true },
     });
     const bytesIn = existing && existing.bytesIn > inBytes ? existing.bytesIn : inBytes;
@@ -430,7 +439,7 @@ export class RadiusService {
 
     const common = {
       nasIdentifier: dto['NAS-Identifier'] ?? null,
-      acctSessionId: dto['Acct-Session-Id'] ?? null,
+      acctSessionId,
       ipAddress: dto['Framed-IP-Address'] ?? null,
       macAddress: dto['Calling-Station-Id'] ?? null,
       bytesIn,
@@ -440,7 +449,7 @@ export class RadiusService {
       terminatedAt: terminatedAt ?? null,
     };
     await this.prisma.session.upsert({
-      where: { voucherId_routerId: { voucherId, routerId: nas.routerId } },
+      where: key,
       create: { tenantId: nas.tenantId, voucherId, routerId: nas.routerId, ...common },
       update: common,
     });
