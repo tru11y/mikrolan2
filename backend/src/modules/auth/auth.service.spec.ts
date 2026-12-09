@@ -1,4 +1,4 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { UserRole, UserStatus, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { AuthService } from './auth.service';
@@ -103,11 +103,6 @@ function buildService() {
 // ─── Shared fixtures ─────────────────────────────────────
 const PASSWORD = 'P@ssw0rd123!';
 const LEGAL = { termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy };
-let PASSWORD_HASH: string;
-
-beforeAll(async () => {
-  PASSWORD_HASH = await argon2.hash(PASSWORD, { type: argon2.argon2id });
-});
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -621,7 +616,7 @@ describe('AuthService', () => {
 
   describe('verifyEmail', () => {
     const VALID_CODE = '123456';
-    const codeHash = require('node:crypto').createHash('sha256').update(VALID_CODE).digest('hex');
+    const codeHash = createHash('sha256').update(VALID_CODE).digest('hex');
 
     it('marks emailVerifiedAt on a valid code and burns the code', async () => {
       const service = buildService();
