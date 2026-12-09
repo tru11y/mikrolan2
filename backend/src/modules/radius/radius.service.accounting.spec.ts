@@ -130,6 +130,40 @@ describe('RadiusService.accounting — Start', () => {
     });
   });
 
+  it('clé de session PAR Acct-Session-Id : deux appareils du même voucher/routeur → deux lignes distinctes (sharedUsers>1)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(voucher({ status: VoucherStatus.ACTIVE, usedAt: new Date() }));
+
+    await service.accounting(acct({ 'Acct-Session-Id': 'sess-A' }));
+    await service.accounting(acct({ 'Acct-Session-Id': 'sess-B' }));
+
+    const keyOf = (i: number) =>
+      mockPrisma.session.upsert.mock.calls[i][0].where.voucherId_routerId_acctSessionId;
+    expect(keyOf(0)).toEqual({ voucherId: 'voucher-1', routerId: 'router-1', acctSessionId: 'sess-A' });
+    expect(keyOf(1)).toEqual({ voucherId: 'voucher-1', routerId: 'router-1', acctSessionId: 'sess-B' });
+    // findUnique (lecture max) utilise la même clé composite.
+    expect(mockPrisma.session.findUnique.mock.calls[0][0].where).toEqual({
+      voucherId_routerId_acctSessionId: { voucherId: 'voucher-1', routerId: 'router-1', acctSessionId: 'sess-A' },
+    });
+  });
+
+  it('quota partagé atteint par la SOMME de sessions multiples → coupure (sharedUsers>1)', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(voucher({ status: VoucherStatus.ACTIVE, usedAt: new Date() }));
+    // usedBytes somme TOUTES les sessions du voucher : 2 x 6 Mo in = 12 Mo > 10 Mo.
+    mockPrisma.session.aggregate.mockResolvedValue({
+      _sum: { bytesIn: 12n * 1024n * 1024n, bytesOut: 0n },
+    });
+
+    await service.accounting(acct({ 'Acct-Status-Type': 'Interim-Update', 'Acct-Session-Id': 'sess-B' }));
+
+    expect(mockPrisma.session.aggregate).toHaveBeenCalledWith({
+      where: { voucherId: 'voucher-1' },
+      _sum: { bytesIn: true, bytesOut: true },
+    });
+    expect(mockActiveDisconnect.disconnectVoucherEverywhere).toHaveBeenCalledWith('voucher-1');
+  });
+
   it('course perdue (updateMany count 0) → pas de notification', async () => {
     const service = buildService();
     mockPrisma.voucher.findFirst.mockResolvedValue(voucher());
