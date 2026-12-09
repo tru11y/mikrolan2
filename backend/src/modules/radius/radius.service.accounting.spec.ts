@@ -204,6 +204,25 @@ describe('RadiusService.accounting — Interim', () => {
     expect(mockCoa.disconnectVoucherEverywhere).toHaveBeenCalledWith('voucher-1');
   });
 
+  it('coupure API-first : disconnect RouterOS appelé AVANT le CoA fallback', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(voucher({ status: VoucherStatus.ACTIVE, usedAt: new Date() }));
+    mockPrisma.session.aggregate.mockResolvedValue({
+      _sum: { bytesIn: 6n * 1024n * 1024n, bytesOut: 6n * 1024n * 1024n },
+    });
+    const order: string[] = [];
+    mockActiveDisconnect.disconnectVoucherEverywhere.mockImplementation(async () => {
+      order.push('api');
+    });
+    mockCoa.disconnectVoucherEverywhere.mockImplementation(async () => {
+      order.push('coa');
+    });
+
+    await service.accounting(acct({ 'Acct-Status-Type': 'Interim-Update' }));
+
+    expect(order).toEqual(['api', 'coa']);
+  });
+
   it('CoA lien déclenché quand le quota partagé du lien est dépassé (voucher sous son quota plan)', async () => {
     const service = buildService();
     mockPrisma.voucher.findFirst.mockResolvedValue(
