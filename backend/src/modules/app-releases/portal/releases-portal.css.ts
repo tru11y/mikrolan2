@@ -47,6 +47,7 @@ th { color: var(--muted); font-weight: 600; }
 .badge.mute { color: var(--muted); border-color: var(--muted); }
 .actions { display: flex; gap: 6px; }
 .notes { white-space: pre-wrap; color: var(--muted); margin: 8px 0 0; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
 a { color: var(--accent); }
 @media (max-width: 600px) { main { padding: 12px; } }
 `;

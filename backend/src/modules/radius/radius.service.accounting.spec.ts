@@ -18,6 +18,7 @@ const mockEvents = { publish: jest.fn() };
 const mockNotifications = { sendPushToTenant: jest.fn() };
 const mockConfig = { get: jest.fn().mockReturnValue(30) };
 const mockCoa = { disconnectVoucherEverywhere: jest.fn(), disconnectLinkEverywhere: jest.fn() };
+const mockActiveDisconnect = { disconnectVoucherEverywhere: jest.fn(), disconnectLinkEverywhere: jest.fn() };
 const mockEventLog = { warning: jest.fn() };
 
 function buildService(): RadiusService {
@@ -27,6 +28,7 @@ function buildService(): RadiusService {
     mockNotifications as any,
     mockConfig as any,
     mockCoa as any,
+    mockActiveDisconnect as any,
     mockEventLog as any,
   );
   jest.spyOn(service, 'resolveNas').mockResolvedValue(NAS);
@@ -198,6 +200,7 @@ describe('RadiusService.accounting — Interim', () => {
 
     await service.accounting(acct({ 'Acct-Status-Type': 'Interim-Update' }));
 
+    expect(mockActiveDisconnect.disconnectVoucherEverywhere).toHaveBeenCalledWith('voucher-1');
     expect(mockCoa.disconnectVoucherEverywhere).toHaveBeenCalledWith('voucher-1');
   });
 
@@ -223,7 +226,9 @@ describe('RadiusService.accounting — Interim', () => {
 
     await service.accounting(acct({ 'Acct-Status-Type': 'Interim-Update' }));
 
+    expect(mockActiveDisconnect.disconnectLinkEverywhere).toHaveBeenCalledWith('link-1');
     expect(mockCoa.disconnectLinkEverywhere).toHaveBeenCalledWith('link-1');
+    expect(mockActiveDisconnect.disconnectVoucherEverywhere).not.toHaveBeenCalled();
     expect(mockCoa.disconnectVoucherEverywhere).not.toHaveBeenCalled();
   });
 });
