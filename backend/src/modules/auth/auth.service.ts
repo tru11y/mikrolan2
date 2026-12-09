@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   HttpStatus,
   Injectable,
   Logger,
@@ -9,11 +8,9 @@ import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { ConfigService } from '@nestjs/config';
 import {
-  PaymentStatus,
   Prisma,
   SubscriptionPlan,
   SubscriptionStatus,
-  TenantStatus,
   UserRole,
   UserStatus,
 } from '@prisma/client';

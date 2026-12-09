@@ -370,7 +370,6 @@ export class AnalyticsService {
     ]);
 
     const totalRevenue = this.summarize(currentLines).revenueXof;
-    const routerNameById = new Map(routers.map((r) => [r.id, r.alias || r.identity]));
 
     const byRouter = new Map<string, ActivationLine[]>();
     for (const line of currentLines) {

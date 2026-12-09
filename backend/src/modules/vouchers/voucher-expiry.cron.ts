@@ -61,6 +61,9 @@ export class VoucherExpiryCron {
       deletedAt: null,
       OR: [
         { mode: ManagementMode.LOCAL },
+        // On NE sort PAS les DEGRADED : ce cron reste la sonde de récupération
+        // (throttlé par le cooldown 15 min). Les exclure les figerait DEGRADED à
+        // vie si l'API revient sans qu'aucun autre appel `run()` ne les reteste.
         { mode: ManagementMode.REMOTE, credEncrypted: { not: null }, health: { not: RouterHealth.OFFLINE } },
       ],
     };
