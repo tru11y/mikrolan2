@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { HttpStatus, Logger } from '@nestjs/common';
 import {
   ManagementMode,
@@ -107,7 +108,6 @@ describe('canonicalFingerprint — JSON canonicalisation stable', () => {
   it('is based on a positional JSON tuple, not a free-form object', () => {
     // Le format figé est documenté : si un contributeur le modifie, ce test rend
     // visible la rupture du contrat persistant de `requestFingerprint`.
-    const { createHash } = require('node:crypto');
     const expected = createHash('sha256').update(JSON.stringify(['t', 'r', 'p', 5])).digest('hex');
     expect(canonicalFingerprint(INPUT)).toBe(expected);
   });

@@ -16,6 +16,7 @@ import { EventsService } from '../events/events.service';
 import { WireGuardService } from '../../common/wireguard/wireguard.service';
 import { RemoteTunnelService } from './tunnel/remote-tunnel.service';
 import { TunnelSessionRegistry } from './tunnel/tunnel-session.registry';
+import { DEGRADED_THRESHOLD } from '../routers/router-health.cron';
 
 const RECONCILE_INTERVAL_MS = 20_000;
 const PENDING_EXPIRY_MS = 5 * 60 * 1000;
@@ -250,14 +251,24 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
     for (const p of peers) {
       const last = handshakes[p.wgPublicKey] ?? 0;
       const online = last > 0 && now - last < HANDSHAKE_FRESH_S;
-      const next = online ? RouterHealth.ONLINE : RouterHealth.OFFLINE;
 
       // On lit l'état précédent pour n'émettre que sur la transition : sans
       // ça un routeur éteint réémettrait une alerte toutes les minutes.
       const before = await this.prisma.router.findUnique({
         where: { id: p.routerId },
-        select: { health: true, tenantId: true, identity: true, alias: true },
+        select: { health: true, tenantId: true, identity: true, alias: true, syncFailCount: true },
       });
+
+      // Handshake frais ≠ API RouterOS joignable : un routeur dont l'API timeout
+      // en boucle (syncFailCount au seuil) reste DEGRADED malgré le tunnel up, au
+      // lieu d'être faussement repassé ONLINE — ce qui le sortirait du DEGRADED et
+      // relancerait la boucle d'échecs du cron d'expiration.
+      const apiDown = (before?.syncFailCount ?? 0) >= DEGRADED_THRESHOLD;
+      const next = online
+        ? apiDown
+          ? RouterHealth.DEGRADED
+          : RouterHealth.ONLINE
+        : RouterHealth.OFFLINE;
 
       await this.prisma.router.update({
         where: { id: p.routerId },
