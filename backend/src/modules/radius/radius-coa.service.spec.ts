@@ -133,6 +133,43 @@ describe('RadiusCoaService', () => {
     expect(attrs).not.toContain('Calling-Station-Id');
   });
 
+  it('neutralise un Acct-Session-Id malicieux (injection stdin radclient) sans l\'envoyer', async () => {
+    const malicious = 'x"\nUser-Password="pwned",Acct-Session-Id="y';
+    const { svc } = makeService({
+      sessions: [session('V1', '10.20.0.2', 'enc-A', malicious, '10.5.50.3', 'AA:BB:CC')],
+    });
+
+    await svc.disconnectVoucherEverywhere('vch1');
+
+    const attrs = attrsOfCall(0);
+    // L'attribut injecté est omis : jamais de newline, guillemet orphelin ou
+    // attribut User-Password dans ce qui part sur le stdin.
+    expect(attrs).not.toContain('Acct-Session-Id');
+    expect(attrs).not.toContain('User-Password');
+    // Aucun saut de ligne INTÉRIEUR (le \n final légitime est ajouté par radclient) :
+    // la valeur malicieuse ne doit pas avoir injecté d'attribut sur une 2e ligne.
+    expect(attrs.trimEnd()).not.toContain('\n');
+    expect(attrs).not.toContain(malicious);
+    // Les attributs sûrs restent transmis.
+    expect(attrs).toContain('User-Name="V1"');
+    expect(attrs).toContain('Framed-IP-Address="10.5.50.3"');
+    expect(attrs).toContain('Calling-Station-Id="AA:BB:CC"');
+  });
+
+  it('neutralise une IP/MAC contenant des caractères dangereux', async () => {
+    const { svc } = makeService({
+      sessions: [session('V1', '10.20.0.2', 'enc-A', 'sess-ok', '1.2.3.4",Reply-Message="x', 'AA,BB')],
+    });
+
+    await svc.disconnectVoucherEverywhere('vch1');
+
+    const attrs = attrsOfCall(0);
+    expect(attrs).not.toContain('Reply-Message');
+    expect(attrs).not.toContain('Framed-IP-Address');
+    expect(attrs).not.toContain('Calling-Station-Id');
+    expect(attrs).toContain('Acct-Session-Id="sess-ok"');
+  });
+
   it('saute le routeur sans secret (warn) et continue sur les autres', async () => {
     const { svc, crypto } = makeService({
       sessions: [
