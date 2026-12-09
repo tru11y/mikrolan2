@@ -1,9 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { ManagementMode, Prisma, RouterHealth } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RouterRow, RoutersHealth, summarizeRouters } from './router-health.logic';
 
 export type HealthLevel = 'GREEN' | 'ORANGE' | 'RED';
+
+export interface RouterApiHealth {
+  /** ORANGE si au moins un routeur a l'API injoignable, sinon GREEN. Jamais RED. */
+  level: HealthLevel;
+  /** Routeurs REMOTE DEGRADED : tunnel WG actif mais API RouterOS muette (timeouts). */
+  degraded: number;
+  /** Échantillon (max 20) trié par nombre d'échecs décroissant, pour le message d'alerte. */
+  routers: Array<{ id: string; name: string; syncFailCount: number }>;
+}
 
 export interface ExpiryHealth {
   level: HealthLevel;
@@ -30,7 +39,11 @@ export class OpsHealthService {
 
   async getExpiryHealth(now: Date = new Date()): Promise<ExpiryHealth> {
     const since = new Date(now.getTime() - 24 * 3_600_000);
-    // Même notion de « joignable » que VoucherExpiryCron.run : tout écart fausserait l'alerte.
+    // `blocked` = ticket que le cron ne peut pas appliquer utilement : routeur
+    // supprimé, sans identifiants, hors ligne, OU DEGRADED (API RouterOS muette
+    // malgré le tunnel WG). Divergence VOLONTAIRE avec VoucherExpiryCron.run, qui
+    // retente les DEGRADED comme sonde de récupération : ici on les classe bloqués
+    // pour que l'alerte reste ORANGE (pendingOffline) au lieu de RED en boucle.
     const [pendingRow, applied, last] = await Promise.all([
       this.prisma.$queryRaw<Array<{ pending: bigint; blocked: bigint; oldest: Date | null }>>`
         SELECT COUNT(*) FILTER (WHERE NOT x.blocked) AS pending,
@@ -39,7 +52,7 @@ export class OpsHealthService {
         FROM (
           SELECT v."usedAt" + p."durationMinutes" * interval '1 minute' AS due,
                  (r."deletedAt" IS NOT NULL
-                  OR (r.mode = 'REMOTE' AND (r."credEncrypted" IS NULL OR r.health = 'OFFLINE'))) AS blocked
+                  OR (r.mode = 'REMOTE' AND (r."credEncrypted" IS NULL OR r.health IN ('OFFLINE', 'DEGRADED')))) AS blocked
           FROM "Voucher" v
           JOIN "Plan" p ON p.id = v."planId"
           JOIN "Router" r ON r.id = v."routerId"
@@ -65,6 +78,31 @@ export class OpsHealthService {
       oldestPendingMinutes,
       appliedLast24h: applied,
       lastExpiredAt: last._max.expiresAt,
+    };
+  }
+
+  /**
+   * Routeurs dont l'API RouterOS est injoignable alors que le tunnel WG est actif
+   * (état DEGRADED, posé sur `syncFailCount >= seuil`). Alerte ORANGE dédiée : le
+   * cron d'expiration suppose à tort ces routeurs joignables (RED désactivé côté
+   * expiry), il faut donc un signal propre « API injoignable » côté opérateur.
+   * Aucun secret lu.
+   */
+  async getRouterApiHealth(): Promise<RouterApiHealth> {
+    const where = { mode: ManagementMode.REMOTE, deletedAt: null, health: RouterHealth.DEGRADED };
+    const [degraded, rows] = await Promise.all([
+      this.prisma.router.count({ where }),
+      this.prisma.router.findMany({
+        where,
+        select: { id: true, alias: true, identity: true, syncFailCount: true },
+        orderBy: { syncFailCount: 'desc' },
+        take: 20,
+      }),
+    ]);
+    return {
+      level: degraded > 0 ? 'ORANGE' : 'GREEN',
+      degraded,
+      routers: rows.map((r) => ({ id: r.id, name: r.alias ?? r.identity, syncFailCount: r.syncFailCount })),
     };
   }
 
