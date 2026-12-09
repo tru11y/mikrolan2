@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { RadiusClientsSyncService } from "./radius-clients-sync.service";
 
 // On capture le contenu déposé dans le spool sans toucher au disque : l'API
@@ -46,8 +47,7 @@ function makeService(
 
 /** sha256 hex du contenu, comme le wrapper root et le service le calculent. */
 function sha256(content: string): string {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  return require("node:crypto").createHash("sha256").update(content).digest("hex");
+  return createHash("sha256").update(content).digest("hex");
 }
 
 function member(routerId: string, wgIp: string | null, secret: string | null) {

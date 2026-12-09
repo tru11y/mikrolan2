@@ -1,8 +1,6 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import { NotFoundException } from '@nestjs/common';
 import {
   BillingPeriod,
-  ManagementMode,
   PaymentStatus,
   RemotePeerStatus,
   SubscriptionPlan,
