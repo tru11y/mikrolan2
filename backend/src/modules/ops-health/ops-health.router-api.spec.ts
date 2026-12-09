@@ -2,8 +2,13 @@ import { OpsHealthService } from './ops-health.service';
 import { OpsHealthAlertCron } from './ops-health.alert.cron';
 
 describe('OpsHealthService.getRouterApiHealth', () => {
-  const svc = (rows: unknown[]) =>
-    new OpsHealthService({ router: { findMany: jest.fn().mockResolvedValue(rows) } } as never);
+  const svc = (rows: unknown[], total = rows.length) =>
+    new OpsHealthService({
+      router: {
+        findMany: jest.fn().mockResolvedValue(rows),
+        count: jest.fn().mockResolvedValue(total),
+      },
+    } as never);
 
   it('GREEN quand aucun routeur DEGRADED', async () => {
     const h = await svc([]).getRouterApiHealth();
@@ -21,6 +26,13 @@ describe('OpsHealthService.getRouterApiHealth', () => {
       { id: 'r1', name: 'Boutique', syncFailCount: 7 },
       { id: 'r2', name: 'MT-2', syncFailCount: 4 },
     ]);
+  });
+
+  it('degraded = total réel, pas la taille de l\'échantillon plafonné à 20', async () => {
+    const sample = Array.from({ length: 20 }, (_, i) => ({ id: `r${i}`, alias: `A${i}`, identity: `I${i}`, syncFailCount: 3 }));
+    const h = await svc(sample, 42).getRouterApiHealth();
+    expect(h.degraded).toBe(42);
+    expect(h.routers).toHaveLength(20);
   });
 });
 

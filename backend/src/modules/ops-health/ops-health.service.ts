@@ -89,15 +89,19 @@ export class OpsHealthService {
    * Aucun secret lu.
    */
   async getRouterApiHealth(): Promise<RouterApiHealth> {
-    const rows = await this.prisma.router.findMany({
-      where: { mode: ManagementMode.REMOTE, deletedAt: null, health: RouterHealth.DEGRADED },
-      select: { id: true, alias: true, identity: true, syncFailCount: true },
-      orderBy: { syncFailCount: 'desc' },
-      take: 20,
-    });
+    const where = { mode: ManagementMode.REMOTE, deletedAt: null, health: RouterHealth.DEGRADED };
+    const [degraded, rows] = await Promise.all([
+      this.prisma.router.count({ where }),
+      this.prisma.router.findMany({
+        where,
+        select: { id: true, alias: true, identity: true, syncFailCount: true },
+        orderBy: { syncFailCount: 'desc' },
+        take: 20,
+      }),
+    ]);
     return {
-      level: rows.length > 0 ? 'ORANGE' : 'GREEN',
-      degraded: rows.length,
+      level: degraded > 0 ? 'ORANGE' : 'GREEN',
+      degraded,
       routers: rows.map((r) => ({ id: r.id, name: r.alias ?? r.identity, syncFailCount: r.syncFailCount })),
     };
   }
