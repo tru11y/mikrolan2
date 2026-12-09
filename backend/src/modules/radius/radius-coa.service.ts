@@ -137,11 +137,23 @@ export class RadiusCoaService {
       // Calling-Station-Id quand on les a (captés à l'accounting) pour maximiser le
       // matching si l'Acct-Session-Id manque (session legacy sans accounting). Un
       // attribut absent n'est jamais envoyé (pas de valeur vide → pas de NAK).
+      // Durcissement injection : les valeurs issues du NAS (Acct-Session-Id, IP,
+      // MAC) sont interpolées dans `Attr="value"` puis écrites sur le stdin de
+      // radclient, où `"` `,` `\` et les sauts de ligne injecteraient des
+      // attributs. On ne transmet une valeur que si elle respecte le charset
+      // RADIUS attendu (`radiusAttrValue`) ; sinon on l'omet (jamais de valeur
+      // vide → pas de NAK), le matching retombant sur les attributs restants.
+      // User-Name = code voucher (alphanumérique par génération) : passé par le
+      // même garde-fou que les valeurs issues du NAS, par cohérence anti-injection.
+      const userName = radiusAttrValue(session.voucher.code);
+      const acctSessionId = radiusAttrValue(session.acctSessionId);
+      const ipAddress = radiusAttrValue(session.ipAddress);
+      const macAddress = radiusAttrValue(session.macAddress);
       const attrs = [
-        `User-Name="${session.voucher.code}"`,
-        ...(session.acctSessionId ? [`Acct-Session-Id="${session.acctSessionId}"`] : []),
-        ...(session.ipAddress ? [`Framed-IP-Address="${session.ipAddress}"`] : []),
-        ...(session.macAddress ? [`Calling-Station-Id="${session.macAddress}"`] : []),
+        `User-Name="${userName}"`,
+        ...(acctSessionId ? [`Acct-Session-Id="${acctSessionId}"`] : []),
+        ...(ipAddress ? [`Framed-IP-Address="${ipAddress}"`] : []),
+        ...(macAddress ? [`Calling-Station-Id="${macAddress}"`] : []),
       ].join(',');
       try {
         await this.radclient(nasIp, secret, attrs);
@@ -214,6 +226,19 @@ export class RadiusCoaService {
       child.stdin?.end(`${attrs}\n`);
     });
   }
+}
+
+/**
+ * Valeur d'attribut RADIUS sûre pour le stdin de radclient. Autorise un sous-
+ * ensemble strict de caractères imprimables (alphanum + `.:-_/@=` + espace), ce
+ * qui couvre les Acct-Session-Id RouterOS (hex), les IP et les MAC. REJETTE tout
+ * ce qui permettrait une injection d'attribut : guillemet, virgule, backslash,
+ * saut de ligne, caractères de contrôle. Retourne null si la valeur est absente
+ * ou non conforme (l'attribut est alors omis du Disconnect-Request).
+ */
+function radiusAttrValue(value: string | null): string | null {
+  if (!value) return null;
+  return /^[A-Za-z0-9.:\-_/@= ]+$/.test(value) ? value : null;
 }
 
 /** "IP:port" (localAddress LAN) → "IP". */

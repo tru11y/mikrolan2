@@ -981,7 +981,12 @@ model Session {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  @@unique([voucherId, routerId])
+  // Unicité PAR SESSION NAS : avec Plan.sharedUsers>1 plusieurs appareils du même
+  // voucher sur le même routeur ouvrent des sessions distinctes (chacune son
+  // Acct-Session-Id). Sans acctSessionId dans la clé, elles retombaient sur une
+  // seule ligne (max au lieu de somme) → quota jamais atteint. acctSessionId est
+  // toujours renseigné à la création (exigé par l'accounting).
+  @@unique([voucherId, routerId, acctSessionId])
   @@index([tenantId])
   @@index([tenantId, status])
   @@index([routerId])
