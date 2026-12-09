@@ -146,6 +146,20 @@ Séquence de déploiement : installer le nouveau wrapper (étape 1,
 `install-radius.sh`), **puis** passer `RADIUS_SYNC_ACK=true` dans `backend/.env`
 et `systemctl restart mikrolan-api`.
 
+### Coupure de session : API RouterOS (principal), CoA (best-effort)
+
+> **CoA RFC 5176 inefficace sur hotspot MikroTik** (`Disconnect-NAK` /
+> `Error-Cause 406 Unsupported-Extension`, testé 2× en prod) ; la coupure réelle
+> = API RouterOS (`/ip/hotspot/active/remove`, `RadiusActiveDisconnectService`,
+> flag `RADIUS_ACTIVE_DISCONNECT_ENABLED`, ON par défaut). Le CoA est conservé en
+> best-effort pour du matériel futur compatible — d'où `RADIUS_COA_ENABLED=false`
+> par défaut.
+
+Observabilité : si la coupure API joint le routeur mais ne trouve aucune session
+active pour un code dont le quota est épuisé (`removeHotspotActiveByUser` → 0),
+une alerte « coupure quota: session hotspot introuvable pour `<code>` sur routeur
+`<id>` (fuite conso possible) » part via `AlertService` (dédup par cooldown).
+
 ### CoA entrant sur le routeur (`/radius incoming`)
 
 Au provisioning d'un membre RADIUS (`provisionMember`), l'API active
