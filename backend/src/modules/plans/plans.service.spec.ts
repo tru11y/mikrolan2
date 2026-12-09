@@ -1,6 +1,4 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import { NotFoundException } from '@nestjs/common';
-import { AuditAction } from '@prisma/client';
 import { PlansService } from './plans.service';
 
 jest.mock('../../common/context/tenant-context', () => ({

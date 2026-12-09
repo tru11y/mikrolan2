@@ -1,4 +1,4 @@
-import { ManagementMode, VoucherStatus, SessionStatus } from '@prisma/client';
+import { ManagementMode, VoucherStatus } from '@prisma/client';
 import { SessionsService } from './sessions.service';
 import { syncLanSessionsSchema } from './dto/session.schemas';
 

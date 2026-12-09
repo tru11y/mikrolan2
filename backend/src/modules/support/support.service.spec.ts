@@ -1,5 +1,4 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import { NotFoundException } from '@nestjs/common';
 import { SupportService } from './support.service';
 
 function makePrisma() {
