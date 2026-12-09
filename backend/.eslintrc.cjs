@@ -30,17 +30,17 @@ module.exports = {
     '@typescript-eslint/interface-name-prefix': 'off',
     '@typescript-eslint/explicit-function-return-type': 'off',
     '@typescript-eslint/explicit-module-boundary-types': 'off',
-    '@typescript-eslint/no-explicit-any': 'warn',
+    // Verrou anti-régression : no-explicit-any interdit dans src/ (override tests ci-dessous).
+    '@typescript-eslint/no-explicit-any': 'error',
     '@typescript-eslint/no-inferrable-types': 'off',
-    // Qualité : utile mais non bloquant tant que le code existant n'est pas nettoyé.
+    // Verrou anti-régression : code propre, on bloque toute nouvelle occurrence.
     '@typescript-eslint/no-unused-vars': [
-      'warn',
+      'error',
       { argsIgnorePattern: '^_', varsIgnorePattern: '^_', ignoreRestSiblings: true },
     ],
     'no-empty': ['warn', { allowEmptyCatch: true }],
-    // Présentes dans le code existant (tests surtout) : utiles mais non bloquantes.
-    '@typescript-eslint/no-require-imports': 'warn',
-    '@typescript-eslint/no-unsafe-function-type': 'warn',
+    '@typescript-eslint/no-require-imports': 'error',
+    '@typescript-eslint/no-unsafe-function-type': 'error',
   },
   overrides: [
     {

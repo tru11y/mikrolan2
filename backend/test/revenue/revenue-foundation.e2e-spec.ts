@@ -228,10 +228,6 @@ describe('Revenue foundation — intégration réelle (PostgreSQL isolé)', () =
     const including = await asTenant(tenantA, UserRole.OWNER, () =>
       revenue.computeRevenue({ tenantId: tenantA, from: boundary, to: new Date(boundary.getTime() + 1000) }),
     );
-    const excluding = await asTenant(tenantA, UserRole.OWNER, () =>
-      revenue.computeRevenue({ tenantId: tenantA, from: new Date(boundary.getTime() - 1000), to: boundary }),
-    );
-
     // gte:boundary -> incluse. lt:boundary -> exclue. Vérifié sur un vrai moteur SQL.
     const includingHasIt = including.exactRevenueXof >= 111;
     expect(includingHasIt).toBe(true);
