@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { RouterHealth } from '@prisma/client';
+import { Prisma, RouterHealth } from '@prisma/client';
 import { RouterGatewayService } from '../router-gateway/router-gateway.service';
 import { RouterLiveEventsService } from '../router-gateway/router-live-events.service';
 
@@ -78,7 +78,7 @@ describe('TelemetryService — flag ROUTER_GATEWAY_ENABLED', () => {
           rosVersion: '7.15.3',
           boardName: 'hAP ac3',
           hotspotActive: 5,
-          lastErrors: null,
+          lastErrors: Prisma.DbNull,
           health: RouterHealth.ONLINE,
         }),
       }),

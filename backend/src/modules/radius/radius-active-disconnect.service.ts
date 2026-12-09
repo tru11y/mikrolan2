@@ -92,20 +92,29 @@ export class RadiusActiveDisconnectService {
     const failedRouters = new Set<string>();
     for (const [routerId, codes] of byRouter) {
       try {
-        const removed = await this.remote.run(
+        const { total, notFound } = await this.remote.run(
           routerId,
           async (c) => {
             let total = 0;
+            const notFound: string[] = [];
             for (const code of codes) {
-              total += await removeHotspotActiveByUser(c, code);
+              const removed = await removeHotspotActiveByUser(c, code);
+              total += removed;
+              // Quota épuisé côté DB mais aucune session active correspondante
+              // sur le routeur : la coupure ne mord sur rien → conso possible
+              // non interrompue (fuite). On remonte le code pour alerter.
+              if (removed === 0) notFound.push(code);
             }
-            return total;
+            return { total, notFound };
           },
           { retries: 1 },
         );
         this.logger.log(
-          `active-disconnect ${label} router=${routerId} removed=${removed}`,
+          `active-disconnect ${label} router=${routerId} removed=${total}`,
         );
+        if (notFound.length > 0) {
+          this.reportMissingSessions(routerId, notFound);
+        }
       } catch (err) {
         // Best-effort : un routeur injoignable/refusant n'arrête pas les autres.
         this.logger.warn(
@@ -152,6 +161,38 @@ export class RadiusActiveDisconnectService {
     } catch (err) {
       this.logger.warn(
         `active-disconnect failure alert emission error: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Alerte « fuite conso possible » : la coupure API a bien joint le routeur mais
+   * n'a trouvé AUCUNE session hotspot active pour un code dont le quota est pourtant
+   * épuisé (removeHotspotActiveByUser → 0). Cas suspect : la session DB est marquée
+   * ACTIVE mais le routeur ne la connaît plus (désync état), la conso peut continuer
+   * sans être coupée. Une alerte par code (clé routeur:code → dédup par cooldown).
+   * Best-effort absolu : jamais d'exception propagée à la boucle.
+   */
+  private reportMissingSessions(routerId: string, codes: string[]): void {
+    try {
+      for (const code of codes) {
+        this.logger.warn({
+          event: 'radius.active_disconnect_session_missing',
+          routerId,
+          code,
+        });
+        void this.alerts.emit(
+          `radius.active-disconnect-missing:${routerId}:${code}`,
+          'Coupure quota : session hotspot introuvable',
+          `coupure quota: session hotspot introuvable pour ${code} sur routeur ${routerId} (fuite conso possible)`,
+          { routerId, code },
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `active-disconnect missing-session alert emission error: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
