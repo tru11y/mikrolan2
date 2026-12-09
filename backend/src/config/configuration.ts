@@ -134,6 +134,15 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+  // Coupure active d'une session hotspot via l'API RouterOS
+  // (/ip/hotspot/active/remove) quand le quota est épuisé. Mécanisme PRINCIPAL
+  // (le CoA RADIUS est une impasse : RouterOS hotspot renvoie toujours
+  // Disconnect-NAK / Error-Cause 406). Indépendant de RADIUS_COA_ENABLED :
+  // fonctionne même CoA off. ON par défaut ; flag de désactivation d'urgence.
+  RADIUS_ACTIVE_DISCONNECT_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
   // Acct-Interim-Interval renvoyé au NAS (secondes) : cadence des comptes
   // intermédiaires qui alimentent le quota partagé.
   RADIUS_INTERIM_INTERVAL: z.coerce.number().int().positive().default(30),
