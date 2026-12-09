@@ -8,6 +8,15 @@ jest.mock('../../common/routeros/routeros-api.client', () => ({
   RouterOsApiError: class RouterOsApiError extends Error {},
 }));
 
+// Chaque test recharge le service via `jest.isolateModules` (registre isolé pour
+// relire TELEMETRY_COLLECT_ERRORS, capturé à l'import). Le premier `load()` paie
+// alors le coût *cold* de re-require + transform ts-jest de tout le graphe lourd
+// (@prisma/client, @nestjs/common, router-gateway.service) ; sous charge CI il
+// dépasse les 5000 ms par défaut, d'où un timeout flaky sur le 1er `it`. Le code
+// testé est trivial (setImmediate) : ce temps est purement du chargement de
+// modules, pas une latence réelle. Timeout élargi sur CE fichier uniquement.
+jest.setTimeout(30_000);
+
 type Command = string[];
 type Row = Record<string, string>;
 

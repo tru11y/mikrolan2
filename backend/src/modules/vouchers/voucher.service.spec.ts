@@ -1,9 +1,4 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import {
-  BadRequestException,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
 import { AuditAction, VoucherStatus, SessionStatus, ManagementMode } from '@prisma/client';
 import { VoucherService } from './voucher.service';
 

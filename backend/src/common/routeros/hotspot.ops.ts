@@ -700,3 +700,34 @@ export async function removeActive(
 ): Promise<void> {
   await c.command(['/ip/hotspot/active/remove', `=.id=${mikrotikId}`]);
 }
+
+/**
+ * Coupe TOUTES les sessions hotspot actives d'un utilisateur (code voucher) sur
+ * CE routeur via l'API RouterOS — le vrai mécanisme de déconnexion forcée, le
+ * CoA RADIUS étant une impasse (RouterOS hotspot renvoie Disconnect-NAK /
+ * Error-Cause 406). On liste `/ip/hotspot/active` en projetant `.id,user`
+ * (projection obligatoire, cf. listActive : évite de sérialiser des colonnes
+ * calculées lourdes), on filtre côté serveur sur `?user=` ET on re-filtre côté
+ * client sur `user` (le filtre serveur n'est pas toujours fiable), puis on
+ * `/ip/hotspot/active/remove` chaque `.id`. Idempotent : aucune session active
+ * → 0 remove, pas d'erreur. Renvoie le nombre de sessions retirées. Ne logge
+ * jamais de secret.
+ */
+export async function removeHotspotActiveByUser(
+  c: RouterOsApiClient,
+  userName: string,
+): Promise<number> {
+  const rows = await c.command([
+    '/ip/hotspot/active/print',
+    '=.proplist=.id,user',
+    `?user=${userName}`,
+  ]);
+  const ids = rows
+    .filter((r) => r.user === userName)
+    .map((r) => r['.id'])
+    .filter((id): id is string => Boolean(id));
+  for (const id of ids) {
+    await c.command(['/ip/hotspot/active/remove', `=.id=${id}`]);
+  }
+  return ids.length;
+}

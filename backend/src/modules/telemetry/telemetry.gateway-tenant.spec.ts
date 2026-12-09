@@ -1,6 +1,10 @@
 import { Logger } from '@nestjs/common';
-import { RouterHealth, UserRole } from '@prisma/client';
-import { getTenantContext } from '../../common/context/tenant-context';
+import { UserRole } from '@prisma/client';
+import {
+  getTenantContext,
+  tenantStore,
+  setTenantContext,
+} from '../../common/context/tenant-context';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { RouterGatewayService } from '../router-gateway/router-gateway.service';
 import { RouterLiveEventsService } from '../router-gateway/router-live-events.service';
@@ -167,7 +171,6 @@ describe('D. Cache Gateway déjà chaud pour un routeur : le cycle suivant reste
 
     // Un écran UI a déjà réchauffé le cache de router-a sous le contexte tenant A
     // (chemin réel : RouterLiveController → getLiveSnapshot, cf. PR #45).
-    const { tenantStore, setTenantContext } = require('../../common/context/tenant-context');
     await tenantStore.run({}, () => {
       setTenantContext({ tenantId: 'tenant-a', userId: 'u', role: UserRole.OWNER });
       return gateway.getLiveSnapshot(ROUTER_A.id, 'stats');

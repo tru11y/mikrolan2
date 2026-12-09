@@ -1,10 +1,7 @@
 import {
   Injectable,
   Logger,
-  BadRequestException,
-  ForbiddenException,
   HttpStatus,
-  NotFoundException,
   StreamableFile,
 } from '@nestjs/common';
 import { BusinessException } from '../../common/exceptions/business.exception';

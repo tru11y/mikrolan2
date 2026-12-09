@@ -35,8 +35,14 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate
 
+      - name: Lint
+        run: npm run lint
+
       - name: Type-check
         run: npx tsc --noEmit
+
+      - name: Type-check (tests e2e + unitaires)
+        run: npx tsc -p tsconfig.eslint.json --noEmit
 
       - name: Dependency audit (prod, high+)
         run: npm audit --omit=dev --audit-level=high
