@@ -1,10 +1,5 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import {
-  ConflictException,
-  ForbiddenException,
-  HttpException,
-  NotFoundException,
-} from '@nestjs/common';
+import { HttpException } from '@nestjs/common';
 import { ManagementMode, Prisma } from '@prisma/client';
 import { UserRole } from '@prisma/client';
 import { ExecutionContext } from '@nestjs/common';
@@ -216,7 +211,7 @@ describe('RoutersService', () => {
         .mockResolvedValueOnce(ROUTER)
         .mockResolvedValueOnce(updated);
 
-      const result = await service.update('r1', { alias: 'New Alias' });
+      await service.update('r1', { alias: 'New Alias' });
       expect(prisma.router.update).toHaveBeenCalled();
     });
   });
