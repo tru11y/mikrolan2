@@ -128,8 +128,11 @@ const envSchema = z.object({
   // garde fail-closed (aucun token accepté). En prod avec RADIUS_ENABLED : obligatoire.
   RADIUS_INTERNAL_TOKEN: z.string().default(''),
   // Change of Authorization (RFC 5176) : déconnexion active d'un voucher sur
-  // tous ses NAS. OFF par défaut (no-op loggé) tant que l'infra radclient /
-  // le secret CoA ne sont pas déployés.
+  // tous ses NAS. OFF par défaut : le CoA est INEFFICACE sur le hotspot MikroTik
+  // (RouterOS répond Disconnect-NAK / Error-Cause 406 Unsupported-Extension,
+  // testé 2× en prod) — la coupure réelle passe par l'API RouterOS
+  // (RADIUS_ACTIVE_DISCONNECT_ENABLED). Le flag et le code CoA sont conservés en
+  // best-effort pour du matériel futur compatible CoA.
   RADIUS_COA_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
