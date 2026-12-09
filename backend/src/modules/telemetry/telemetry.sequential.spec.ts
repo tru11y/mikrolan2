@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { CryptoService } from '../../common/crypto/crypto.service';
 
@@ -98,7 +99,7 @@ describe('TelemetryService — une connexion, une commande à la fois', () => {
     expect(state.calls[1]).toContain('=count-only=');
     expect(prisma.routerTelemetry.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ cpuPercent: 15, hotspotActive: 20, lastErrors: null, rosVersion: '7.15.3' }),
+        data: expect.objectContaining({ cpuPercent: 15, hotspotActive: 20, lastErrors: Prisma.DbNull, rosVersion: '7.15.3' }),
       }),
     );
   });
@@ -140,7 +141,7 @@ describe('TelemetryService — une connexion, une commande à la fois', () => {
 
     expect(state.calls.map((c) => c[0])).toEqual(['/system/resource/print', '/ip/hotspot/active/print']);
     expect(prisma.routerTelemetry.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ cpuPercent: 15, hotspotActive: null, lastErrors: null }) }),
+      expect.objectContaining({ data: expect.objectContaining({ cpuPercent: 15, hotspotActive: null, lastErrors: Prisma.DbNull }) }),
     );
   });
 
