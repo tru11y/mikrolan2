@@ -278,6 +278,19 @@ describe('generate — what the operator receives as distributable tickets', () 
     expect(res.vouchers).toHaveLength(0);
   });
 
+  it('(G2) REMOTE sans exception mais addHotspotUser renvoie \'\' : aucun push compté, batch FAILED (jamais COMPLETED), 0 ticket', async () => {
+    (addHotspotUser as jest.Mock).mockResolvedValue('');
+    const prisma = genPrisma({ peer: true, created: rows('batch-1', 3, 0), batch: { status: 'FAILED', generated: 0 } });
+    const service = build(prisma, { run: jest.fn((_id: string, cb: (c: unknown) => Promise<void>) => cb({})) });
+    const res = (await service.generate('router-1', { planId: 'plan-1', quantity: 3 } as any)) as any;
+    expect(res.batchStatus).toBe('FAILED');
+    expect(res.vouchers).toHaveLength(0);
+    expect(prisma.voucher.updateMany).not.toHaveBeenCalled();
+    expect(prisma.voucherBatch.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: 'FAILED' }) }),
+    );
+  });
+
   it('(H) LOCAL: all codes are returned (the phone pushes them over the LAN), flagged provisioned=false, with the push params', async () => {
     const service = build(genPrisma({ peer: false, created: rows('batch-1', 3, 0), batch: { status: 'GENERATING', generated: 0 } }));
     const res = (await service.generate('router-1', { planId: 'plan-1', quantity: 3 } as any)) as any;
