@@ -18,7 +18,6 @@ describe('Analytics Forecast — intégration réelle (PostgreSQL isolé)', () =
   let routerA: string;
   let planA: string;
 
-  let tenantB: string;
   let tokenB: string;
 
   beforeAll(async () => {
@@ -32,8 +31,6 @@ describe('Analytics Forecast — intégration réelle (PostgreSQL isolé)', () =
 
     const userB = await signupUser(app, { tenantName: 'Forecast Tenant B' });
     tokenB = userB.accessToken;
-    const dbUserB = await prisma.user.findUniqueOrThrow({ where: { email: userB.email } });
-    tenantB = dbUserB.tenantId;
 
     const rA = await prisma.router.create({
       data: { tenantId: tenantA, identity: 'forecast-router-a', mode: ManagementMode.LOCAL },
