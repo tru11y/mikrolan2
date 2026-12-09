@@ -83,7 +83,7 @@ export const PORTAL_HTML = `<!doctype html>
             <tr>
               <th scope="col">Version</th><th scope="col">Code</th><th scope="col">Min</th>
               <th scope="col">Taille</th><th scope="col">Date</th><th scope="col">Auteur</th>
-              <th scope="col">Statut</th><th scope="col">Actions</th>
+              <th scope="col">SHA-256</th><th scope="col">Statut</th><th scope="col">Actions</th>
             </tr>
           </thead>
           <tbody id="rows"></tbody>

@@ -86,9 +86,10 @@ describe('Verifier journey — full lot 2 + lot 3 flow (e2e)', () => {
     method: 'get' | 'post' | 'patch' | 'delete',
     path: string,
   ) =>
-    request(app.getHttpServer())
-      [method](path)
-      .set('Authorization', `Bearer ${ownerToken}`);
+    request(app.getHttpServer())[method](path).set(
+      'Authorization',
+      `Bearer ${ownerToken}`,
+    );
 
   // Live tokens we rotate through the journey.
   let accessToken = '';

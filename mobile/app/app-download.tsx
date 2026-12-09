@@ -1,6 +1,7 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { useRef, useState } from 'react';
 import { Linking, ScrollView, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type AppRelease } from '@/src/lib/api';
@@ -21,6 +22,7 @@ import {
   Card,
   ErrorState,
   FadeIn,
+  Press,
   radius,
   Row,
   Skeleton,
@@ -55,6 +57,38 @@ function InfoRow({ label, value }: { label: string; value: string }) {
       <Text style={{ color: theme.textMuted, fontSize: type.body }}>{label}</Text>
       <Text style={{ color: theme.text, fontSize: type.body, fontWeight: '700' }}>{value}</Text>
     </Row>
+  );
+}
+
+function Sha256Row({ sha256 }: { sha256: string | null }) {
+  const theme = useTheme();
+  const { t } = useTranslation();
+  const toast = useToast();
+  const copy = () => {
+    if (!sha256) return;
+    void Clipboard.setStringAsync(sha256);
+    toast.success(t('appDownload.sha256Copied'));
+  };
+  return (
+    <Press
+      onPress={copy}
+      disabled={!sha256}
+      accessibilityLabel={t('appDownload.sha256Copy')}
+      style={{ paddingVertical: 4, gap: 2 }}
+    >
+      <Text style={{ color: theme.textMuted, fontSize: type.body }}>{t('appDownload.sha256')}</Text>
+      <Text
+        selectable
+        style={{
+          color: sha256 ? theme.text : theme.textMuted,
+          fontSize: type.caption,
+          fontWeight: '600',
+          fontFamily: 'monospace',
+        }}
+      >
+        {sha256 ?? '—'}
+      </Text>
+    </Press>
   );
 }
 
@@ -164,6 +198,7 @@ export default function AppDownloadScreen() {
                 <InfoRow label={t('appDownload.minimum')} value={String(latest.minVersionCode)} />
                 <InfoRow label={t('appDownload.published')} value={fmtDate(latest.publishedAt)} />
                 <InfoRow label={t('appDownload.size')} value={fmtBytes(latest.fileSize)} />
+                <Sha256Row sha256={latest.sha256} />
                 <Text
                   style={{ color: theme.text, fontSize: type.body, fontWeight: '700', marginTop: space.md }}
                 >

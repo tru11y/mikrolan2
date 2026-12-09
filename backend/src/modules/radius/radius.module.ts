@@ -9,6 +9,7 @@ import { RadiusController } from './radius.controller';
 import { RouterLinkController } from './router-link.controller';
 import { RadiusService } from './radius.service';
 import { RadiusCoaService } from './radius-coa.service';
+import { RadiusActiveDisconnectService } from './radius-active-disconnect.service';
 import { RadiusInternalGuard } from './guards/radius-internal.guard';
 import { RadiusSessionCron } from './radius-session.cron';
 import { RouterLinkService } from './router-link.service';
@@ -27,7 +28,7 @@ import { RadiusReconcileCron } from './radius-reconcile.cron';
 @Module({
   imports: [PrismaModule, EventsModule, NotificationsModule, CryptoModule, RemoteAccessModule, SubscriptionsModule],
   controllers: [RadiusController, RouterLinkController],
-  providers: [RadiusService, RadiusCoaService, RadiusInternalGuard, RadiusSessionCron, RouterLinkService, RadiusClientsSyncService, RadiusReconcileCron],
-  exports: [RouterLinkService, RadiusCoaService],
+  providers: [RadiusService, RadiusCoaService, RadiusActiveDisconnectService, RadiusInternalGuard, RadiusSessionCron, RouterLinkService, RadiusClientsSyncService, RadiusReconcileCron],
+  exports: [RouterLinkService, RadiusCoaService, RadiusActiveDisconnectService],
 })
 export class RadiusModule {}

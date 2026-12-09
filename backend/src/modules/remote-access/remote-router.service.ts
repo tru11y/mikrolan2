@@ -21,7 +21,6 @@ import {
 // RouterOS binary API — enabled by default (no `www`/REST service needed).
 const ROUTEROS_API_PORT = 8728;
 const REQUEST_TIMEOUT_MS = 12_000;
-const BATCH_TIMEOUT_MS = 60_000;
 
 /**
  * Drives a router from the backend over the WireGuard tunnel using the RouterOS

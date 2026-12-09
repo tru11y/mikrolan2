@@ -22,6 +22,7 @@ describe('RadiusService.resolveNas', () => {
       { sendPushToTenant: jest.fn() } as any,
       { get: jest.fn() } as any,
       { disconnectVoucherEverywhere: jest.fn() } as any,
+      { disconnectVoucherEverywhere: jest.fn(), disconnectLinkEverywhere: jest.fn() } as any,
       { warning: jest.fn() } as any,
     );
   }
