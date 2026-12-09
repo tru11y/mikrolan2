@@ -529,7 +529,7 @@ export class AuthService {
       if (existing.status !== UserStatus.ACTIVE) {
         throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_DISABLED, 'Compte désactivé.');
       }
-      this.mfa.assertLogin(existing, totpCode);
+      await this.assertMfaWithThrottle(existing, totpCode);
       if (!existing.googleId) {
         await this.linkOAuthIdentity(existing.id, existing.hasPassword, { googleId });
       }
@@ -624,7 +624,7 @@ export class AuthService {
       if (existing.status !== UserStatus.ACTIVE) {
         throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_DISABLED, 'Compte désactivé.');
       }
-      this.mfa.assertLogin(existing, totpCode);
+      await this.assertMfaWithThrottle(existing, totpCode);
       if (!existing.appleId) {
         await this.linkOAuthIdentity(existing.id, existing.hasPassword, { appleId });
       }
@@ -781,16 +781,37 @@ export class AuthService {
       .catch(logAndContinue(this.logger, 'Email verification mail'));
   }
 
+  /**
+   * MFA TOTP sur les chemins OAuth (Google/Apple) avec le MÊME throttle par
+   * compte que login() : le throttle IP seul est contournable en changeant
+   * d'IP, ce qui laissait brute-forcer le code 6 chiffres via /auth/google.
+   * Un compte sans MFA ne déclenche jamais recordFailure (assertLogin est un
+   * no-op), donc pas de verrouillage abusif d'un login OAuth sans MFA.
+   */
+  private async assertMfaWithThrottle(
+    user: { email: string; totpSecretEnc: string | null; totpEnabledAt: Date | null },
+    totpCode?: string,
+  ): Promise<void> {
+    if (await this.loginThrottle.isLocked(user.email)) {
+      throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_MFA_INVALID, 'Code de vérification invalide.');
+    }
+    try {
+      this.mfa.assertLogin(user, totpCode);
+    } catch (err) {
+      await this.loginThrottle.recordFailure(user.email);
+      throw err;
+    }
+    await this.loginThrottle.reset(user.email);
+  }
+
   async verifyEmail(dto: VerifyEmailDto): Promise<{ verified: true }> {
     const email = dto.email.toLowerCase();
 
-    // Idempotent : un compte déjà vérifié renvoie succès sans brûler de code.
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-      select: { emailVerifiedAt: true },
-    });
-    if (user?.emailVerifiedAt) return { verified: true };
-
+    // Pas de court-circuit sur l'état « déjà vérifié » : cela constituait un
+    // oracle d'énumération (200 avant vérification du code pour un compte
+    // existant & vérifié, 401 sinon). On exige un code valide dans tous les
+    // cas ; la ré-soumission d'un code valide par un compte déjà vérifié reste
+    // idempotente (succès) car l'update emailVerifiedAt est lui-même idempotent.
     const codeHash = createHash('sha256').update(dto.code).digest('hex');
 
     const record = await this.prisma.emailVerificationCode.findFirst({
