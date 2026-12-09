@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Socket } from 'node:net';
-import { isIP } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { AuditAction, RemotePeer, RemoteTunnelCloseReason } from '@prisma/client';
 import { EventLogService } from '../../events/event-log.service';
