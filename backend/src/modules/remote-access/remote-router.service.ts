@@ -21,7 +21,6 @@ import {
 // RouterOS binary API — enabled by default (no `www`/REST service needed).
 const ROUTEROS_API_PORT = 8728;
 const REQUEST_TIMEOUT_MS = 12_000;
-const BATCH_TIMEOUT_MS = 60_000;
 
 /**
  * Drives a router from the backend over the WireGuard tunnel using the RouterOS
@@ -79,7 +78,7 @@ export class RemoteRouterService {
     let lastError: Error | undefined;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        return await withRouterOsApi(
+        const result = await withRouterOsApi(
           {
             host: peer.wgIp,
             port: ROUTEROS_API_PORT,
@@ -89,6 +88,12 @@ export class RemoteRouterService {
           },
           fn,
         );
+        // L'API a répondu : le routeur est joignable. On efface le compteur
+        // d'échecs pour que RouterHealthCron le repasse ONLINE (sortie du DEGRADED).
+        // Le filtre `gt: 0` rend l'écriture inutile quand il n'y a rien à effacer
+        // ET évite une course : on ne se fie pas au compteur lu avant la boucle.
+        await this.clearSyncFailures(routerId);
+        return result;
       } catch (e) {
         if (e instanceof RouterOsAuthError) {
           throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.ROUTER_CREDS_INVALID, 'Identifiants RouterOS incorrects');
@@ -106,7 +111,36 @@ export class RemoteRouterService {
         }
       }
     }
+    // Tunnel WG up mais API RouterOS muette (timeout) : on incrémente le compteur
+    // d'échecs. Au seuil, RouterHealthCron/le reconciler basculent le routeur en
+    // DEGRADED, ce qui apaise l'alerte ops-health (ORANGE au lieu de RED) sans
+    // cesser de sonder : le cron d'expiration retente (throttlé par son cooldown)
+    // et un succès rappellera clearSyncFailures → retour ONLINE.
+    await this.recordSyncFailure(routerId);
     throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.ROUTER_UNREACHABLE, `Routeur injoignable via le tunnel${lastError ? `: ${lastError.message}` : ''}`);
+  }
+
+  /** Jamais throw : un échec d'écriture du compteur ne doit pas masquer l'erreur routeur. */
+  private async recordSyncFailure(routerId: string): Promise<void> {
+    try {
+      await this.prisma.router.updateMany({
+        where: { id: routerId, deletedAt: null },
+        data: { syncFailCount: { increment: 1 } },
+      });
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  private async clearSyncFailures(routerId: string): Promise<void> {
+    try {
+      await this.prisma.router.updateMany({
+        where: { id: routerId, deletedAt: null, syncFailCount: { gt: 0 } },
+        data: { syncFailCount: 0 },
+      });
+    } catch {
+      /* best-effort */
+    }
   }
 
   async systemResource(routerId: string): Promise<ApiRow> {
