@@ -1,6 +1,6 @@
 import { logAndContinue } from '../../common/utils/log-and-continue';
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { RouterHealth } from '@prisma/client';
+import { Prisma, RouterHealth } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { RouterGatewayService } from '../router-gateway/router-gateway.service';
@@ -116,7 +116,7 @@ export class TelemetryService {
       // P0 Realtime Router — Phase 1 : sous flag, réutilise le snapshot mutualisé
       // du Gateway au lieu d'ouvrir sa propre connexion RouterOS. Le journal
       // d'erreurs (`lastErrors`) reste hors périmètre Phase 1 (le Gateway ne le
-      // lit pas) : `null` dans ce chemin, comme lorsque `TELEMETRY_COLLECT_ERRORS`
+      // lit pas) : `Prisma.DbNull` dans ce chemin, comme lorsque `TELEMETRY_COLLECT_ERRORS`
       // est désactivé — sans effet observable puisqu'il l'est par défaut.
       //
       // Le cron ne pose aucun contexte tenant global : `RemoteRouterService.run()`
@@ -145,7 +145,7 @@ export class TelemetryService {
             rosVersion: snap.rosVersion,
             boardName: snap.boardName,
             hotspotActive: snap.sessionCount,
-            lastErrors: null as any,
+            lastErrors: Prisma.DbNull,
             health: snap.health === 'OFFLINE' ? RouterHealth.OFFLINE : RouterHealth.ONLINE,
             collectedAt,
           },
@@ -192,7 +192,7 @@ export class TelemetryService {
           rosVersion: snapshot.rosVersion,
           boardName: snapshot.boardName,
           hotspotActive: snapshot.hotspotActive,
-          lastErrors: snapshot.lastErrors as any,
+          lastErrors: snapshot.lastErrors ?? Prisma.DbNull,
           health: snapshot.health,
           collectedAt,
         },
