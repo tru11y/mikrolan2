@@ -5,10 +5,11 @@
 **MikroLan** is a commercial multi-tenant SaaS for onboarding and managing MikroTik routers (hotspot/FAI), with automatic mobile money billing (SasPay: Wave/Orange Money, activation by signed webhook), an admin back-office, and RouterOS remote provisioning.
 
 - **Backend:** NestJS + Fastify + Prisma + PostgreSQL — `backend/`
-- **Mobile:** Expo / React Native — `mobile/` (includes the SUPER_ADMIN back-office screens, no separate web frontend)
+- **Mobile:** Expo / React Native — `mobile/` (client app + SUPER_ADMIN back-office screens)
+- **Web:** Next.js 15 operator console — `web/` (`mikrolan-web`, deployed to console.mikrolan.net)
 - **Deploy:** GitHub Actions CI (`.github/workflows/ci.yml`) → SSH deploy to VPS, systemd service `mikrolan-api`
 
-**Scope: `backend/` and `mobile/` only.** The `mikroserver/` submodule is a separate, unrelated fork — never read, explore, or modify it without explicit user permission.
+**Scope: `backend/`, `mobile/` and `web/`.** The `mikroserver/` submodule is a separate, unrelated fork — never read, explore, or modify it without explicit user permission.
 
 `_legacy/` contains the original Python/FastAPI prototype (main.py, models.py, onboarding.py, routeros_api.py, etc.) and early design docs — superseded by `backend/`, kept for reference only, not deployed anywhere.
 
@@ -29,6 +30,7 @@ Rien qui sort de l'APK d'un concurrent ne franchit la porte de ce repo.
 .
 ├── backend/           # NestJS API (source of truth, deployed to VPS)
 ├── mobile/             # Expo app (client + SUPER_ADMIN admin screens)
+├── web/                # Next.js 15 operator console (console.mikrolan.net)
 ├── mikroserver/        # unrelated submodule — DO NOT TOUCH without explicit permission
 ├── _legacy/            # archived Python/FastAPI prototype + old docs
 ├── README.md
@@ -42,7 +44,7 @@ Rien qui sort de l'APK d'un concurrent ne franchit la porte de ce repo.
 - Payment flow (SasPay, automatic): the client pays through SasPay checkout → SasPay posts a signed event to the public `POST /payments/saspay/...` webhook (HMAC, anti-replay ±5 min) → `SaspayService` atomically activates Invoice/Subscription/Tenant. **There is no manual validation**: `POST /subscriptions/upload-proof` returns 410 (`MANUAL_PAYMENT_PROOF_DISABLED`) and the mobile manual-payment screens were removed. Wave/Orange numbers in `PlatformConfig` are a fallback display only (admin Config, labelled « paiement manuel désactivé »).
 - Global guards: JWT + `RolesGuard` (`@Roles(UserRole.SUPER_ADMIN)` etc.), Zod validation at every controller boundary, global rate limiting (`ThrottlerModule`), Helmet, CORS restricted via `CORS_ORIGINS`.
 - RouterOS credentials stored AES-256-GCM encrypted (`Tenant.credEncrypted`).
-- Tests: `npm test` (unit, `*.spec.ts`), `npm run test:e2e` (testcontainers, `test/jest-e2e.json`) — **CI currently only runs unit tests**, e2e must be run manually until wired into `ci.yml`.
+- Tests: `npm test` (unit, `*.spec.ts`), `npm run test:e2e` (testcontainers, `test/jest-e2e.json`) — **CI runs both** unit and e2e suites (`ci.yml`).
 
 ## Mobile (`mobile/`)
 
@@ -50,6 +52,12 @@ Rien qui sort de l'APK d'un concurrent ne franchit la porte de ce repo.
 - Payment screen `app/payment.tsx` reads `GET /subscriptions/payment-info` (Wave/Orange Money numbers configured by SUPER_ADMIN via `PlatformConfig`).
 - Sentry + `ErrorBoundary` per screen; Android release keystore at `mobile/android/app/mikrolan-release.keystore` — **gitignored, NOT committed** (passwords in `mobile/android/keystore.properties`, also gitignored). Losing it breaks over-install updates.
 - **Protected native files** (LAN access to MikroTik routers — never touch without explicit consent, see `mobile/CLAUDE.md` for the full list and why): `LanBinderModule.kt`, `MainApplication.kt`, `MainActivity.kt`, `AndroidManifest.xml`, `network_security_config.xml`.
+
+## Web (`web/`)
+
+- Next.js 15 (App Router) operator/SUPER_ADMIN console at `console.mikrolan.net`; talks to the same `backend/` API.
+- Scripts: `dev`, `build`, `start`, `lint`, `type-check`. Tailwind + PostCSS.
+- Consumes the analytics / accounting / forecast / vault endpoints (the mobile `api.ts` wrappers for these were removed as dead — web is their only client).
 
 ## Development Notes
 
