@@ -7,7 +7,7 @@ web-build/
 expo-env.d.ts
 android/sentry.properties
 
-# iOS : généré par EAS (prebuild cloud), jamais commité ni généré en local
+# iOS : généré sur le runner macOS de la CI (ios-unsigned.yml), jamais commité ni généré en local
 ios/
 
 # Sentry build plugin (peut contenir SENTRY_AUTH_TOKEN)

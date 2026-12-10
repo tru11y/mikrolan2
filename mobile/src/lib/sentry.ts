@@ -26,7 +26,7 @@ applySentry(
     isDev: __DEV__,
     packageName: isIos ? Constants.expoConfig?.ios?.bundleIdentifier : Constants.expoConfig?.android?.package,
     version: Constants.expoConfig?.version,
-    // iOS : le buildNumber est incrémenté par EAS, seule la valeur native est fiable.
+    // iOS : le buildNumber réellement embarqué fait foi, app.json n'est qu'un repli.
     versionCode: isIos
       ? (Application.nativeBuildVersion ?? Constants.expoConfig?.ios?.buildNumber)
       : Constants.expoConfig?.android?.versionCode,

@@ -50,20 +50,22 @@ builder depuis le checkout principal (pas un worktree), keystore et
 
 ## iOS (iPhone)
 
-Aucun dossier `ios/` n'est versionné ni généré en local : EAS exécute le prebuild iOS dans le
-cloud à partir de `app.json` (`expo.ios`, plugins). **Ne jamais lancer `expo prebuild` en local**
-(il régénérerait aussi `android/`, voir `mobile/CLAUDE.md`).
-
-Prérequis : compte Apple Developer Program actif (signature, TestFlight, App Store).
+Aucun dossier `ios/` n'est versionné ni généré en local : le workflow GitHub Actions
+`.github/workflows/ios-unsigned.yml` génère le projet iOS sur un runner macOS à partir de
+`app.json` (`expo.ios`, plugins) et le compile. **Ne jamais lancer `expo prebuild` en local**
+(il régénérerait aussi `android/`, voir `mobile/CLAUDE.md`). EAS Build / Submit ne sont pas utilisés.
 
 ```bash
-cd mobile
-eas build -p ios --profile production   # EAS crée certificat, profil et clé APNs
-eas submit -p ios --profile production  # envoi vers TestFlight
+git push origin HEAD:refs/heads/ios-build/<nom>   # lance le build ; IPA non signée en artefact
 ```
 
-- Version : `expo.version` de `app.json` ; le `buildNumber` est incrémenté par EAS
-  (`appVersionSource: remote`). Le `versionCode` Android n'a aucun sens sur iOS.
+L'IPA produite n'est **pas signée** : la signature et l'envoi à TestFlight exigent un compte Apple
+Developer Program (clé API App Store Connect dans les secrets GitHub), étape non encore câblée.
+
+- Version : `expo.version` et `expo.ios.buildNumber` de `app.json` ; le `buildNumber` doit
+  augmenter à chaque envoi à Apple. Le `versionCode` Android n'a aucun sens sur iOS.
+- `expo.extra.eas.projectId` reste dans `app.json` : c'est l'identifiant du projet Expo exigé par
+  Expo Push Service (notifications Android et iOS), pas une dépendance à EAS Build.
 - Les mises à jour passent par l'App Store : `VersionGate` et l'écran de téléchargement APK sont
   désactivés sur iOS (`src/lib/platformPolicy.ts`).
 - Aucun achat dans l'app sur iOS (règle App Store 3.1.1) : pas de prix, de bouton ni de lien
