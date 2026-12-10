@@ -263,6 +263,54 @@ export default function AccountScreen() {
     }
   }
 
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [emailStep, setEmailStep] = useState<'request' | 'confirm'>('request');
+  const [newEmail, setNewEmail] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
+  const [emailTotp, setEmailTotp] = useState('');
+  const [needTotp, setNeedTotp] = useState(false);
+  const [emailCode, setEmailCode] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailMsg, setEmailMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+
+  async function requestEmailChange() {
+    setEmailBusy(true);
+    setEmailMsg(null);
+    try {
+      await api.auth.requestEmailChange(
+        newEmail.trim().toLowerCase(),
+        emailPassword,
+        emailTotp.trim() || undefined,
+      );
+      setEmailStep('confirm');
+    } catch (e) {
+      // MFA active : le serveur réclame le code 2FA → on révèle le champ.
+      if (describeError(e).errorCode === 'AUTH_MFA_INVALID') {
+        setNeedTotp(true);
+        setEmailMsg({ tone: 'danger', text: t('account.emailMfaNeeded') });
+      } else {
+        setEmailMsg({ tone: 'danger', text: extractErrorMessage(e) });
+      }
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
+  async function confirmEmailChange() {
+    setEmailBusy(true);
+    setEmailMsg(null);
+    try {
+      await api.auth.confirmEmailChange(emailCode.trim());
+      setEmailMsg({ tone: 'success', text: t('account.emailChanged') });
+      // Le changement d'identité révoque toutes les sessions côté serveur.
+      setTimeout(() => void logout(), 1400);
+    } catch (e) {
+      setEmailMsg({ tone: 'danger', text: extractErrorMessage(e) });
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
   async function setNewPasswordForOAuth() {
     setPasswordBusy(true);
     setPasswordMsg(null);
@@ -480,6 +528,84 @@ export default function AccountScreen() {
                 disabled={me?.user.hasPassword ? currentPassword.length < 1 || newPassword.length < 10 : newPassword.length < 10}
               />
             </View>
+          ) : null}
+          {me?.user.hasPassword ? (
+            <>
+              <SectionSep />
+              <SettingRow
+                icon="mail-outline"
+                iconColor={theme.primary}
+                title={t('account.changeEmail')}
+                subtitle={me?.user.email}
+                onPress={() => setEditingEmail((v) => !v)}
+              />
+              {editingEmail ? (
+                <View style={{ gap: 10, padding: 14, paddingTop: 0 }}>
+                  {emailMsg ? <Banner tone={emailMsg.tone}>{emailMsg.text}</Banner> : null}
+                  {emailStep === 'request' ? (
+                    <>
+                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                        {t('account.changeEmailHint')}
+                      </Text>
+                      <Field
+                        label={t('account.newEmail')}
+                        value={newEmail}
+                        onChangeText={setNewEmail}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        placeholder={t('login.emailPlaceholder')}
+                      />
+                      <Field
+                        label={t('account.currentPassword')}
+                        value={emailPassword}
+                        onChangeText={setEmailPassword}
+                        secureTextEntry
+                      />
+                      {needTotp ? (
+                        <Field
+                          label={t('account.mfaCode')}
+                          value={emailTotp}
+                          onChangeText={(v) => setEmailTotp(v.replace(/\D/g, '').slice(0, 6))}
+                          keyboardType="number-pad"
+                          placeholder="000000"
+                        />
+                      ) : null}
+                      <Button
+                        title={t('account.sendCode')}
+                        variant="ghost"
+                        onPress={requestEmailChange}
+                        loading={emailBusy}
+                        disabled={
+                          !/^\S+@\S+\.\S+$/.test(newEmail.trim()) ||
+                          emailPassword.length < 1 ||
+                          (needTotp && emailTotp.length !== 6)
+                        }
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                        {t('account.changeEmailCodeSent', { email: newEmail.trim().toLowerCase() })}
+                      </Text>
+                      <Field
+                        label={t('forgotPassword.codeLabel')}
+                        value={emailCode}
+                        onChangeText={(v) => setEmailCode(v.replace(/\D/g, '').slice(0, 6))}
+                        keyboardType="number-pad"
+                        placeholder="000000"
+                      />
+                      <Button
+                        title={t('account.confirmEmailChange')}
+                        onPress={confirmEmailChange}
+                        loading={emailBusy}
+                        disabled={emailCode.length !== 6}
+                      />
+                    </>
+                  )}
+                </View>
+              ) : null}
+            </>
           ) : null}
           <SectionSep />
           <SettingRow
