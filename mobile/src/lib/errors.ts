@@ -53,6 +53,7 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
   RELEASE_FILE_MISSING: 'Le fichier de cette version est introuvable. Réessayez plus tard.',
   RELEASE_STORAGE_UNAVAILABLE: 'Le stockage des applications est momentanément indisponible.',
   USER_LIMIT_REACHED: 'Limite d\'utilisateurs atteinte. Passez à une formule supérieure.',
+  EMAIL_NOT_VERIFIED: 'Vérifiez votre adresse e-mail pour pouvoir effectuer cette action.',
 };
 
 const BY_STATUS: Record<number, { message: string; retryable: boolean }> = {

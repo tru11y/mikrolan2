@@ -1569,5 +1569,9 @@
     "createAbsent": "No seller with this email was found: you can try again.",
     "uncertainOther": "The server response was not received. The state was refreshed: check it before retrying.",
     "uncertainReset": "The server response was not received. Check the seller state before retrying: the typed password was cleared."
+  },
+  "emailVerification": {
+    "required": "Verify your email address to perform this action.",
+    "action": "Verify now"
   }
 }

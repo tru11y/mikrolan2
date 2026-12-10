@@ -18,6 +18,7 @@ import { useBackToDashboard } from '@/src/hooks/use-back-to-dashboard';
 import { useTheme } from '@/src/providers/theme-provider';
 import { useThemeMode } from '@/src/providers/theme-provider';
 import { api, extractErrorMessage } from '@/src/lib/api';
+import { describeError } from '@/src/lib/errors';
 import { loadTiers } from '@/src/config/tiers';
 import {
   Banner,
@@ -220,15 +221,21 @@ export default function AccountScreen() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const [deleteEmailUnverified, setDeleteEmailUnverified] = useState(false);
 
   async function confirmDeleteAccount() {
     setDeleteBusy(true);
     setDeleteMsg(null);
+    setDeleteEmailUnverified(false);
     try {
       await api.auth.deleteAccount({ password: deletePassword });
       await logout();
     } catch (e) {
-      setDeleteMsg({ tone: 'danger', text: extractErrorMessage(e) });
+      if (describeError(e).errorCode === 'EMAIL_NOT_VERIFIED') {
+        setDeleteEmailUnverified(true);
+      } else {
+        setDeleteMsg({ tone: 'danger', text: extractErrorMessage(e) });
+      }
     } finally {
       setDeleteBusy(false);
     }
@@ -595,6 +602,22 @@ export default function AccountScreen() {
           {editingDelete ? (
             <View style={{ gap: 10, padding: 14, paddingTop: 0 }}>
               {deleteMsg ? <Banner tone={deleteMsg.tone}>{deleteMsg.text}</Banner> : null}
+              {deleteEmailUnverified ? (
+                <Banner tone="warning">
+                  <Text style={{ color: theme.warning, marginBottom: 8 }}>
+                    {t('emailVerification.required')}
+                  </Text>
+                  <Button
+                    title={t('emailVerification.action')}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/verify-email',
+                        params: { email: me?.user.email ?? '' },
+                      })
+                    }
+                  />
+                </Banner>
+              ) : null}
               {me?.user.hasPassword ? (
                 <>
                   <Field label={t('account.confirmPassword')} value={deletePassword} onChangeText={setDeletePassword} secureTextEntry />
