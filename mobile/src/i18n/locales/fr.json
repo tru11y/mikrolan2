@@ -1569,5 +1569,9 @@
     "createAbsent": "Aucun vendeur avec cet e-mail n'a été trouvé : vous pouvez réessayer.",
     "uncertainOther": "La réponse du serveur n'a pas été reçue. L'état a été actualisé : vérifiez-le avant de réessayer.",
     "uncertainReset": "La réponse du serveur n'a pas été reçue. Vérifiez l'état du vendeur avant un nouvel essai : le mot de passe saisi a été effacé."
+  },
+  "emailVerification": {
+    "required": "Vérifiez votre adresse e-mail pour pouvoir effectuer cette action.",
+    "action": "Vérifier maintenant"
   }
 }
