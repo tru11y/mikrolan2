@@ -4,6 +4,7 @@ import type { FastifyReply } from 'fastify';
 import { NoEnvelope } from '../../common/decorators/no-envelope.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { SUPPORT_WHATSAPP_KEY, whatsappLink } from '../../common/whatsapp';
+import { IOS_TESTFLIGHT_KEY, iosDistributionLink } from '../../common/ios-link';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PRIVACY_HTML, REMOTE_ACCESS_HTML, TERMS_HTML } from '../legal/legal.content';
 import { TiersService } from '../subscriptions/tiers.service';
@@ -90,14 +91,15 @@ export class PublicDownloadController {
   /** Tarifs et contact : accessoires. Une panne ici ne doit jamais empêcher le téléchargement. */
   private async extras(): Promise<LandingExtras> {
     try {
-      const [tiers, contact] = await Promise.all([
+      const [tiers, contact, ios] = await Promise.all([
         this.tiers.listActive(),
         this.prisma.platformConfig.findUnique({ where: { key: SUPPORT_WHATSAPP_KEY } }),
+        this.prisma.platformConfig.findUnique({ where: { key: IOS_TESTFLIGHT_KEY } }),
       ]);
-      return { tiers, whatsapp: whatsappLink(contact?.value) };
+      return { tiers, whatsapp: whatsappLink(contact?.value), ios: iosDistributionLink(ios?.value) };
     } catch (err) {
       this.logger.warn(`Tarifs / contact indisponibles : ${err instanceof Error ? err.message : String(err)}`);
-      return { tiers: [], whatsapp: null };
+      return { tiers: [], whatsapp: null, ios: null };
     }
   }
 

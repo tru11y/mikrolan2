@@ -102,6 +102,32 @@ describe('PublicDownloadController', () => {
     expect(res.body).not.toContain('wa.me');
   });
 
+  it('GET /download : lien iPhone (TestFlight) quand il est configuré et valide', async () => {
+    latestForTenant.mockResolvedValue(release);
+    findConfig.mockImplementation(({ where }: { where: { key: string } }) =>
+      where.key === 'ios_testflight_url'
+        ? Promise.resolve({ key: where.key, value: 'https://testflight.apple.com/join/abc123' })
+        : Promise.resolve(null),
+    );
+    const res = await app.inject({ method: 'GET', url: '/download' });
+    expect(res.body).toContain('href="https://testflight.apple.com/join/abc123"');
+    expect(res.body).toContain('Télécharger pour iPhone');
+    expect(res.body).not.toContain('arrive bientôt');
+  });
+
+  it('GET /download : « bientôt » sur iPhone tant que le lien est absent ou hors TestFlight/App Store', async () => {
+    latestForTenant.mockResolvedValue(release);
+    findConfig.mockImplementation(({ where }: { where: { key: string } }) =>
+      where.key === 'ios_testflight_url'
+        ? Promise.resolve({ key: where.key, value: 'https://evil.example.com/x' })
+        : Promise.resolve(null),
+    );
+    const res = await app.inject({ method: 'GET', url: '/download' });
+    expect(res.body).toContain('La version iPhone arrive bientôt.');
+    expect(res.body).not.toContain('evil.example.com');
+    expect(res.body).not.toContain('Télécharger pour iPhone');
+  });
+
   it('GET /download : le nom de version est échappé', async () => {
     latestForTenant.mockResolvedValue({ ...release, versionName: '<img src=x onerror=alert(1)>' });
     const res = await app.inject({ method: 'GET', url: '/download' });

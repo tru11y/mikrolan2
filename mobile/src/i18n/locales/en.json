@@ -714,6 +714,8 @@
     "paymentInstructionsPlaceholder": "Text shown to the client during payment",
     "supportWhatsapp": "Support / sales WhatsApp",
     "supportWhatsappPlaceholder": "Country code + number, e.g. 2250700000000",
+    "iosTestflightUrl": "iPhone link (TestFlight / App Store)",
+    "iosTestflightPlaceholder": "https://testflight.apple.com/join/…",
     "saveConfig": "Save"
   },
   "support": {

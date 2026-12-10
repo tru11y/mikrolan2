@@ -19,6 +19,7 @@ export function AdminConfigTab() {
   const [omNumber, setOmNumber] = useState('');
   const [instructions, setInstructions] = useState('');
   const [supportWhatsapp, setSupportWhatsapp] = useState('');
+  const [iosTestflightUrl, setIosTestflightUrl] = useState('');
   const [loaded, setLoaded] = useState(false);
 
   if (configQuery.data && !loaded) {
@@ -26,6 +27,7 @@ export function AdminConfigTab() {
     setOmNumber(configQuery.data['om_number'] ?? '');
     setInstructions(configQuery.data['payment_instructions'] ?? '');
     setSupportWhatsapp(configQuery.data['support_whatsapp'] ?? '');
+    setIosTestflightUrl(configQuery.data['ios_testflight_url'] ?? '');
     setLoaded(true);
   }
 
@@ -36,6 +38,7 @@ export function AdminConfigTab() {
         om_number: omNumber,
         payment_instructions: instructions,
         support_whatsapp: supportWhatsapp,
+        ios_testflight_url: iosTestflightUrl.trim(),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-config'] });
@@ -54,6 +57,7 @@ export function AdminConfigTab() {
       <Field label={t('admin.omNumber')} value={omNumber} onChangeText={setOmNumber} placeholder={t('admin.omPlaceholder')} />
       <Field label={t('admin.paymentInstructions')} value={instructions} onChangeText={setInstructions} placeholder={t('admin.paymentInstructionsPlaceholder')} multiline />
       <Field label={t('admin.supportWhatsapp')} value={supportWhatsapp} onChangeText={setSupportWhatsapp} placeholder={t('admin.supportWhatsappPlaceholder')} keyboardType="phone-pad" />
+      <Field label={t('admin.iosTestflightUrl')} value={iosTestflightUrl} onChangeText={setIosTestflightUrl} placeholder={t('admin.iosTestflightPlaceholder')} autoCapitalize="none" keyboardType="url" />
       <Button title={t('admin.saveConfig')} variant="primary" onPress={() => saveMutation.mutate()} loading={saveMutation.isPending} />
     </View>
   );
