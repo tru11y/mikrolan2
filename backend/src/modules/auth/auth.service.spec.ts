@@ -912,8 +912,11 @@ describe('AuthService', () => {
       }]);
       const service = buildService();
       await expect(service.confirmEmailChange('u1', { code })).rejects.toThrow('Code invalide');
-      expect(mockPrisma.emailChangeCode.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ used: true }) }),
+      expect(mockPrisma.emailChangeCode.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ userId: 'u1', used: false }),
+          data: expect.objectContaining({ used: true }),
+        }),
       );
     });
 

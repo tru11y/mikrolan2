@@ -499,11 +499,12 @@ export class AuthService {
       return a.length === b.length && timingSafeEqual(a, b);
     });
     if (!record) {
-      // Aucun code ne correspond : on brûle une tentative sur la plus récente.
-      const newest = pending[0];
-      const burned = newest.attempts + 1 >= EMAIL_CHANGE_MAX_CODE_GUESSES;
-      await this.prisma.emailChangeCode.update({
-        where: { id: newest.id },
+      // Aucun code ne correspond : on brûle une tentative sur TOUTES les demandes
+      // en attente, pas une seule, sinon N demandes offriraient 5×N essais. Le
+      // budget total reste donc 5 quel que soit le nombre de demandes.
+      const burned = pending[0].attempts + 1 >= EMAIL_CHANGE_MAX_CODE_GUESSES;
+      await this.prisma.emailChangeCode.updateMany({
+        where: { userId, used: false, expiresAt: { gt: new Date() } },
         data: { attempts: { increment: 1 }, ...(burned && { used: true }) },
       });
       throw generic;
