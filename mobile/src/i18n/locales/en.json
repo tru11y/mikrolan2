@@ -740,6 +740,7 @@
     "gateway": "gateway {{gateway}}",
     "ipUnavailable": "Local IP unavailable — connect to the router's WiFi.",
     "noRouterDetected": "No router detected. The phone must be on the same WiFi as the router, and the www/REST port ({{port}}) enabled.",
+    "iosLocalNetworkHint": "On iPhone, allow MikroLan in Settings > Privacy > Local Network. Tap here to open Settings.",
     "adminCredentials": "ADMIN CREDENTIALS",
     "routerosUser": "RouterOS user",
     "routerosPassword": "RouterOS password",

@@ -740,6 +740,7 @@
     "gateway": "passerelle {{gateway}}",
     "ipUnavailable": "IP locale indisponible — connectez le Wi-Fi du routeur.",
     "noRouterDetected": "Aucun routeur détecté. Le téléphone doit être sur le même Wi-Fi que le routeur, et le port www/REST ({{port}}) activé.",
+    "iosLocalNetworkHint": "Sur iPhone, autorisez MikroLan dans Réglages > Confidentialité > Réseau local. Touchez ici pour ouvrir les Réglages.",
     "adminCredentials": "IDENTIFIANTS ADMINISTRATEUR",
     "routerosUser": "Utilisateur RouterOS",
     "routerosPassword": "Mot de passe RouterOS",
