@@ -1,5 +1,5 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -33,7 +33,7 @@ import { AdminTicketsTab } from '@/src/components/admin/AdminTicketsTab';
 import { AdminTiersTab } from '@/src/components/admin/AdminTiersTab';
 import { AdminConfigTab } from '@/src/components/admin/AdminConfigTab';
 
-function useTabs(): { key: Tab; label: string; icon: any }[] {
+function useTabs(): { key: Tab; label: string; icon: ComponentProps<typeof Ionicons>['name'] }[] {
   const { t } = useTranslation();
   return [
     { key: 'apercu', label: t('admin.overview'), icon: 'speedometer-outline' },
