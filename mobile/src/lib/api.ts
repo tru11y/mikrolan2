@@ -1357,13 +1357,6 @@ export const api = {
     async deactivate(id: string): Promise<void> {
       await apiClient.post(`/router-links/${id}/deactivate`);
     },
-    async setAuthMode(id: string, authMode: RouterLinkAuthMode): Promise<RouterLinkView> {
-      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
-        `/router-links/${id}/auth-mode`,
-        { authMode },
-      );
-      return unwrap(res);
-    },
   },
 
   routers: {
@@ -1422,12 +1415,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    async remoteSystemResource(id: string): Promise<Record<string, string>> {
-      const res = await apiClient.get<ApiEnvelope<Record<string, string>>>(
-        `/routers/${id}/remote/system-resource`,
-      );
-      return unwrap(res);
-    },
     async provisionRemote(
       id: string,
       servicePorts?: Partial<ServicePorts>,
@@ -1466,12 +1453,6 @@ export const api = {
     /** Ferme la fenêtre d'accès distant (et la session tunnel côté backend). */
     async closeAccess(id: string): Promise<void> {
       await apiClient.post<ApiEnvelope<unknown>>(`/routers/${id}/remote/close-access`);
-    },
-    async revokeRemote(id: string): Promise<{ revoked: boolean }> {
-      const res = await apiClient.post<ApiEnvelope<{ revoked: boolean }>>(
-        `/routers/${id}/remote/revoke`,
-      );
-      return unwrap(res);
     },
     async activateRemote(id: string): Promise<{ activated: boolean }> {
       const res = await apiClient.post<ApiEnvelope<{ activated: boolean }>>(
@@ -1529,12 +1510,6 @@ export const api = {
     async listInterfaces(id: string): Promise<RouterInterface[]> {
       const res = await apiClient.get<ApiEnvelope<RouterInterface[]>>(
         `/routers/${id}/hotspot/interfaces`,
-      );
-      return unwrap(res);
-    },
-    async listHotspotServers(id: string): Promise<HotspotServer[]> {
-      const res = await apiClient.get<ApiEnvelope<HotspotServer[]>>(
-        `/routers/${id}/hotspot/servers`,
       );
       return unwrap(res);
     },
@@ -1684,16 +1659,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    // Recherche unitaire par code — n'est pas soumise au plafond des 500
-    // derniers tickets de `listVouchers`, donc reste correcte pour un ticket
-    // ancien présenté au comptoir.
-    async lookupVoucher(id: string, code: string): Promise<VoucherLookupResult> {
-      const res = await apiClient.get<ApiEnvelope<VoucherLookupResult>>(
-        `/routers/${id}/vouchers/lookup`,
-        { params: { code } },
-      );
-      return unwrap(res);
-    },
     /** Recherche paginée (curseur) par préfixe de code ; ne renvoie jamais le mot de passe. */
     async searchVouchers(
       id: string,
@@ -1741,34 +1706,6 @@ export const api = {
     async cleanupVouchers(id: string): Promise<BulkDeletionResult> {
       const res = await apiClient.delete<ApiEnvelope<BulkDeletionResult>>(
         `/routers/${id}/vouchers/cleanup`,
-      );
-      return unwrap(res);
-    },
-    async uploadBatchPdf(
-      id: string,
-      batchId: string,
-      pdfUri: string,
-      fileName: string,
-    ): Promise<{ id: string; storagePath: string }> {
-      const form = new FormData();
-      form.append('file', {
-        uri: pdfUri,
-        type: 'application/pdf',
-        name: fileName,
-      } as unknown as Blob);
-      const res = await apiClient.post<ApiEnvelope<{ id: string; storagePath: string }>>(
-        `/routers/${id}/vouchers/batches/${batchId}/vault`,
-        form,
-        { headers: { 'Content-Type': 'multipart/form-data' } },
-      );
-      return unwrap(res);
-    },
-    async listBatchPdfs(
-      id: string,
-      batchId: string,
-    ): Promise<VaultEntry[]> {
-      const res = await apiClient.get<ApiEnvelope<VaultEntry[]>>(
-        `/routers/${id}/vouchers/batches/${batchId}/vault`,
       );
       return unwrap(res);
     },
@@ -2348,31 +2285,6 @@ export const api = {
     },
   },
 
-  accounting: {
-    async revenueByPeriod(months = 12): Promise<RevenueByPeriodItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RevenueByPeriodItem[]>>(
-        '/accounting/revenue/by-period',
-        { params: { months } },
-      );
-      return unwrap(res);
-    },
-    async revenueByRouter(from?: string, to?: string): Promise<RevenueByRouterItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RevenueByRouterItem[]>>(
-        '/accounting/revenue/by-router',
-        { params: { from, to } },
-      );
-      return unwrap(res);
-    },
-    async invoices(
-      page = 1,
-      limit = 20,
-    ): Promise<{ items: InvoiceItem[]; total: number; page: number; limit: number }> {
-      const res = await apiClient.get<
-        ApiEnvelope<{ items: InvoiceItem[]; total: number; page: number; limit: number }>
-      >('/accounting/invoices', { params: { page, limit } });
-      return unwrap(res);
-    },
-  },
   analytics: {
     async overview(filters: AnalyticsFilters): Promise<AnalyticsOverview> {
       const res = await apiClient.get<ApiEnvelope<AnalyticsOverview>>('/analytics/overview', {
@@ -2412,28 +2324,6 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<SessionStats>>('/analytics/sessions', {
         params: filters,
       });
-      return unwrap(res);
-    },
-    async forecast(params: { horizonDays?: number; routerId?: string; planId?: string }): Promise<ForecastOverview> {
-      const res = await apiClient.get<ApiEnvelope<ForecastOverview>>('/analytics/forecast', { params });
-      return unwrap(res);
-    },
-    async forecastTraffic(routerId?: string): Promise<ForecastTraffic> {
-      const res = await apiClient.get<ApiEnvelope<ForecastTraffic>>('/analytics/forecast/traffic', {
-        params: { routerId },
-      });
-      return unwrap(res);
-    },
-    async forecastRouters(): Promise<RouterForecastItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RouterForecastItem[]>>('/analytics/forecast/routers');
-      return unwrap(res);
-    },
-    async forecastPlans(): Promise<PlanForecastItem[]> {
-      const res = await apiClient.get<ApiEnvelope<PlanForecastItem[]>>('/analytics/forecast/plans');
-      return unwrap(res);
-    },
-    async insights(): Promise<BusinessInsight[]> {
-      const res = await apiClient.get<ApiEnvelope<BusinessInsight[]>>('/analytics/insights');
       return unwrap(res);
     },
   },
