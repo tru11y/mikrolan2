@@ -36,8 +36,8 @@ describe('validateEnv (production)', () => {
   it('refuse un secret JWT à caractère unique répété (faible entropie)', () => {
     expect(() => validateEnv({ ...base, JWT_ACCESS_SECRET: 'x'.repeat(40) })).toThrow(/JWT_ACCESS_SECRET/);
   });
-  it('déclare TENANT_EXPORT_DIR avec un défaut absolu', () => {
-    expect(validateEnv(base).TENANT_EXPORT_DIR).toMatch(/^\//);
+  it('déclare TENANT_EXPORT_DIR avec un défaut relatif writable', () => {
+    expect(validateEnv(base).TENANT_EXPORT_DIR).toBe('./exports');
   });
   it('tolère les valeurs d\'exemple hors production', () => {
     expect(() =>
