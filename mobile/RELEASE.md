@@ -47,3 +47,27 @@ builder depuis le checkout principal (pas un worktree), keystore et
 2. Build APK release (recette ci-dessus).
 3. Publier l'APK sur le portail / `D:\dev\mikrolan-releases\`.
 4. `git tag` / release une fois publié, pour que le repo ne dérive plus de la prod.
+
+## iOS (iPhone)
+
+Aucun dossier `ios/` n'est versionné ni généré en local : EAS exécute le prebuild iOS dans le
+cloud à partir de `app.json` (`expo.ios`, plugins). **Ne jamais lancer `expo prebuild` en local**
+(il régénérerait aussi `android/`, voir `mobile/CLAUDE.md`).
+
+Prérequis : compte Apple Developer Program actif (signature, TestFlight, App Store).
+
+```bash
+cd mobile
+eas build -p ios --profile production   # EAS crée certificat, profil et clé APNs
+eas submit -p ios --profile production  # envoi vers TestFlight
+```
+
+- Version : `expo.version` de `app.json` ; le `buildNumber` est incrémenté par EAS
+  (`appVersionSource: remote`). Le `versionCode` Android n'a aucun sens sur iOS.
+- Les mises à jour passent par l'App Store : `VersionGate` et l'écran de téléchargement APK sont
+  désactivés sur iOS (`src/lib/platformPolicy.ts`).
+- Aucun achat dans l'app sur iOS (règle App Store 3.1.1) : pas de prix, de bouton ni de lien
+  SasPay. Ne pas en réintroduire sans passer par l'achat intégré Apple.
+- Connexion Google sur iOS : renseigner `expo.extra.googleIosClientId` (client OAuth de type iOS)
+  et déclarer son schéma inversé dans `expo.ios.infoPlist.CFBundleURLTypes` ; le serveur doit
+  accepter ce client comme audience. Tant que la clé est absente, le bouton Google est masqué.
