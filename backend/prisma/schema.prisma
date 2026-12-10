@@ -292,6 +292,7 @@ model User {
   deletedAt            DateTime?
   anonymizedAt         DateTime?
   refreshTokens        RefreshToken[]
+  emailChangeCodes     EmailChangeCode[]
   supportTickets       SupportTicket[]
   ticketMessages       TicketMessage[]
   auditLogs            AuditLog[]
@@ -352,6 +353,24 @@ model EmailVerificationCode {
   createdAt DateTime @default(now())
 
   @@index([email])
+}
+
+// Changement d'adresse e-mail : code lié à l'utilisateur (pas à la chaîne email,
+// contrairement à Password/EmailVerification) et à l'adresse candidate. Le code
+// n'est envoyé qu'à la NOUVELLE adresse : prouve que l'utilisateur la contrôle,
+// même si l'ancienne boîte est morte. Ré-auth par mot de passe exigée en amont.
+model EmailChangeCode {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  newEmail  String // adresse candidate, déjà normalisée en minuscules
+  codeHash  String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 // ─── ROUTER (unique par tenant) ──────────────────────────

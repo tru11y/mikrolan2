@@ -21,7 +21,11 @@ import {
   acceptLegalSchema,
   appleOAuthSchema,
   changePasswordSchema,
+  confirmEmailChangeSchema,
+  type ConfirmEmailChangeDto,
   confirmPasswordResetSchema,
+  requestEmailChangeSchema,
+  type RequestEmailChangeDto,
   mfaCodeSchema,
   mfaDisableSchema,
   type MfaCodeDto,
@@ -126,6 +130,28 @@ export class AuthController {
     @Body(new ZodValidationPipe(verifyPasswordSchema)) dto: VerifyPasswordDto,
   ) {
     return this.auth.verifyPassword(user.userId, dto.password);
+  }
+
+  /** Demande de changement d'e-mail : code envoyé à la nouvelle adresse. */
+  @Post('change-email/request')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  requestEmailChange(
+    @CurrentUser() user: TenantContext,
+    @Body(new ZodValidationPipe(requestEmailChangeSchema)) dto: RequestEmailChangeDto,
+  ) {
+    return this.auth.requestEmailChange(user.userId, dto);
+  }
+
+  /** Confirmation du changement d'e-mail via le code reçu sur la nouvelle adresse. */
+  @Post('change-email/confirm')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  confirmEmailChange(
+    @CurrentUser() user: TenantContext,
+    @Body(new ZodValidationPipe(confirmEmailChangeSchema)) dto: ConfirmEmailChangeDto,
+  ) {
+    return this.auth.confirmEmailChange(user.userId, dto);
   }
 
   @Post('set-password')
