@@ -1,9 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { readdir, stat, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { AppConfig } from '../../config/configuration';
 
 /**
  * Rétention des exports RGPD écrits par RgpdExportService.
@@ -20,8 +18,6 @@ export class RgpdRetentionCron {
   private static readonly SIDECAR_SUFFIX = '.sha256';
 
   private readonly logger = new Logger(RgpdRetentionCron.name);
-
-  constructor(private readonly config: ConfigService<AppConfig, true>) {}
 
   @Cron('15 4 * * *')
   async purgeExpiredExports(): Promise<void> {
@@ -91,7 +87,7 @@ export class RgpdRetentionCron {
   }
 
   private exportDir(): string {
-    return this.config.get('TENANT_EXPORT_DIR', { infer: true });
+    return process.env.TENANT_EXPORT_DIR ?? './exports';
   }
 
   private retentionDays(): number {

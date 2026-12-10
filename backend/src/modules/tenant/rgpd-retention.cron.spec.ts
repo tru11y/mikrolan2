@@ -1,4 +1,3 @@
-import { ConfigService } from '@nestjs/config';
 import { mkdir, mkdtemp, open, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -23,8 +22,7 @@ describe('RgpdRetentionCron', () => {
     else process.env.RGPD_EXPORT_RETENTION_DAYS = prevDays;
   });
 
-  const makeCron = (): RgpdRetentionCron =>
-    new RgpdRetentionCron(new ConfigService({ TENANT_EXPORT_DIR: dir }) as never);
+  const makeCron = (): RgpdRetentionCron => new RgpdRetentionCron();
 
   const write = async (name: string, ageDays: number, content = '{}'): Promise<void> => {
     const filePath = resolve(dir, name);
