@@ -1267,6 +1267,25 @@ export const api = {
     async verifyEmail(email: string, code: string): Promise<void> {
       await apiClient.post('/auth/verify-email', { email, code });
     },
+    /** Demande de changement d'e-mail : code envoyé à la nouvelle adresse. */
+    async requestEmailChange(
+      newEmail: string,
+      password: string,
+      totpCode?: string,
+    ): Promise<void> {
+      await apiClient.post('/auth/change-email/request', {
+        newEmail,
+        password,
+        ...(totpCode ? { totpCode } : {}),
+      });
+    },
+    async confirmEmailChange(code: string): Promise<{ changed: boolean; email: string }> {
+      const res = await apiClient.post<ApiEnvelope<{ changed: boolean; email: string }>>(
+        '/auth/change-email/confirm',
+        { code },
+      );
+      return unwrap(res);
+    },
     async resendVerification(email: string): Promise<void> {
       await apiClient.post('/auth/resend-verification', { email });
     },
@@ -2054,6 +2073,17 @@ export const api = {
       const res = await apiClient.patch<
         ApiEnvelope<{ id: string; email: string; status: UserStatus }>
       >(`/admin/users/${id}/status`, { status, ...(reason ? { reason } : {}) });
+      return unwrap(res);
+    },
+    /** Changement d'e-mail forcé (support) — dernier recours, motif obligatoire. */
+    async changeUserEmail(
+      id: string,
+      newEmail: string,
+      reason: string,
+    ): Promise<{ id: string; email: string; emailVerified: boolean }> {
+      const res = await apiClient.post<
+        ApiEnvelope<{ id: string; email: string; emailVerified: boolean }>
+      >(`/admin/users/${id}/change-email`, { newEmail, reason });
       return unwrap(res);
     },
     async invoices(

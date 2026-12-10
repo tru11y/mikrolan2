@@ -29,10 +29,15 @@ export class EmailVerificationPurgeCron {
       OR: [{ expiresAt: { lt: cutoff } }, { used: true, createdAt: { lt: cutoff } }],
     };
 
+    const changeWhere: Prisma.EmailChangeCodeWhereInput = {
+      OR: [{ expiresAt: { lt: cutoff } }, { used: true, createdAt: { lt: cutoff } }],
+    };
+
     try {
       const { count } = await this.prisma.emailVerificationCode.deleteMany({ where });
+      const { count: changeCount } = await this.prisma.emailChangeCode.deleteMany({ where: changeWhere });
       this.logger.log(
-        `Purge codes vérification email: ${count} code(s) supprimé(s) (expirés ou consommés, grâce ${graceHours}h)`,
+        `Purge codes email: ${count} vérification + ${changeCount} changement supprimé(s) (expirés ou consommés, grâce ${graceHours}h)`,
       );
     } catch (err) {
       this.logger.error(
