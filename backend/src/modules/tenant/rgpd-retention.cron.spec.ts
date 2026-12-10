@@ -22,6 +22,8 @@ describe('RgpdRetentionCron', () => {
     else process.env.RGPD_EXPORT_RETENTION_DAYS = prevDays;
   });
 
+  const makeCron = (): RgpdRetentionCron => new RgpdRetentionCron();
+
   const write = async (name: string, ageDays: number, content = '{}'): Promise<void> => {
     const filePath = resolve(dir, name);
     await writeFile(filePath, content, 'utf8');
@@ -40,7 +42,7 @@ describe('RgpdRetentionCron', () => {
     await writeExport('tenant-recent-2026-11-01', 10);
     await write('notes.txt', 200);
 
-    await new RgpdRetentionCron().purgeExpiredExports();
+    await makeCron().purgeExpiredExports();
 
     const remaining = await readdir(dir);
     expect(remaining).toContain('tenant-recent-2026-11-01.json.enc');
@@ -52,7 +54,7 @@ describe('RgpdRetentionCron', () => {
 
   it('ne throw pas si le dossier est absent', async () => {
     await rm(dir, { recursive: true, force: true });
-    await expect(new RgpdRetentionCron().purgeExpiredExports()).resolves.toBeUndefined();
+    await expect(makeCron().purgeExpiredExports()).resolves.toBeUndefined();
   });
 
   it('respecte une rétention configurée plus courte', async () => {
@@ -60,7 +62,7 @@ describe('RgpdRetentionCron', () => {
     await writeExport('tenant-a-2026-11-20', 10);
     await writeExport('tenant-b-2026-12-01', 2);
 
-    await new RgpdRetentionCron().purgeExpiredExports();
+    await makeCron().purgeExpiredExports();
 
     const remaining = (await readdir(dir)).sort();
     expect(remaining).toEqual(['tenant-b-2026-12-01.json.enc', 'tenant-b-2026-12-01.json.enc.sha256']);
@@ -70,7 +72,7 @@ describe('RgpdRetentionCron', () => {
     await mkdir(resolve(dir, 'tenant-dir.json.enc'));
     await writeExport('tenant-old', 200);
 
-    await new RgpdRetentionCron().purgeExpiredExports();
+    await makeCron().purgeExpiredExports();
 
     const remaining = await readdir(dir);
     expect(remaining).toContain('tenant-dir.json.enc');
@@ -80,7 +82,7 @@ describe('RgpdRetentionCron', () => {
   it('supprime un export expiré même sans sidecar', async () => {
     await write('tenant-nolo-2026-01-01.json.enc', 120, 'ciphertext');
 
-    await new RgpdRetentionCron().purgeExpiredExports();
+    await makeCron().purgeExpiredExports();
 
     const remaining = await readdir(dir);
     expect(remaining).not.toContain('tenant-nolo-2026-01-01.json.enc');
@@ -94,7 +96,7 @@ describe('RgpdRetentionCron', () => {
     // ce qui doit laisser la purge continuer sur les autres exports.
     const handle = await open(resolve(dir, 'tenant-a-2026-01-01.json.enc'), 'r');
     try {
-      await new RgpdRetentionCron().purgeExpiredExports();
+      await makeCron().purgeExpiredExports();
     } finally {
       await handle.close();
     }

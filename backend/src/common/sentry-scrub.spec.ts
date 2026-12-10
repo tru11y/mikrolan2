@@ -5,9 +5,14 @@ describe('sentry-scrub', () => {
     const out = scrubValue({ ok: 1, password: 'x', nested: { Authorization: 'Bearer abc', list: [{ voucherCode: '3d123', n: 2 }] } });
     expect(out).toEqual({ ok: 1, password: '[Filtré]', nested: { Authorization: '[Filtré]', list: [{ voucherCode: '[Filtré]', n: 2 }] } });
   });
-  it('fil d’Ariane : data nettoyée, message conservé', () => {
+  it('fil d’Ariane : data nettoyée, message sans secret conservé', () => {
     const b = scrubBreadcrumb({ message: 'POST /auth/login', data: { url: '/auth/login', token: 't' } });
     expect(b).toEqual({ message: 'POST /auth/login', data: { url: '/auth/login', token: '[Filtré]' } });
+  });
+  it('fil d’Ariane : un secret en texte libre dans le message est masqué', () => {
+    const b = scrubBreadcrumb({ message: 'login attempt password=hunter2 for user' });
+    expect(b.message).toBe('login attempt password=[Filtré] for user');
+    expect(b.message).not.toContain('hunter2');
   });
   it('événement : corps, cookies, e-mail, IP et en-têtes secrets retirés', () => {
     const e = scrubEvent({
