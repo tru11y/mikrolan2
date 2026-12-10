@@ -8,6 +8,7 @@ import {
   PropsWithChildren,
 } from 'react';
 import { Platform } from 'react-native';
+import { canPurchaseInApp } from '@/src/lib/platformPolicy';
 import { router } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
@@ -94,7 +95,8 @@ function routeForNotification(data: Record<string, unknown> | undefined): string
   // période connue sont acceptées, la route elle-même n'est jamais lue dans le payload.
   if (type === 'SUBSCRIPTION_RENEWAL' && typeof data.tierKey === 'string' && /^[a-z0-9_-]{1,40}$/.test(data.tierKey)) {
     const period = data.billingPeriod === 'ANNUAL' ? 'ANNUAL' : 'MONTHLY';
-    return `/payment-saspay?tierKey=${data.tierKey}&billingPeriod=${period}`;
+    if (!canPurchaseInApp(Platform.OS)) return '/pro';
+    return`/payment-saspay?tierKey=${data.tierKey}&billingPeriod=${period}`;
   }
   if (type === 'PAYMENT_REJECTED' || type === 'SUBSCRIPTION_ACTIVATED') {
     return '/pro';

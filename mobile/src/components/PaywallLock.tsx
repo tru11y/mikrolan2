@@ -1,5 +1,6 @@
 ﻿import { useEffect } from 'react';
-import { View, Text, ScrollView, BackHandler } from 'react-native';
+import { View, Text, ScrollView, BackHandler, Platform } from 'react-native';
+import { canPurchaseInApp } from '@/src/lib/platformPolicy';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -44,6 +45,7 @@ export function PaywallLock() {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const canPurchase = canPurchaseInApp(Platform.OS);
 
   const visible = isAuthenticated && isLocked && !OPEN_ROUTES.some((r) => pathname.startsWith(r));
 
@@ -112,7 +114,7 @@ export function PaywallLock() {
               textAlign: 'center',
             }}
           >
-            {t('paywall.trialEndedDetail')}
+            {t(canPurchase ? 'paywall.trialEndedDetail' : 'paywall.inactiveDetail')}
           </Text>
         </View>
 
@@ -135,11 +137,13 @@ export function PaywallLock() {
         </Card>
 
         <View style={{ gap: space.md }}>
-          <Button
-            title={t('paywall.activatePro')}
-            variant="gold"
-            onPress={() => router.push('/pro')}
-          />
+          {canPurchase ? (
+            <Button
+              title={t('paywall.activatePro')}
+              variant="gold"
+              onPress={() => router.push('/pro')}
+            />
+          ) : null}
           <Button
             title={t('paywall.myAccount')}
             variant="ghost"

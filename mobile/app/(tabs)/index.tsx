@@ -1,7 +1,8 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
-import { BackHandler, RefreshControl, ScrollView, View, Text, Pressable } from 'react-native';
+import { BackHandler, Platform, RefreshControl, ScrollView, View, Text, Pressable } from 'react-native';
+import { canPurchaseInApp } from '@/src/lib/platformPolicy';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -218,6 +219,7 @@ export default function MaisonScreen() {
   const firstName = tenantName.split(/\s+/)[0];
   const isPro = entitlement.tier === 'PRO';
   const trial = entitlement.tier === 'TRIAL' ? entitlement.daysLeft : null;
+  const canPurchase = canPurchaseInApp(Platform.OS);
 
   // Une erreur réseau ne doit jamais se lire comme « aucune activité » : on
   // distingue explicitement chargement / erreur sans donnée / erreur avec
@@ -618,25 +620,27 @@ export default function MaisonScreen() {
                 </Text>
               </View>
             </Row>
-            <Press
-              accessibilityLabel={t('home.activate')}
-              onPress={() => router.push('/pro')}
-              style={{
-                paddingHorizontal: space.md,
-                paddingVertical: space.sm,
-                borderRadius: radius.md,
-                backgroundColor: theme.warning,
-              }}
-            >
-              <Text style={{ color: theme.goldText, fontWeight: weight.bold, fontSize: type.caption }}>
-                {t('home.activate')}
-              </Text>
-            </Press>
+            {canPurchase ? (
+              <Press
+                accessibilityLabel={t('home.activate')}
+                onPress={() => router.push('/pro')}
+                style={{
+                  paddingHorizontal: space.md,
+                  paddingVertical: space.sm,
+                  borderRadius: radius.md,
+                  backgroundColor: theme.warning,
+                }}
+              >
+                <Text style={{ color: theme.goldText, fontWeight: weight.bold, fontSize: type.caption }}>
+                  {t('home.activate')}
+                </Text>
+              </Press>
+            ) : null}
           </Row>
         </Card>
       ) : null}
 
-      {!isPro ? (
+      {!isPro && canPurchase ? (
         <Press
           accessibilityLabel={t('home.proUnlimited')}
           accessibilityHint={t('home.proDescription')}

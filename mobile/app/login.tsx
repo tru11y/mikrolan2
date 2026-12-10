@@ -1,6 +1,6 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent, swallow } from '@/src/lib/report';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -16,8 +16,7 @@ import {
 import { COUNTRIES } from '@/src/lib/countries';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
-import * as Crypto from 'expo-crypto';
-import * as AppleAuthentication from 'expo-apple-authentication';
+import { requestAppleCredential } from '@/src/lib/appleAuth';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/src/providers/auth-provider';
@@ -77,8 +76,6 @@ export default function LoginScreen() {
   const [showConfig, setShowConfig] = useState(false);
   const [baseUrl, setBaseUrl] = useState(apiBaseUrl);
 
-  const nonce = useMemo(() => Crypto.randomUUID(), []);
-
   function handleGoogle() {
     clearError();
     promptGoogleLogin();
@@ -86,25 +83,9 @@ export default function LoginScreen() {
 
   async function handleApple() {
     clearError();
-    try {
-      const credential = await AppleAuthentication.signInAsync({
-        requestedScopes: [
-          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-        ],
-        nonce,
-      });
-      if (!credential.identityToken) return;
-      const fullName = credential.fullName
-        ? [credential.fullName.givenName, credential.fullName.familyName]
-            .filter(Boolean)
-            .join(' ')
-        : undefined;
-      await appleLogin(credential.identityToken, nonce, fullName || undefined).catch(swallow('login.apple'));
-    } catch (e: any) {
-      // ERR_REQUEST_CANCELED : l'utilisateur a annulé, pas une erreur à afficher.
-      if (e?.code !== 'ERR_REQUEST_CANCELED') throw e;
-    }
+    const credential = await requestAppleCredential();
+    if (!credential) return;
+    await appleLogin(credential.identityToken, credential.nonce, credential.fullName).catch(swallow('login.apple'));
   }
 
   async function submit() {
