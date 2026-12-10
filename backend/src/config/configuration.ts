@@ -68,9 +68,9 @@ const envSchema = z.object({
 
   // ─── Export RGPD (snapshot chiffré d'un tenant avant purge) ──
   // Dossier durable, hors base, où RgpdExportService écrit les .json.enc (+ sidecar
-  // .sha256), purgés par RgpdRetentionCron. Défaut ABSOLU : un chemin relatif suivrait
-  // le cwd du process (écriture possible hors du volume dédié, permissions incertaines).
-  TENANT_EXPORT_DIR: z.string().default('/var/lib/mikrolan/exports'),
+  // .sha256), purgés par RgpdRetentionCron. En prod, pointer vers le volume dédié
+  // via l'env (ex. /var/lib/mikrolan/exports) ; défaut relatif writable pour dev/test.
+  TENANT_EXPORT_DIR: z.string().min(1).default('./exports'),
 
   // ─── Observability (optional — disabled if blank) ──
   SENTRY_DSN: z.string().default(''),
