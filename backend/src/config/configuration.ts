@@ -86,6 +86,11 @@ const envSchema = z.object({
   // restants sur l'interface. Devrait rester à 0 (la boucle de réconciliation
   // les purge en continu) ; au-delà, une alerte est émise sur ALERT_EMAIL.
   WG_ORPHAN_ALERT_THRESHOLD: z.coerce.number().int().min(0).default(5),
+  // Âge max (jours) de l'export RGPD le plus récent avant alerte. Détecte une
+  // panne silencieuse du sous-système d'export (dossier présent mais plus aucun
+  // export généré alors que des tenants actifs existent). Lecture seule : ne
+  // purge rien (voir RgpdRetentionCron).
+  RGPD_EXPORT_MAX_AGE_DAYS: z.coerce.number().int().positive().default(7),
 
   // ─── APK releases — S3 privé (désactivé si bucket ou région vide) ──
   // Credentials : chaîne par défaut AWS (AWS_ACCESS_KEY_ID/… ou profil).
