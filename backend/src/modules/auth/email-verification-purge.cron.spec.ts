@@ -3,12 +3,15 @@ import { PrismaService } from '../../prisma/prisma.service';
 
 describe('EmailVerificationPurgeCron', () => {
   let deleteMany: jest.Mock;
+  let changeDeleteMany: jest.Mock;
   let cron: EmailVerificationPurgeCron;
 
   beforeEach(() => {
     deleteMany = jest.fn().mockResolvedValue({ count: 3 });
+    changeDeleteMany = jest.fn().mockResolvedValue({ count: 1 });
     const prisma = {
       emailVerificationCode: { deleteMany },
+      emailChangeCode: { deleteMany: changeDeleteMany },
     } as unknown as PrismaService;
     cron = new EmailVerificationPurgeCron(prisma);
     delete process.env.EMAIL_VERIFICATION_CODE_RETENTION_HOURS;
@@ -30,6 +33,13 @@ describe('EmailVerificationPurgeCron', () => {
     expect(cutoff).toBeGreaterThanOrEqual(before);
     expect(cutoff).toBeLessThanOrEqual(after);
     expect(usedClause.createdAt.lt.getTime()).toBe(cutoff);
+
+    // Les codes de changement d'e-mail sont purgés avec le même cutoff.
+    expect(changeDeleteMany).toHaveBeenCalledTimes(1);
+    const changeArg = changeDeleteMany.mock.calls[0][0] as {
+      where: { OR: [{ expiresAt: { lt: Date } }] };
+    };
+    expect(changeArg.where.OR[0].expiresAt.lt.getTime()).toBe(cutoff);
   });
 
   it('respecte EMAIL_VERIFICATION_CODE_RETENTION_HOURS', async () => {
