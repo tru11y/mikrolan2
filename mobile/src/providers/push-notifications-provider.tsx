@@ -26,7 +26,7 @@ export type PushStatus =
   | 'registered'
   | 'unsupported' // simulateur / pas d'appareil physique
   | 'permission_denied'
-  | 'missing_config' // extra.eas.projectId absent — build EAS non configuré
+  | 'missing_config' // extra.eas.projectId absent (identifiant du projet Expo, requis par Expo Push Service)
   | 'failed';
 
 const PushStatusContext = createContext<PushStatus>('idle');
