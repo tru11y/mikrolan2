@@ -75,6 +75,16 @@ export class MailService {
     return this.send(to, 'Vérifiez votre adresse e-mail MikroLan', emailVerificationHtml(code, expiresMinutes));
   }
 
+  /** Code envoyé à la NOUVELLE adresse pour prouver qu'elle est contrôlée. */
+  async sendEmailChange(to: string, code: string, expiresMinutes: number): Promise<MailSendResult> {
+    return this.send(to, 'Confirmez votre nouvelle adresse e-mail MikroLan', emailChangeHtml(code, expiresMinutes));
+  }
+
+  /** Alerte de sécurité envoyée à l'ANCIENNE adresse après un changement effectif. */
+  async sendEmailChangeNotice(to: string, newEmailMasked: string): Promise<MailSendResult> {
+    return this.send(to, 'Votre adresse e-mail MikroLan a été modifiée', emailChangeNoticeHtml(newEmailMasked));
+  }
+
   async sendRouterOffline(to: string, routerName: string): Promise<MailSendResult> {
     return this.send(to, `Routeur ${routerName} hors ligne`, routerOfflineHtml(routerName));
   }
@@ -144,6 +154,25 @@ function emailVerificationHtml(code: string, minutes: number): string {
     <h1 style="letter-spacing:4px;font-family:monospace">${esc(code)}</h1>
     <p>Ce code expire dans ${minutes} minutes.</p>
     <p>Si vous n'êtes pas à l'origine de cette inscription, ignorez cet email.</p>
+  `;
+}
+
+function emailChangeHtml(code: string, minutes: number): string {
+  return `
+    <h2>Confirmez votre nouvelle adresse e-mail</h2>
+    <p>Une demande de changement d'adresse e-mail a été faite sur votre compte MikroLan. Pour la confirmer, saisissez ce code :</p>
+    <h1 style="letter-spacing:4px;font-family:monospace">${esc(code)}</h1>
+    <p>Ce code expire dans ${minutes} minutes.</p>
+    <p>Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre adresse actuelle reste inchangée.</p>
+  `;
+}
+
+function emailChangeNoticeHtml(newEmailMasked: string): string {
+  return `
+    <h2>Votre adresse e-mail a été modifiée</h2>
+    <p>L'adresse e-mail de votre compte MikroLan vient d'être remplacée par <strong>${esc(newEmailMasked)}</strong>.</p>
+    <p>Toutes vos sessions ont été déconnectées par sécurité.</p>
+    <p>Si vous n'êtes pas à l'origine de ce changement, contactez immédiatement le support.</p>
   `;
 }
 
