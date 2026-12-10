@@ -481,21 +481,29 @@ export class AuthService {
     dto: ConfirmEmailChangeDto,
   ): Promise<{ changed: true; email: string }> {
     const codeHash = createHash('sha256').update(dto.code).digest('hex');
+    const b = Buffer.from(codeHash, 'hex');
 
-    const record = await this.prisma.emailChangeCode.findFirst({
+    // Plusieurs demandes peuvent être en attente (jusqu'à 5/h) : on cherche le
+    // code qui correspond parmi toutes, pas seulement la plus récente, sinon un
+    // code valide d'une demande antérieure serait rejeté à tort.
+    const pending = await this.prisma.emailChangeCode.findMany({
       where: { userId, used: false, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
     });
 
     const generic = new UnauthorizedException('Code invalide ou expiré.');
-    if (!record) throw generic;
+    if (pending.length === 0) throw generic;
 
-    const a = Buffer.from(record.codeHash, 'hex');
-    const b = Buffer.from(codeHash, 'hex');
-    if (a.length !== b.length || !timingSafeEqual(a, b)) {
-      const burned = record.attempts + 1 >= EMAIL_CHANGE_MAX_CODE_GUESSES;
+    const record = pending.find((r) => {
+      const a = Buffer.from(r.codeHash, 'hex');
+      return a.length === b.length && timingSafeEqual(a, b);
+    });
+    if (!record) {
+      // Aucun code ne correspond : on brûle une tentative sur la plus récente.
+      const newest = pending[0];
+      const burned = newest.attempts + 1 >= EMAIL_CHANGE_MAX_CODE_GUESSES;
       await this.prisma.emailChangeCode.update({
-        where: { id: record.id },
+        where: { id: newest.id },
         data: { attempts: { increment: 1 }, ...(burned && { used: true }) },
       });
       throw generic;

@@ -284,8 +284,10 @@ export default function AccountScreen() {
       );
       setEmailStep('confirm');
     } catch (e) {
-      // MFA active : le serveur réclame le code 2FA → on révèle le champ.
-      if (describeError(e).errorCode === 'AUTH_MFA_INVALID') {
+      // MFA active : le serveur réclame (AUTH_MFA_REQUIRED, 1er essai sans code)
+      // ou rejette (AUTH_MFA_INVALID) le code 2FA → on révèle le champ.
+      const { errorCode } = describeError(e);
+      if (errorCode === 'AUTH_MFA_REQUIRED' || errorCode === 'AUTH_MFA_INVALID') {
         setNeedTotp(true);
         setEmailMsg({ tone: 'danger', text: t('account.emailMfaNeeded') });
       } else {
