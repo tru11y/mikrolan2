@@ -714,6 +714,8 @@
     "paymentInstructionsPlaceholder": "Texte affiché au client lors du paiement",
     "supportWhatsapp": "WhatsApp support / vente",
     "supportWhatsappPlaceholder": "Indicatif + numéro, ex. 2250700000000",
+    "iosTestflightUrl": "Lien iPhone (TestFlight / App Store)",
+    "iosTestflightPlaceholder": "https://testflight.apple.com/join/…",
     "saveConfig": "Sauvegarder"
   },
   "support": {
