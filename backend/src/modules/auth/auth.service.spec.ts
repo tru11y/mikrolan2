@@ -38,6 +38,13 @@ const mockPrisma = {
     findFirst: jest.fn(),
     update: jest.fn().mockResolvedValue({}),
   },
+  emailChangeCode: {
+    count: jest.fn().mockResolvedValue(0),
+    create: jest.fn().mockResolvedValue({}),
+    findFirst: jest.fn(),
+    update: jest.fn().mockResolvedValue({}),
+    updateMany: jest.fn().mockResolvedValue({}),
+  },
   $transaction: jest.fn((arg: any): Promise<unknown> =>
     typeof arg === 'function' ? arg(mockPrisma) : Promise.resolve(arg),
   ),
@@ -81,6 +88,8 @@ const mockMail = {
   sendWelcome: jest.fn().mockResolvedValue(undefined),
   sendPasswordReset: jest.fn().mockResolvedValue(undefined),
   sendEmailVerification: jest.fn().mockResolvedValue(undefined),
+  sendEmailChange: jest.fn().mockResolvedValue(undefined),
+  sendEmailChangeNotice: jest.fn().mockResolvedValue(undefined),
   sendRouterOffline: jest.fn().mockResolvedValue(undefined),
   sendInvoice: jest.fn().mockResolvedValue(undefined),
 };
@@ -824,6 +833,117 @@ describe('AuthService', () => {
 
       const result = await service.me('u1', 't1');
       expect(result.user).toMatchObject({ emailVerified: true });
+    });
+  });
+
+  describe('requestEmailChange', () => {
+    const base = {
+      id: 'u1',
+      email: 'old@mikrolan.net',
+      hasPassword: true,
+      totpEnabledAt: null,
+      totpSecretEnc: null,
+    };
+
+    it('rejette un compte OAuth sans mot de passe', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, hasPassword: false });
+      const service = buildService();
+      await expect(
+        service.requestEmailChange('u1', { newEmail: 'new@mikrolan.net', password: 'x' }),
+      ).rejects.toMatchObject({ errorCode: ErrorCode.AUTH_UNSUPPORTED_METHOD });
+      expect(mockPrisma.emailChangeCode.create).not.toHaveBeenCalled();
+    });
+
+    it('rejette un mot de passe incorrect', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, passwordHash: await argon2.hash(PASSWORD) });
+      const service = buildService();
+      await expect(
+        service.requestEmailChange('u1', { newEmail: 'new@mikrolan.net', password: 'wrong' }),
+      ).rejects.toMatchObject({ errorCode: ErrorCode.AUTH_WRONG_PASSWORD });
+    });
+
+    it('rejette une adresse déjà utilisée', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, passwordHash: await argon2.hash(PASSWORD) });
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'other' });
+      const service = buildService();
+      await expect(
+        service.requestEmailChange('u1', { newEmail: 'taken@mikrolan.net', password: PASSWORD }),
+      ).rejects.toMatchObject({ errorCode: ErrorCode.AUTH_EMAIL_TAKEN });
+    });
+
+    it('émet un code vers la NOUVELLE adresse (pas l\'ancienne)', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, passwordHash: await argon2.hash(PASSWORD) });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null);
+      const service = buildService();
+      const res = await service.requestEmailChange('u1', { newEmail: 'New@mikrolan.net', password: PASSWORD });
+      expect(res).toEqual({ sent: true });
+      expect(mockPrisma.emailChangeCode.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ userId: 'u1', newEmail: 'new@mikrolan.net' }) }),
+      );
+      expect(mockMail.sendEmailChange).toHaveBeenCalledWith('new@mikrolan.net', expect.any(String), expect.any(Number));
+    });
+
+    it('plafonne silencieusement au-delà de 5 demandes/h sans émettre de code', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, passwordHash: await argon2.hash(PASSWORD) });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.emailChangeCode.count.mockResolvedValueOnce(5);
+      const service = buildService();
+      const res = await service.requestEmailChange('u1', { newEmail: 'new@mikrolan.net', password: PASSWORD });
+      expect(res).toEqual({ sent: true });
+      expect(mockPrisma.emailChangeCode.create).not.toHaveBeenCalled();
+      expect(mockMail.sendEmailChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('confirmEmailChange', () => {
+    const code = '123456';
+    const codeHash = createHash('sha256').update(code).digest('hex');
+
+    it('rejette (générique) un code absent ou expiré', async () => {
+      mockPrisma.emailChangeCode.findFirst.mockResolvedValueOnce(null);
+      const service = buildService();
+      await expect(service.confirmEmailChange('u1', { code })).rejects.toThrow('Code invalide ou expiré.');
+    });
+
+    it('brûle le code après 5 essais ratés', async () => {
+      mockPrisma.emailChangeCode.findFirst.mockResolvedValueOnce({
+        id: 'c1', userId: 'u1', newEmail: 'new@mikrolan.net',
+        codeHash: createHash('sha256').update('999999').digest('hex'), attempts: 4,
+      });
+      const service = buildService();
+      await expect(service.confirmEmailChange('u1', { code })).rejects.toThrow('Code invalide');
+      expect(mockPrisma.emailChangeCode.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ used: true }) }),
+      );
+    });
+
+    it('permute l\'adresse, marque vérifié et révoque les sessions', async () => {
+      mockPrisma.emailChangeCode.findFirst.mockResolvedValueOnce({
+        id: 'c1', userId: 'u1', newEmail: 'new@mikrolan.net', codeHash, attempts: 0,
+      });
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ email: 'old@mikrolan.net' });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null); // pas de conflit de course
+      const service = buildService();
+      const res = await service.confirmEmailChange('u1', { code });
+      expect(res).toEqual({ changed: true, email: 'new@mikrolan.net' });
+      expect(mockPrisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ email: 'new@mikrolan.net', emailVerifiedAt: expect.any(Date) }) }),
+      );
+      expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: 'u1', revoked: false }, data: { revoked: true } }),
+      );
+      expect(mockMail.sendEmailChangeNotice).toHaveBeenCalledWith('old@mikrolan.net', expect.any(String));
+    });
+
+    it('rejette si l\'adresse a été prise entre-temps (course)', async () => {
+      mockPrisma.emailChangeCode.findFirst.mockResolvedValueOnce({
+        id: 'c1', userId: 'u1', newEmail: 'new@mikrolan.net', codeHash, attempts: 0,
+      });
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ email: 'old@mikrolan.net' });
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'other' });
+      const service = buildService();
+      await expect(service.confirmEmailChange('u1', { code })).rejects.toMatchObject({ errorCode: ErrorCode.AUTH_EMAIL_TAKEN });
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
   });
 });
