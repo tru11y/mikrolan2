@@ -44,6 +44,8 @@ import {
   setTenantStatusSchema,
   setTicketStatusSchema,
   setUserStatusSchema,
+  adminChangeEmailSchema,
+  type AdminChangeEmailDto,
   updateConfigSchema,
   validateInvoiceSchema,
   type AdminTicketMessageDto,
@@ -182,6 +184,17 @@ export class AdminController {
     @Body(new ZodValidationPipe(setUserStatusSchema)) dto: SetUserStatusDto,
   ) {
     return this.admin.setUserStatus(id, actor, dto);
+  }
+
+  /** Changement d'e-mail forcé (support) — dernier recours, client bloqué. */
+  @Post('users/:id/change-email')
+  @HttpCode(200)
+  adminChangeUserEmail(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(adminChangeEmailSchema)) dto: AdminChangeEmailDto,
+  ) {
+    return this.admin.adminChangeUserEmail(id, actor, dto);
   }
 
   // ── Demandes d'activation ──────────────────────────────

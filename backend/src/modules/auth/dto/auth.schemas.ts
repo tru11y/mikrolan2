@@ -60,6 +60,23 @@ export const verifyPasswordSchema = z
   .strict();
 export type VerifyPasswordDto = z.infer<typeof verifyPasswordSchema>;
 
+// Changement d'e-mail (self-serve). Ré-auth par mot de passe + MFA si activée.
+// Le code n'ira qu'à la NOUVELLE adresse → prouve son contrôle, l'ancienne boîte
+// peut être inaccessible.
+export const requestEmailChangeSchema = z
+  .object({
+    newEmail: z.string().email().max(160),
+    password: z.string().min(1).max(128),
+    totpCode: z.string().regex(/^\d{6}$/).optional(),
+  })
+  .strict();
+export type RequestEmailChangeDto = z.infer<typeof requestEmailChangeSchema>;
+
+export const confirmEmailChangeSchema = z
+  .object({ code: z.string().regex(/^\d{6}$/) })
+  .strict();
+export type ConfirmEmailChangeDto = z.infer<typeof confirmEmailChangeSchema>;
+
 export const updateNotificationsSchema = z
   .object({
     enabled: z.boolean(),
