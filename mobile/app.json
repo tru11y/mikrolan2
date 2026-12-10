@@ -24,9 +24,16 @@
       }
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.mikrolan.app",
-      "usesAppleSignIn": true
+      "buildNumber": "1",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "MikroLan se connecte à votre routeur MikroTik sur le réseau Wi-Fi local pour le configurer et le gérer.",
+        "NSFaceIDUsageDescription": "MikroLan utilise Face ID pour déverrouiller l'application et protéger l'affichage de vos revenus.",
+        "NSPhotoLibraryUsageDescription": "MikroLan accède à vos photos pour choisir le logo imprimé sur vos tickets.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "web": {
       "bundler": "metro",

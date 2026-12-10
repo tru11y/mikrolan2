@@ -1,7 +1,9 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent, swallow } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
-import { Linking, Modal, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
+import { Linking, Modal, Platform, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
+import { canPurchaseInApp, usesApkReleases } from '@/src/lib/platformPolicy';
+import { requestAppleCredential } from '@/src/lib/appleAuth';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from '@react-navigation/native';
@@ -223,12 +225,18 @@ export default function AccountScreen() {
   const [deleteMsg, setDeleteMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const [deleteEmailUnverified, setDeleteEmailUnverified] = useState(false);
 
-  async function confirmDeleteAccount() {
+  async function confirmDeleteAccount(withApple = false) {
     setDeleteBusy(true);
     setDeleteMsg(null);
     setDeleteEmailUnverified(false);
     try {
-      await api.auth.deleteAccount({ password: deletePassword });
+      if (withApple) {
+        const credential = await requestAppleCredential();
+        if (!credential) return;
+        await api.auth.deleteAccount({ appleIdentityToken: credential.identityToken, appleNonce: credential.nonce });
+      } else {
+        await api.auth.deleteAccount({ password: deletePassword });
+      }
       await logout();
     } catch (e) {
       if (describeError(e).errorCode === 'EMAIL_NOT_VERIFIED') {
@@ -619,7 +627,18 @@ export default function AccountScreen() {
 
         {/* Actions */}
         <SectionCard delay={200}>
-          {!isPro ? (
+          {!canPurchaseInApp(Platform.OS) ? (
+            <>
+              <SettingRow
+                icon="ribbon-outline"
+                iconColor={theme.warning}
+                title={t('account.subscriptionTitle')}
+                subtitle={t('account.subscriptionSubtitle')}
+                onPress={() => router.push('/pro')}
+              />
+              <SectionSep />
+            </>
+          ) : !isPro ? (
             <>
               <SettingRow
                 icon="diamond-outline"
@@ -669,14 +688,18 @@ export default function AccountScreen() {
             subtitle={t('account.supportSubtitle')}
             onPress={() => router.push('/support')}
           />
-          <SectionSep />
-          <SettingRow
-            icon="download-outline"
-            iconColor={theme.primary}
-            title={t('account.appDownloadTitle')}
-            subtitle={t('account.appDownloadSubtitle')}
-            onPress={() => router.push('/app-download')}
-          />
+          {usesApkReleases(Platform.OS) ? (
+            <>
+              <SectionSep />
+              <SettingRow
+                icon="download-outline"
+                iconColor={theme.primary}
+                title={t('account.appDownloadTitle')}
+                subtitle={t('account.appDownloadSubtitle')}
+                onPress={() => router.push('/app-download')}
+              />
+            </>
+          ) : null}
           {revokeMsg && !editingRevoke ? (
             <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
               <Banner tone={revokeMsg.tone}>{revokeMsg.text}</Banner>
@@ -747,8 +770,11 @@ export default function AccountScreen() {
               {me?.user.hasPassword ? (
                 <>
                   <Field label={t('account.confirmPassword')} value={deletePassword} onChangeText={setDeletePassword} secureTextEntry />
-                  <Button title={t('account.deleteConfirm')} variant="danger" onPress={confirmDeleteAccount} loading={deleteBusy} disabled={deletePassword.length < 1} />
+                  <Button title={t('account.deleteConfirm')} variant="danger" onPress={() => confirmDeleteAccount()} loading={deleteBusy} disabled={deletePassword.length < 1} />
                 </>
+              ) : Platform.OS === 'ios' && !me?.user.googleId ? (
+                // Compte créé avec Apple, sans mot de passe : on ré-authentifie auprès d'Apple.
+                <Button title={t('account.deleteConfirmApple')} variant="danger" onPress={() => confirmDeleteAccount(true)} loading={deleteBusy} />
               ) : (
                 <Banner tone="danger">{t('account.deleteSetPasswordFirst')}</Banner>
               )}

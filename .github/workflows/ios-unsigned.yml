@@ -1,0 +1,70 @@
+name: iOS — IPA non signée
+
+# Compile l'app iPhone sans compte Apple Developer : le projet iOS est généré sur le runner
+# (jamais commité) et l'IPA sort NON signée. Elle sert à vérifier que le build iOS passe et à
+# être signée ensuite par un outil tiers. Déclenchement manuel, ou push sur une branche ios-build/*.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ios-build/**']
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build IPA non signée
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_PUBLIC_API_BASE_URL: https://api.mikrolan.net/api
+      # Pas de jeton Sentry ici : sans cela la phase d'upload des symboles ferait échouer le build.
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Dépendances JS
+        run: npm install --no-audit --no-fund
+
+      - name: Projet iOS (prebuild + pods)
+        run: npx expo prebuild --platform ios
+
+      - name: Compilation Release sans signature
+        run: |
+          set -o pipefail
+          workspace=$(ls -d ios/*.xcworkspace | head -n 1)
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild \
+            -workspace "$workspace" \
+            -scheme "$scheme" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | xcbeautify --renderer github-actions
+
+      - name: Empaquetage IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/*.app Payload/
+          zip -qry MikroLan-unsigned.ipa Payload
+          ls -lh MikroLan-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MikroLan-unsigned-ipa
+          path: mobile/MikroLan-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

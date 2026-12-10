@@ -31,6 +31,8 @@ import { clearSeenNotifications } from '@/src/providers/push-notifications-provi
 import { fetchProfileWithRetry, bootstrapRestoreAction, shouldPurgeOnReconnect } from '@/src/lib/authRestore';
 import { callWithDeadline } from '@/src/lib/hardTimeout';
 import NetInfo from '@react-native-community/netinfo';
+import { Platform } from 'react-native';
+import { googleSignInAvailable } from '@/src/lib/platformPolicy';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -41,6 +43,7 @@ const BOOTSTRAP_TIMEOUT_MS = 15000;
 
 const GOOGLE_WEB_CLIENT_ID = Constants.expoConfig?.extra?.googleWebClientId as string | undefined;
 const GOOGLE_ANDROID_CLIENT_ID = Constants.expoConfig?.extra?.googleAndroidClientId as string | undefined;
+const GOOGLE_IOS_CLIENT_ID = Constants.expoConfig?.extra?.googleIosClientId as string | undefined;
 
 async function clearAllLocalRouterCredentials(): Promise<void> {
   try {
@@ -128,6 +131,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const [, googleResponse, promptGoogle] = Google.useIdTokenAuthRequest({
     clientId: GOOGLE_WEB_CLIENT_ID,
     androidClientId: GOOGLE_ANDROID_CLIENT_ID,
+    // Le hook exige un iosClientId sur iOS (sinon il lève au montage). Sans client iOS configuré,
+    // le repli évite le crash et `googleAuthAvailable` masque le bouton.
+    iosClientId: GOOGLE_IOS_CLIENT_ID ?? GOOGLE_WEB_CLIENT_ID,
     extraParams: nonceHash ? { nonce: nonceHash } : undefined,
   });
 
@@ -386,7 +392,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       signup,
       login,
       googleLogin,
-      googleAuthAvailable: Boolean(GOOGLE_WEB_CLIENT_ID),
+      googleAuthAvailable: googleSignInAvailable(Platform.OS, { web: GOOGLE_WEB_CLIENT_ID, ios: GOOGLE_IOS_CLIENT_ID }),
       promptGoogleLogin: () => {
         promptGoogle().catch(swallow('auth.google-prompt'));
       },

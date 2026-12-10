@@ -8,6 +8,8 @@ export interface LandingExtras {
   tiers: Array<{ name: string; monthlyXof: number; tagline: string | null; badge: string | null }>;
   /** Lien wa.me déjà validé, ou null. */
   whatsapp: string | null;
+  /** Lien TestFlight / App Store déjà validé, ou null tant qu'iOS n'est pas publié. */
+  ios: string | null;
 }
 
 export const esc = (s: string): string =>
@@ -42,6 +44,8 @@ font-weight:800;display:flex;align-items:center;justify-content:center}
 .price{font-size:22px;font-weight:800;color:#fff;margin:2px 0 4px}.price small{font-size:14px;font-weight:400;color:#9aa0b8}
 .badge{display:inline-block;background:#6c5ce7;color:#fff;font-size:11px;font-weight:800;letter-spacing:.4px;border-radius:6px;padding:2px 7px;margin-bottom:6px}
 .btn.wa{background:#128c7e;box-shadow:none;margin-top:14px}
+.btn.ios{background:#111;border:1px solid #2a2a40;box-shadow:none;margin-top:14px}
+.meta.ios-soon{margin-top:14px}
 footer{padding:36px 0 40px;color:#8b90a8;font-size:14px}footer nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:10px}`;
 
 const LOGO = `<svg width="34" height="34" viewBox="0 0 34 34" role="img" aria-label="MikroLan" fill="none" stroke="#a99cff" stroke-width="3" stroke-linecap="round">
@@ -53,6 +57,14 @@ const FEATURES: Array<[string, string]> = [
   ['Vos ventes sous les yeux', 'Revenu du jour, tickets vendus et rapport de ventes pour suivre votre activité.'],
   ['À distance, avec votre accord', 'La gestion à distance ne s’active qu’après votre autorisation expresse, et vous pouvez la retirer à tout moment.'],
 ];
+
+// Bouton iPhone : lien TestFlight si publié, sinon simple note « bientôt ». Jamais de fichier à
+// télécharger côté iOS — Apple interdit l'installation d'un paquet hors App Store / TestFlight.
+const iosBlock = (ios: string | null): string =>
+  ios
+    ? `<a class="btn ios" href="${esc(ios)}" rel="noopener">Télécharger pour iPhone</a>
+<p class="meta">Ouvre TestFlight. Installez d’abord l’application TestFlight depuis l’App Store.</p>`
+    : `<p class="meta ios-soon">La version iPhone arrive bientôt.</p>`;
 
 export const unavailablePage = (): string =>
   shell(
@@ -80,7 +92,7 @@ const contact = (whatsapp: string | null): string =>
 <a class="btn wa" href="${esc(whatsapp)}" rel="noopener">Écrire sur WhatsApp</a></section>`
     : '';
 
-export const landingPage = (r: PublicRelease, extras: LandingExtras = { tiers: [], whatsapp: null }): string =>
+export const landingPage = (r: PublicRelease, extras: LandingExtras = { tiers: [], whatsapp: null, ios: null }): string =>
   shell(
     'MikroLan — Gérez votre hotspot MikroTik depuis votre téléphone',
     `<div class="hero">
@@ -88,6 +100,7 @@ export const landingPage = (r: PublicRelease, extras: LandingExtras = { tiers: [
 <p class="lead">MikroLan simplifie la vente de tickets Wi-Fi et le suivi de votre routeur, où que vous soyez.</p>
 <a class="btn" href="download/apk">Télécharger pour Android</a>
 <p class="meta">Version ${esc(r.versionName)} · ${mb(r.fileSize)} · publiée le ${esc(frDate(r.publishedAt))}</p>
+${iosBlock(extras.ios)}
 </div>
 <section aria-labelledby="f"><h2 id="f">Ce que vous pouvez faire</h2>
 <div class="grid">${FEATURES.map(([t, d]) => `<div class="card"><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('')}</div></section>
