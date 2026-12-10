@@ -27,13 +27,15 @@ import {
   SubscriptionsService,
   TRIAL_DAYS,
 } from '../subscriptions/subscriptions.service';
-import { MailService } from '../mail/mail.service';
+import { MailService, maskEmail } from '../mail/mail.service';
 import { logAndContinue } from '../../common/utils/log-and-continue';
 import { LEGACY_LEGAL_VERSION, LEGAL_VERSIONS } from '../legal/legal.versions';
 import {
   AcceptLegalDto,
   ChangePasswordDto,
+  ConfirmEmailChangeDto,
   ConfirmPasswordResetDto,
+  RequestEmailChangeDto,
   DeleteAccountDto,
   LoginDto,
   RequestPasswordResetDto,
@@ -52,6 +54,10 @@ const RESET_MAX_CODE_GUESSES = 5;
 const VERIFY_CODE_EXPIRY_MINUTES = 10;
 const VERIFY_MAX_ATTEMPTS_PER_HOUR = 5;
 const VERIFY_MAX_CODE_GUESSES = 5;
+
+const EMAIL_CHANGE_CODE_EXPIRY_MINUTES = 15;
+const EMAIL_CHANGE_MAX_REQUESTS_PER_HOUR = 5;
+const EMAIL_CHANGE_MAX_CODE_GUESSES = 5;
 
 // Argon2id params (fintech-grade) — see global profile.
 const ARGON: argon2.Options = {
@@ -402,6 +408,137 @@ export class AuthService {
     const ok = await argon2.verify(user.passwordHash, password);
     if (!ok) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_WRONG_PASSWORD, 'Mot de passe incorrect');
     return { ok: true };
+  }
+
+  /**
+   * Demande de changement d'e-mail (self-serve). Ré-authentification par mot de
+   * passe (+ MFA si activée) : l'ancienne adresse peut être inaccessible, la
+   * preuve d'identité ne doit donc PAS en dépendre. Le code n'est envoyé qu'à la
+   * NOUVELLE adresse. Rien n'est modifié ici tant que le code n'est pas confirmé.
+   */
+  async requestEmailChange(
+    userId: string,
+    dto: RequestEmailChangeDto,
+  ): Promise<{ sent: true }> {
+    const user = await this.prisma.user.findFirst({ where: { id: userId } });
+    if (!user) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_NOT_FOUND, 'Compte introuvable. Reconnectez-vous.');
+    if (!user.hasPassword) {
+      throw new BusinessException(
+        HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_UNSUPPORTED_METHOD,
+        'Compte OAuth — définissez d’abord un mot de passe pour pouvoir changer d’adresse.',
+      );
+    }
+
+    const ok = await argon2.verify(user.passwordHash, dto.password);
+    if (!ok) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_WRONG_PASSWORD, 'Mot de passe incorrect');
+
+    if (user.totpEnabledAt) {
+      await this.assertMfaWithThrottle(user, dto.totpCode);
+    }
+
+    const newEmail = dto.newEmail.toLowerCase();
+    if (newEmail === user.email.toLowerCase()) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse est déjà la vôtre.');
+    }
+    const taken = await this.prisma.user.findUnique({ where: { email: newEmail }, select: { id: true } });
+    if (taken) throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse e-mail est déjà utilisée.');
+
+    // Plafond d'envois par heure (par utilisateur), indépendant de l'IP. Au-delà,
+    // on ne lève pas d'erreur (pas d'oracle d'abus) : succès générique sans envoi.
+    const oneHourAgo = new Date(Date.now() - 3_600_000);
+    const recentCount = await this.prisma.emailChangeCode.count({
+      where: { userId, createdAt: { gte: oneHourAgo } },
+    });
+    if (recentCount >= EMAIL_CHANGE_MAX_REQUESTS_PER_HOUR) return { sent: true };
+
+    const code = Array.from({ length: 6 }, () => randomInt(0, 10).toString()).join('');
+    const codeHash = createHash('sha256').update(code).digest('hex');
+
+    await this.prisma.emailChangeCode.create({
+      data: {
+        userId,
+        newEmail,
+        codeHash,
+        expiresAt: new Date(Date.now() + EMAIL_CHANGE_CODE_EXPIRY_MINUTES * 60_000),
+      },
+    });
+
+    this.mail
+      .sendEmailChange(newEmail, code, EMAIL_CHANGE_CODE_EXPIRY_MINUTES)
+      .catch(logAndContinue(this.logger, 'Email change mail'));
+
+    return { sent: true };
+  }
+
+  /**
+   * Confirme le changement : valide le code (lié à l'utilisateur), permute
+   * l'adresse, marque le nouvel e-mail vérifié, révoque TOUTES les sessions
+   * (re-login obligatoire après un changement d'identité) et alerte l'ancienne
+   * adresse. Idempotence d'unicité re-vérifiée pour couvrir une course.
+   */
+  async confirmEmailChange(
+    userId: string,
+    dto: ConfirmEmailChangeDto,
+  ): Promise<{ changed: true; email: string }> {
+    const codeHash = createHash('sha256').update(dto.code).digest('hex');
+
+    const record = await this.prisma.emailChangeCode.findFirst({
+      where: { userId, used: false, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const generic = new UnauthorizedException('Code invalide ou expiré.');
+    if (!record) throw generic;
+
+    const a = Buffer.from(record.codeHash, 'hex');
+    const b = Buffer.from(codeHash, 'hex');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) {
+      const burned = record.attempts + 1 >= EMAIL_CHANGE_MAX_CODE_GUESSES;
+      await this.prisma.emailChangeCode.update({
+        where: { id: record.id },
+        data: { attempts: { increment: 1 }, ...(burned && { used: true }) },
+      });
+      throw generic;
+    }
+
+    const user = await this.prisma.user.findFirst({ where: { id: userId }, select: { email: true } });
+    if (!user) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_NOT_FOUND, 'Compte introuvable. Reconnectez-vous.');
+
+    // Course : l'adresse a pu être prise entre la demande et la confirmation.
+    const conflict = await this.prisma.user.findUnique({ where: { email: record.newEmail }, select: { id: true } });
+    if (conflict && conflict.id !== userId) {
+      await this.prisma.emailChangeCode.update({ where: { id: record.id }, data: { used: true } });
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse e-mail est désormais utilisée par un autre compte.');
+    }
+
+    const oldEmail = user.email;
+
+    await this.prisma.$transaction([
+      this.prisma.emailChangeCode.update({ where: { id: record.id }, data: { used: true } }),
+      // Les autres demandes en attente pour ce compte deviennent caduques.
+      this.prisma.emailChangeCode.updateMany({
+        where: { userId, used: false },
+        data: { used: true },
+      }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { email: record.newEmail, emailVerifiedAt: new Date() },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId, revoked: false },
+        data: { revoked: true },
+      }),
+    ]);
+
+    this.tokens.recordSessionEvent('EMAIL_CHANGED', userId, 'change_email');
+
+    // Alerte l'ancienne adresse (best-effort) : si compromission, la victime est
+    // prévenue. Boîte morte → l'échec d'envoi n'a aucune incidence.
+    this.mail
+      .sendEmailChangeNotice(oldEmail, maskEmail(record.newEmail))
+      .catch(logAndContinue(this.logger, 'Email change notice'));
+
+    return { changed: true, email: record.newEmail };
   }
 
   async setPassword(userId: string, dto: SetPasswordDto): Promise<void> {

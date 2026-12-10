@@ -85,6 +85,7 @@ export class TenantPurgeService {
     // Comptes et traces.
     add('releaseDownload', await this.prisma.releaseDownload.count({ where: { tenantId } }));
     add('refreshToken', await this.prisma.refreshToken.count({ where: { user: { tenantId } } }));
+    add('emailChangeCode', await this.prisma.emailChangeCode.count({ where: { user: { tenantId } } }));
     add('auditLog', await this.prisma.auditLog.count({ where: { tenantId } }));
     add('user', await this.prisma.user.count({ where: { tenantId } }));
 
@@ -166,6 +167,7 @@ export class TenantPurgeService {
         // Comptes et traces.
         add('releaseDownload', (await tx.releaseDownload.deleteMany({ where: { tenantId } })).count);
         add('refreshToken', (await tx.refreshToken.deleteMany({ where: { user: { tenantId } } })).count);
+        add('emailChangeCode', (await tx.emailChangeCode.deleteMany({ where: { user: { tenantId } } })).count);
         add('auditLog', (await tx.auditLog.deleteMany({ where: { tenantId } })).count);
         add('user', (await tx.user.deleteMany({ where: { tenantId } })).count);
 

@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Modal, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,7 @@ import { api, type AdminTenant, type AdminUser } from '@/src/lib/api';
 import { describeError } from '@/src/lib/errors';
 import {
   Badge,
+  Banner,
   Button,
   Card,
   ConfirmDialog,
@@ -91,6 +92,9 @@ export function AdminAccountsTab() {
     | { kind: 'user'; item: AdminUser }
     | null
   >(null);
+  const [emailTarget, setEmailTarget] = useState<AdminUser | null>(null);
+  const [forcedEmail, setForcedEmail] = useState('');
+  const [emailReason, setEmailReason] = useState('');
 
   // Le serveur refuse une recherche de moins de 3 caractères (anti-énumération
   // d'adresses) : on ne l'envoie donc qu'à partir de ce seuil.
@@ -130,6 +134,24 @@ export function AdminAccountsTab() {
     },
     onError: (e) => toast.error(describeError(e).message),
   });
+
+  const changeEmail = useMutation({
+    mutationFn: async () => {
+      if (!emailTarget) return;
+      await api.admin.changeUserEmail(emailTarget.id, forcedEmail.trim().toLowerCase(), emailReason.trim());
+    },
+    onSuccess: async () => {
+      toast.success(t('admin.emailChanged'));
+      setEmailTarget(null);
+      setForcedEmail('');
+      setEmailReason('');
+      await qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+    },
+    onError: (e) => toast.error(describeError(e).message),
+  });
+
+  const canForceEmail =
+    /^\S+@\S+\.\S+$/.test(forcedEmail.trim()) && emailReason.trim().length >= 1;
 
   const active = scope === 'tenants' ? tenants : users;
 
@@ -236,16 +258,27 @@ export function AdminAccountsTab() {
                 {/* Le serveur refuse de toucher à un SUPER_ADMIN : ne pas
                     proposer le bouton évite un 403 sans explication. */}
                 {u.role === 'SUPER_ADMIN' ? null : (
-                  <Button
-                    title={
-                      u.status === 'SUSPENDED'
-                        ? t('admin.reactivateUser')
-                        : t('admin.suspendUser')
-                    }
-                    variant={u.status === 'SUSPENDED' ? 'ghost' : 'danger'}
-                    onPress={() => setPending({ kind: 'user', item: u })}
-                    loading={toggle.isPending && pending?.item.id === u.id}
-                  />
+                  <>
+                    <Button
+                      title={
+                        u.status === 'SUSPENDED'
+                          ? t('admin.reactivateUser')
+                          : t('admin.suspendUser')
+                      }
+                      variant={u.status === 'SUSPENDED' ? 'ghost' : 'danger'}
+                      onPress={() => setPending({ kind: 'user', item: u })}
+                      loading={toggle.isPending && pending?.item.id === u.id}
+                    />
+                    <Button
+                      title={t('admin.changeEmail')}
+                      variant="ghost"
+                      onPress={() => {
+                        setEmailTarget(u);
+                        setForcedEmail('');
+                        setEmailReason('');
+                      }}
+                    />
+                  </>
                 )}
               </Card>
             </FadeIn>
@@ -270,6 +303,63 @@ export function AdminAccountsTab() {
         onConfirm={() => toggle.mutate()}
         onCancel={() => setPending(null)}
       />
+
+      <Modal
+        visible={emailTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEmailTarget(null)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: 'rgba(0,0,0,0.5)',
+            justifyContent: 'center',
+            padding: space.lg,
+          }}
+        >
+          <Card style={{ gap: space.md }}>
+            <Text style={{ color: theme.text, fontSize: type.bodyLg, fontWeight: '800' }}>
+              {t('admin.changeEmailTitle')}
+            </Text>
+            <Text style={{ color: theme.textMuted, fontSize: type.micro }}>
+              {t('admin.changeEmailDesc', { email: emailTarget?.email ?? '' })}
+            </Text>
+            <Banner tone="warning">{t('admin.changeEmailWarning')}</Banner>
+            <Field
+              label={t('admin.newEmail')}
+              value={forcedEmail}
+              onChangeText={setForcedEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="nouvelle@adresse.com"
+            />
+            <Field
+              label={t('admin.changeEmailReason')}
+              value={emailReason}
+              onChangeText={setEmailReason}
+              placeholder={t('admin.changeEmailReasonHint')}
+            />
+            <Row style={{ gap: space.sm }}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  title={t('common.cancel')}
+                  variant="ghost"
+                  onPress={() => setEmailTarget(null)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  title={t('admin.changeEmailConfirm')}
+                  onPress={() => changeEmail.mutate()}
+                  loading={changeEmail.isPending}
+                  disabled={!canForceEmail}
+                />
+              </View>
+            </Row>
+          </Card>
+        </View>
+      </Modal>
     </View>
   );
 }
