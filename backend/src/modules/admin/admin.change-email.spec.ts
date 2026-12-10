@@ -94,8 +94,9 @@ describe('AdminService.adminChangeUserEmail', () => {
       expect.objectContaining({ field: 'email', reason: 'client bloqué, boîte morte' }),
       expect.objectContaining({ tenantId: 't1', userId: 'admin-1' }),
     );
-    // Les deux adresses sont notifiées, jamais en clair dans l'audit.
-    expect(mockMail.sendEmailChangeNotice).toHaveBeenCalledTimes(2);
+    // Seule l'ancienne adresse est alertée (message pour le titulaire dépossédé).
+    expect(mockMail.sendEmailChangeNotice).toHaveBeenCalledTimes(1);
+    expect(mockMail.sendEmailChangeNotice).toHaveBeenCalledWith('old@mikrolan.net', expect.any(String));
     const auditMeta = (eventLog.success as jest.Mock).mock.calls[0][3];
     expect(auditMeta.oldEmail).not.toContain('old@mikrolan.net');
   });

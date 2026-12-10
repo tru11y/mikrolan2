@@ -614,8 +614,11 @@ export class AdminService {
       reason: dto.reason,
     });
 
+    // Alerte de sécurité uniquement à l'ANCIENNE adresse (le message est écrit
+    // pour le titulaire dépossédé). La nouvelle adresse a été communiquée au
+    // client hors-bande par le support ; lui envoyer ce même texte alarmant
+    // serait trompant.
     this.mail.sendEmailChangeNotice(oldEmail, maskEmail(newEmail)).catch(() => undefined);
-    this.mail.sendEmailChangeNotice(newEmail, maskEmail(newEmail)).catch(() => undefined);
 
     return { ...updated, emailVerified: false };
   }
