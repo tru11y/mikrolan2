@@ -1,7 +1,8 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent, swallow } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
-import { Linking, Modal, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
+import { Linking, Modal, Platform, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
+import { usesApkReleases } from '@/src/lib/platformPolicy';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from '@react-navigation/native';
@@ -543,14 +544,18 @@ export default function AccountScreen() {
             subtitle={t('account.supportSubtitle')}
             onPress={() => router.push('/support')}
           />
-          <SectionSep />
-          <SettingRow
-            icon="download-outline"
-            iconColor={theme.primary}
-            title={t('account.appDownloadTitle')}
-            subtitle={t('account.appDownloadSubtitle')}
-            onPress={() => router.push('/app-download')}
-          />
+          {usesApkReleases(Platform.OS) ? (
+            <>
+              <SectionSep />
+              <SettingRow
+                icon="download-outline"
+                iconColor={theme.primary}
+                title={t('account.appDownloadTitle')}
+                subtitle={t('account.appDownloadSubtitle')}
+                onPress={() => router.push('/app-download')}
+              />
+            </>
+          ) : null}
           {revokeMsg && !editingRevoke ? (
             <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
               <Banner tone={revokeMsg.tone}>{revokeMsg.text}</Banner>
