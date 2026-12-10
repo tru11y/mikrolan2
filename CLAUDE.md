@@ -57,7 +57,7 @@ Rien qui sort de l'APK d'un concurrent ne franchit la porte de ce repo.
 
 - Next.js 15 (App Router) operator/SUPER_ADMIN console at `console.mikrolan.net`; talks to the same `backend/` API.
 - Scripts: `dev`, `build`, `start`, `lint`, `type-check`. Tailwind + PostCSS.
-- Consumes the analytics / accounting / forecast / vault endpoints (the mobile `api.ts` wrappers for these were removed as dead — web is their only client).
+- Sole client of the analytics / accounting / forecast / vault endpoints (mobile does not call them).
 
 ## Development Notes
 
