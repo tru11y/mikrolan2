@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { googleSignInAvailable, usesApkReleases } from './platformPolicy.ts';
+import { canPurchaseInApp, googleSignInAvailable, usesApkReleases } from './platformPolicy.ts';
 
 test('usesApkReleases : jamais sur iOS', () => {
   assert.equal(usesApkReleases('ios'), false);
   assert.equal(usesApkReleases('android'), true);
   assert.equal(usesApkReleases('web'), true);
+});
+
+test('canPurchaseInApp : aucun achat sur iOS', () => {
+  assert.equal(canPurchaseInApp('ios'), false);
+  assert.equal(canPurchaseInApp('android'), true);
+  assert.equal(canPurchaseInApp('web'), true);
 });
 
 test('googleSignInAvailable : iOS exige un client iOS', () => {

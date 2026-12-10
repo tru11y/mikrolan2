@@ -1244,7 +1244,12 @@ export const api = {
     async setPassword(password: string): Promise<void> {
       await apiClient.post('/auth/set-password', { password });
     },
-    async deleteAccount(opts: { password?: string; googleIdToken?: string }): Promise<void> {
+    async deleteAccount(opts: {
+      password?: string;
+      googleIdToken?: string;
+      appleIdentityToken?: string;
+      appleNonce?: string;
+    }): Promise<void> {
       await apiClient.delete('/auth/me', { data: opts });
     },
     async registerPushToken(token: string): Promise<void> {
