@@ -8,10 +8,22 @@ test('usesApkReleases : jamais sur iOS', () => {
   assert.equal(usesApkReleases('web'), true);
 });
 
+test('usesApkReleases : jamais sur le build Play', () => {
+  assert.equal(usesApkReleases('android', 'play'), false);
+  assert.equal(usesApkReleases('android', 'direct'), true);
+  assert.equal(usesApkReleases('web', 'play'), false);
+});
+
 test('canPurchaseInApp : aucun achat sur iOS', () => {
   assert.equal(canPurchaseInApp('ios'), false);
   assert.equal(canPurchaseInApp('android'), true);
   assert.equal(canPurchaseInApp('web'), true);
+});
+
+test('canPurchaseInApp : aucun achat sur le build Play', () => {
+  assert.equal(canPurchaseInApp('android', 'play'), false);
+  assert.equal(canPurchaseInApp('android', 'direct'), true);
+  assert.equal(canPurchaseInApp('web', 'play'), false);
 });
 
 test('googleSignInAvailable : iOS exige un client iOS', () => {

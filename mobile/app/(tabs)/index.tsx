@@ -3,6 +3,7 @@ import { reportSilent } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
 import { BackHandler, Platform, RefreshControl, ScrollView, View, Text, Pressable } from 'react-native';
 import { canPurchaseInApp } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { Link, useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -219,7 +220,7 @@ export default function MaisonScreen() {
   const firstName = tenantName.split(/\s+/)[0];
   const isPro = entitlement.tier === 'PRO';
   const trial = entitlement.tier === 'TRIAL' ? entitlement.daysLeft : null;
-  const canPurchase = canPurchaseInApp(Platform.OS);
+  const canPurchase = canPurchaseInApp(Platform.OS, DISTRIBUTION);
 
   // Une erreur réseau ne doit jamais se lire comme « aucune activité » : on
   // distingue explicitement chargement / erreur sans donnée / erreur avec
