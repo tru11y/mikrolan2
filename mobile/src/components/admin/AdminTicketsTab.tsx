@@ -112,7 +112,7 @@ export function AdminTicketsTab() {
   return (
     <View style={{ gap: space.md }}>
       <SectionTitle>{t('admin.savTickets')}</SectionTitle>
-      {tickets.map((tk: any) => (
+      {tickets.map((tk) => (
         <Press key={tk.id} onPress={() => { setSelectedTicketId(tk.id); setReplyText(''); }}>
           <Card>
             <Row style={{ justifyContent: 'space-between', marginBottom: 6 }}>
