@@ -3,6 +3,7 @@ import { reportSilent, swallow } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
 import { Linking, Modal, Platform, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
 import { canPurchaseInApp, usesApkReleases } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { requestAppleCredential } from '@/src/lib/appleAuth';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -501,7 +502,7 @@ export default function AccountScreen() {
 
         {/* Actions */}
         <SectionCard delay={200}>
-          {!canPurchaseInApp(Platform.OS) ? (
+          {!canPurchaseInApp(Platform.OS, DISTRIBUTION) ? (
             <>
               <SettingRow
                 icon="ribbon-outline"
@@ -562,7 +563,7 @@ export default function AccountScreen() {
             subtitle={t('account.supportSubtitle')}
             onPress={() => router.push('/support')}
           />
-          {usesApkReleases(Platform.OS) ? (
+          {usesApkReleases(Platform.OS, DISTRIBUTION) ? (
             <>
               <SectionSep />
               <SettingRow

@@ -2,6 +2,7 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { canPurchaseInApp } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -81,7 +82,7 @@ export default function RouterLinksScreen() {
             </AuroraCard>
           </FadeIn>
           <HowItWorks theme={theme} t={t} />
-          {canPurchaseInApp(Platform.OS) ? (
+          {canPurchaseInApp(Platform.OS, DISTRIBUTION) ? (
             <Button title={t('routerLinks.seePlans')} variant="gold" onPress={() => router.push('/pro')} />
           ) : null}
         </ScrollView>

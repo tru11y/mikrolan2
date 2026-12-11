@@ -1,6 +1,7 @@
 ﻿import { useEffect } from 'react';
 import { View, Text, ScrollView, BackHandler, Platform } from 'react-native';
 import { canPurchaseInApp } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -45,7 +46,7 @@ export function PaywallLock() {
   const router = useRouter();
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const canPurchase = canPurchaseInApp(Platform.OS);
+  const canPurchase = canPurchaseInApp(Platform.OS, DISTRIBUTION);
 
   const visible = isAuthenticated && isLocked && !OPEN_ROUTES.some((r) => pathname.startsWith(r));
 
