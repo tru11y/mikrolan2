@@ -1,4 +1,17 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(gh run watch *)",
+      "Bash(journalctl *)",
+      "Bash(ffprobe *)",
+      "Bash(gh secret list *)",
+      "Bash(docker info)",
+      "mcp__claude-in-chrome__find",
+      "mcp__claude-in-chrome__get_page_text",
+      "mcp__claude-in-chrome__read_page",
+      "mcp__claude-in-chrome__tabs_context_mcp"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -6,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node C:/dev/mikrolan2/.claude/hooks/check-mobile-api-url.js",
+            "command": "node D:/dev/mikrolan2/.claude/hooks/check-mobile-api-url.js",
             "timeout": 10
           }
         ]
@@ -17,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node C:/dev/mikrolan2/.claude/hooks/remind-test-before-done.js",
+            "command": "node D:/dev/mikrolan2/.claude/hooks/remind-test-before-done.js",
             "timeout": 5
           }
         ]
