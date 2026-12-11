@@ -101,9 +101,9 @@ export default function LoginScreen() {
             .join(' ')
         : undefined;
       await appleLogin(credential.identityToken, nonce, fullName || undefined).catch(swallow('login.apple'));
-    } catch (e: any) {
+    } catch (e) {
       // ERR_REQUEST_CANCELED : l'utilisateur a annulé, pas une erreur à afficher.
-      if (e?.code !== 'ERR_REQUEST_CANCELED') throw e;
+      if ((e as { code?: string })?.code !== 'ERR_REQUEST_CANCELED') throw e;
     }
   }
 
