@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Platform, View, Text, Pressable } from 'react-native';
 import { canPurchaseInApp } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -136,7 +137,7 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <NotificationBell />
-          {!isPro && canPurchaseInApp(Platform.OS) ? (
+          {!isPro && canPurchaseInApp(Platform.OS, DISTRIBUTION) ? (
             <Pressable
               accessibilityLabel={t('appHeader.upgradeToPro')}
               onPress={() => router.push('/pro')}
