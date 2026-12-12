@@ -137,7 +137,7 @@ export function AdminAccountsTab() {
 
   const changeEmail = useMutation({
     mutationFn: async () => {
-      if (!emailTarget) return;
+      if (!emailTarget) throw new Error('Aucun compte sélectionné.');
       await api.admin.changeUserEmail(emailTarget.id, forcedEmail.trim().toLowerCase(), emailReason.trim());
     },
     onSuccess: async () => {
