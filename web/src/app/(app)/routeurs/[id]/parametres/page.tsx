@@ -146,7 +146,12 @@ export default function RouterParametresPage() {
     mutationFn: () => apiDelete<{ deleted: boolean }>(`/routers/${id}`),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['routers'] });
+      // Totaux du tableau de bord : ils agrégeaient ce routeur.
+      await qc.invalidateQueries({ queryKey: ['metrics', 'summary'] });
       router.replace('/routeurs');
+      // Toute requête propre au routeur porte son id dans la clé
+      // (['router', id, …], ['plans', id], ['sessions', id], ['router-live', id]…).
+      qc.removeQueries({ predicate: (q) => q.queryKey.includes(id) });
     },
   });
 
