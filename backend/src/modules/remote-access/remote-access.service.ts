@@ -12,6 +12,7 @@ import {
   AuditAction,
   ManagementMode,
   Prisma,
+  type RemotePeer,
   RemotePeerStatus,
   RemoteTunnelCloseReason,
 } from '@prisma/client';
@@ -27,6 +28,9 @@ import { RemoteTunnelService } from './tunnel/remote-tunnel.service';
 import { TunnelSessionRegistry } from './tunnel/tunnel-session.registry';
 
 export type AccessModeDto = 'DIRECT' | 'TUNNEL';
+
+// Clé du verrou advisory du provisionnement (allocation wgIp/port globale).
+const PROVISION_LOCK_KEY = 7_410_003;
 
 const TUNNEL_SERVICES = [
   { name: 'webfig', id: 1 },
@@ -112,22 +116,6 @@ export class RemoteAccessService {
     });
     if (!router) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.ROUTER_NOT_FOUND, 'Routeur introuvable — il a peut-être été supprimé.');
 
-    const existing = await this.prisma.remotePeer.findFirst({
-      where: { routerId },
-    });
-    if (existing && existing.status === RemotePeerStatus.ACTIVE) {
-      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.REMOTE_ACCESS_ALREADY_ACTIVE, 'La gestion à distance est déjà activée pour ce routeur.');
-    }
-    if (existing && existing.status === RemotePeerStatus.PENDING) {
-      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.REMOTE_ACCESS_ALREADY_ACTIVE, 'Un provisionnement est déjà en cours pour ce routeur.');
-    }
-
-    // Reuse the router's existing tunnel IP/port on re-provision (previously
-    // revoked) so the address stays stable and never drifts from what the
-    // router already holds; only allocate fresh for a brand-new router.
-    const { wgIp, allocatedPort } = existing
-      ? { wgIp: existing.wgIp, allocatedPort: existing.allocatedPort }
-      : await this.allocate();
     const keys = generateWgKeyPair();
     const serverPublicKey = this.wg.serverPublicKey;
     const endpoint = this.wg.endpoint;
@@ -139,21 +127,8 @@ export class RemoteAccessService {
     const sshPort = servicePorts.sshPort ?? 22;
     const winboxPort = servicePorts.winboxPort ?? 8291;
 
-    try {
-      await this.wg.addPeer(keys.publicKey, wgIp);
-    } catch (err) {
-      this.logger.warn(`WireGuard provision failed for router ${routerId}: ${err instanceof Error ? err.message : err}`);
-      const failure = new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.ROUTER_PROVISION_FAILED, "Impossible d'activer la gestion à distance pour le moment. Réessayez plus tard.");
-      await this.eventLog.failure(AuditAction.PROVISION, 'Router', routerId, failure, {
-        cause: describeFailure(err).error,
-      }, { tenantId, userId: actorId });
-      throw failure;
-    }
-
     const data = {
       wgPublicKey: keys.publicKey,
-      wgIp,
-      allocatedPort,
       serverPublicKey,
       endpoint,
       status: RemotePeerStatus.PENDING,
@@ -166,22 +141,40 @@ export class RemoteAccessService {
       winboxPort,
     };
 
-    // Le peer WG est déjà posé (addPeer ci-dessus). Si le write DB échoue (ex.
-    // P2002 sur une course d'allocation wgIp/port), on retire le peer WG pour ne
-    // pas laisser d'orphelin transitoire sur l'interface avant le reconciler.
-    try {
+    // Réservation en base AVANT `wg set` : sans elle, deux provisionnements
+    // simultanés allouaient la même wgIp et le second `addPeer` retirait l'IP
+    // au premier peer. Le verrou advisory global (cf. reserve) sérialise
+    // contrôle d'état, allocation et écriture jusqu'au COMMIT.
+    const { previous, wgIp, allocatedPort } = await this.reserve(async (tx) => {
+      const existing = await tx.remotePeer.findFirst({ where: { routerId } });
+      if (existing && existing.status === RemotePeerStatus.ACTIVE) {
+        throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.REMOTE_ACCESS_ALREADY_ACTIVE, 'La gestion à distance est déjà activée pour ce routeur.');
+      }
+      if (existing && existing.status === RemotePeerStatus.PENDING) {
+        throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.REMOTE_ACCESS_ALREADY_ACTIVE, 'Un provisionnement est déjà en cours pour ce routeur.');
+      }
+      // Reuse the router's existing tunnel IP/port on re-provision (previously
+      // revoked) so the address stays stable and never drifts from what the
+      // router already holds; only allocate fresh for a brand-new router.
       if (existing) {
-        await this.prisma.remotePeer.update({ where: { id: existing.id }, data });
-      } else {
-        await this.prisma.remotePeer.create({ data: { routerId, tenantId, ...data } });
+        await tx.remotePeer.update({ where: { id: existing.id }, data });
+        return { previous: existing, wgIp: existing.wgIp, allocatedPort: existing.allocatedPort };
       }
+      const allocation = await this.allocate(tx);
+      await tx.remotePeer.create({ data: { routerId, tenantId, ...allocation, ...data } });
+      return { previous: null, ...allocation };
+    });
+
+    try {
+      await this.wg.addPeer(keys.publicKey, wgIp);
     } catch (err) {
-      try {
-        await this.wg.removePeer(keys.publicKey);
-      } catch (cleanupErr) {
-        this.logger.warn(`WireGuard peer cleanup after DB failure failed for router ${routerId}: ${cleanupErr instanceof Error ? cleanupErr.message : cleanupErr}`);
-      }
-      throw err;
+      this.logger.warn(`WireGuard provision failed for router ${routerId}: ${err instanceof Error ? err.message : err}`);
+      await this.releaseReservation(routerId, keys.publicKey, previous);
+      const failure = new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.ROUTER_PROVISION_FAILED, "Impossible d'activer la gestion à distance pour le moment. Réessayez plus tard.");
+      await this.eventLog.failure(AuditAction.PROVISION, 'Router', routerId, failure, {
+        cause: describeFailure(err).error,
+      }, { tenantId, userId: actorId });
+      throw failure;
     }
 
     await this.audit(tenantId, actorId, AuditAction.PROVISION, routerId, {
@@ -576,11 +569,67 @@ export class RemoteAccessService {
   }
 
   /**
+   * `addPeer` a échoué : annule la réservation (peer neuf supprimé, peer révoqué
+   * remis dans son état d'origine) pour ne pas laisser un PENDING sans peer WG.
+   * Best-effort : en cas d'échec, l'expiration des PENDING (reconciler) prend le relais.
+   */
+  /**
+   * Transaction de réservation sous verrou de provisionnement. Un conflit
+   * d'unicité (wgIp/port/routerId écrits hors de ce verrou) devient un 409
+   * au lieu d'une 500.
+   */
+  private async reserve<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(${PROVISION_LOCK_KEY}::bigint)`);
+        return fn(tx);
+      });
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.REMOTE_ACCESS_ALREADY_ACTIVE, 'Un provisionnement est déjà en cours pour ce routeur.');
+      }
+      throw err;
+    }
+  }
+
+  private async releaseReservation(
+    routerId: string,
+    wgPublicKey: string,
+    previous: RemotePeer | null,
+  ): Promise<void> {
+    try {
+      if (previous) {
+        await this.prisma.remotePeer.update({
+          where: { id: previous.id },
+          data: {
+            wgPublicKey: previous.wgPublicKey,
+            serverPublicKey: previous.serverPublicKey,
+            endpoint: previous.endpoint,
+            status: previous.status,
+            provisionedAt: previous.provisionedAt,
+            revokedAt: previous.revokedAt,
+            accessOpenUntil: previous.accessOpenUntil,
+            accessSourceIp: previous.accessSourceIp,
+            webfigPort: previous.webfigPort,
+            sshPort: previous.sshPort,
+            winboxPort: previous.winboxPort,
+          },
+        });
+      } else {
+        await this.prisma.remotePeer.deleteMany({ where: { routerId, wgPublicKey } });
+      }
+    } catch (err) {
+      this.logger.warn(`Provision reservation rollback failed for router ${routerId}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  /**
    * Allocates the next free tunnel IP and DNAT port across ALL tenants.
    * Uses a raw query to bypass the tenant middleware (global uniqueness).
+   * Doit s'exécuter sous le verrou de provisionnement (cf. provisionInner).
    */
-  private async allocate(): Promise<{ wgIp: string; allocatedPort: number }> {
-    const rows = await this.prisma.$queryRaw<
+  private async allocate(tx: Prisma.TransactionClient): Promise<{ wgIp: string; allocatedPort: number }> {
+    const rows = await tx.$queryRaw<
       { wgIp: string; allocatedPort: number }[]
     >(Prisma.sql`SELECT "wgIp", "allocatedPort" FROM "RemotePeer"`);
 
