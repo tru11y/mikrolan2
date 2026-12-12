@@ -10,6 +10,7 @@ import {
   extractErrorMessage,
   type BatchDeletionPreview,
   type BulkDeletionResult,
+  type RouterImportPreview,
   type VoucherBatch,
   type VoucherItem,
 } from '@/src/lib/api';
@@ -23,6 +24,8 @@ import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 import { lotState, plural } from '@/src/lib/lotState';
+import { buildImportMessage } from '@/src/lib/routerImport';
+import { LanImportBlockedError, runLanImport, scanLanImport, type LanImportScan } from '@/src/lib/routerImportLan';
 import { voucherStatusLabel } from '@/src/lib/enumLabels';
 
 const STATUS_TONE: Record<
@@ -175,6 +178,14 @@ export default function FichiersScreen() {
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [deleteResult, setDeleteResult] = useState<BulkDeletionResult | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [confirmImport, setConfirmImport] = useState(false);
+  const [importPreview, setImportPreview] = useState<RouterImportPreview | null>(null);
+  const [importPreviewLoading, setImportPreviewLoading] = useState(false);
+  const [importPreviewError, setImportPreviewError] = useState<string | null>(null);
+  const [importBusy, setImportBusy] = useState(false);
+  // Routeur LOCAL : tickets lus en direct par le téléphone, à renvoyer tels quels à la confirmation.
+  const [lanScan, setLanScan] = useState<LanImportScan | null>(null);
+  const [importedCount, setImportedCount] = useState<number | null>(null);
 
   const routerQuery = useQuery({
     queryKey: ['router', routerId],
@@ -352,6 +363,60 @@ export default function FichiersScreen() {
     }
   }
 
+  // Lit les tickets déjà présents sur le routeur AVANT confirmation : l'opérateur
+  // voit ce qui sera repris et ce qui est écarté. Lecture seule côté routeur.
+  async function openImport() {
+    setConfirmImport(true);
+    setImportPreview(null);
+    setImportPreviewError(null);
+    setImportPreviewLoading(true);
+    setLanScan(null);
+    try {
+      if (routerQuery.data?.mode === 'REMOTE') {
+        setImportPreview(await api.routers.previewRouterImport(routerId));
+      } else {
+        const scan = await scanLanImport(routerId);
+        setLanScan(scan);
+        setImportPreview(scan.preview);
+      }
+    } catch (e) {
+      if (e instanceof LanImportBlockedError) {
+        setImportPreviewError(t(e.messageKey));
+      } else {
+        reportSilent('fichiers.preview-import', e, { routerId });
+        setImportPreviewError(extractErrorMessage(e));
+      }
+    } finally {
+      setImportPreviewLoading(false);
+    }
+  }
+
+  function closeImport() {
+    setConfirmImport(false);
+    setImportPreview(null);
+    setImportPreviewError(null);
+    setLanScan(null);
+  }
+
+  async function importConfirmed() {
+    setImportBusy(true);
+    setError(null);
+    try {
+      const result = lanScan
+        ? await runLanImport(routerId, lanScan)
+        : await api.routers.importRouterTickets(routerId);
+      await qc.invalidateQueries({ queryKey: ['batches', routerId] });
+      await qc.invalidateQueries({ queryKey: ['vouchers', routerId] });
+      setImportedCount(result.imported);
+    } catch (e) {
+      reportSilent('fichiers.import', e, { routerId });
+      setError(extractErrorMessage(e));
+    } finally {
+      closeImport();
+      setImportBusy(false);
+    }
+  }
+
   const routerName = routerQuery.data?.alias || routerQuery.data?.identity || '';
 
   return (
@@ -397,7 +462,44 @@ export default function FichiersScreen() {
           </Press>
         </View>
 
+        {routerQuery.data ? (
+          <Press
+            accessibilityLabel={t('fichiers.importTitle')}
+            onPress={openImport}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              alignSelf: 'flex-start',
+              gap: 6,
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 10,
+              backgroundColor: withAlpha(theme.primary, 0.08),
+            }}
+          >
+            <Ionicons name="download-outline" size={15} color={theme.primary} />
+            <Text style={{ color: theme.primary, fontSize: 12, fontWeight: '700' }}>
+              {t('fichiers.importTitle')}
+            </Text>
+          </Press>
+        ) : null}
+
         {error ? <Banner tone="danger">{error}</Banner> : null}
+
+        {importedCount !== null ? (
+          <Banner tone="success">
+            <View style={{ gap: 8 }}>
+              <Text style={{ color: theme.text, fontWeight: '700' }}>
+                {t('fichiers.importDone', { count: importedCount })}
+              </Text>
+              <Button
+                title={t('fichiers.cleanupDoneButton')}
+                variant="ghost"
+                onPress={() => setImportedCount(null)}
+              />
+            </View>
+          </Banner>
+        ) : null}
 
         {deleteResult ? (
           <Banner tone={deleteResult.routerCleanupFailed > 0 ? 'warning' : 'success'}>
@@ -691,6 +793,35 @@ ${batchPreviewError}`
           setConfirmCleanup(false);
           setCleanupPreview(null);
         }}
+      />
+
+      <ConfirmDialog
+        visible={confirmImport}
+        icon="download-outline"
+        title={t('fichiers.importConfirmTitle')}
+        message={
+          importPreviewError
+            ? `${t('fichiers.importPreviewError')}\n${importPreviewError}`
+            : importPreview
+              ? buildImportMessage(t, importPreview)
+              : t('fichiers.importAnalyzing')
+        }
+        confirmLabel={
+          importPreview
+            ? importPreview.importable > 0
+              ? t('fichiers.importConfirmLabel', { count: importPreview.importable })
+              : t('common.close')
+            : t('common.retry')
+        }
+        tone="primary"
+        busy={importBusy || importPreviewLoading}
+        onConfirm={() => {
+          // Sans lecture réussie, « confirmer » relance la lecture ; rien à importer → ferme.
+          if (!importPreview) void openImport();
+          else if (importPreview.importable > 0) void importConfirmed();
+          else closeImport();
+        }}
+        onCancel={closeImport}
       />
     </View>
   );

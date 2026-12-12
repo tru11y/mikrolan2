@@ -11,6 +11,7 @@ import type {
   IpBinding,
   CreateIpBindingPayload,
 } from '@/src/lib/api';
+import type { LanHotspotUser } from '@/src/lib/routerImport';
 
 // `.proplist` is REQUIRED on hotspot profile/active prints: a bare print can
 // stall forever when a profile carries a large on-login script (MikroTicket).
@@ -69,6 +70,25 @@ export async function pushVouchersLan(
       throw e;
     }
     return out;
+  });
+}
+
+/** Reads the hotspot users already on the router over the LAN (read-only). System entries are skipped. */
+export async function listHotspotUsersLan(creds: ApiConnectionParams): Promise<LanHotspotUser[]> {
+  return withApi(creds, async (c) => {
+    const rows = await c.print('/ip/hotspot/user', [
+      '=.proplist=.id,name,password,profile,uptime,disabled,default',
+    ]);
+    return rows
+      .filter((r) => r['.id'] && r.name && r.default !== 'true')
+      .map((r) => ({
+        mikrotikId: r['.id'] ?? '',
+        name: r.name ?? '',
+        password: r.password ?? '',
+        profile: r.profile || 'default',
+        uptime: r.uptime || '0s',
+        disabled: r.disabled === 'true',
+      }));
   });
 }
 
