@@ -46,7 +46,10 @@ describe('TenantPurgeService.purgeTenant', () => {
     voucher: emptyChunkDelegate,
     $transaction: jest.fn(async (fn: (c: unknown) => Promise<void>) => fn(tx)),
   };
-  const routers = { teardownTenantRemoteAccess: jest.fn().mockResolvedValue(undefined) };
+  const routers = {
+    listTenantRemotePeers: jest.fn().mockResolvedValue([{ id: 'peer-1' }]),
+    teardownRemotePeers: jest.fn().mockResolvedValue(undefined),
+  };
   const rgpdExport = { exportTenant: jest.fn().mockResolvedValue('/exports/tenant-t1.json') };
   const radiusSync = { sync: jest.fn().mockResolvedValue(0) };
 
@@ -56,7 +59,8 @@ describe('TenantPurgeService.purgeTenant', () => {
     for (const k of Object.keys(deleteManyArgs)) delete deleteManyArgs[k];
     jest.clearAllMocks();
     prisma.$transaction.mockImplementation(async (fn: (c: unknown) => Promise<void>) => fn(tx));
-    routers.teardownTenantRemoteAccess.mockResolvedValue(undefined);
+    routers.listTenantRemotePeers.mockResolvedValue([{ id: 'peer-1' }]);
+    routers.teardownRemotePeers.mockResolvedValue(undefined);
     rgpdExport.exportTenant.mockResolvedValue('/exports/tenant-t1.json');
     radiusSync.sync.mockResolvedValue(0);
     unlinkMock.mockResolvedValue(undefined);
@@ -69,25 +73,38 @@ describe('TenantPurgeService.purgeTenant', () => {
 
   const vaultRoot = resolve(process.cwd(), 'private-uploads', 'ticket-vault');
 
-  it('exporte puis coupe WireGuard avant la transaction puis supprime la ligne tenant en dernier', async () => {
+  it('exporte, relève les peers, valide la transaction, puis seulement coupe WireGuard', async () => {
     const order: string[] = [];
     rgpdExport.exportTenant.mockImplementation(async () => {
       order.push('export');
       return '/exports/tenant-t1.json';
     });
-    routers.teardownTenantRemoteAccess.mockImplementation(async () => {
+    routers.listTenantRemotePeers.mockImplementation(async () => {
+      order.push('list-peers');
+      return [{ id: 'peer-1' }];
+    });
+    routers.teardownRemotePeers.mockImplementation(async () => {
       order.push('wg-teardown');
     });
     prisma.$transaction.mockImplementation(async (fn: (c: unknown) => Promise<void>) => {
-      order.push('tx-start');
       await fn(tx);
+      order.push('commit');
     });
 
     const res = await build().purgeTenant('t1');
 
-    expect(order).toEqual(['export', 'wg-teardown', 'tx-start']);
+    expect(order).toEqual(['export', 'list-peers', 'commit', 'wg-teardown']);
+    expect(routers.teardownRemotePeers).toHaveBeenCalledWith([{ id: 'peer-1' }]);
     expect(calls[calls.length - 1]).toBe('tenant.delete');
     expect(res.exportPath).toBe('/exports/tenant-t1.json');
+  });
+
+  it('non-régression : transaction en échec → WireGuard intact', async () => {
+    prisma.$transaction.mockRejectedValue(new Error('FK violation'));
+
+    await expect(build().purgeTenant('t1')).rejects.toThrow('FK violation');
+
+    expect(routers.teardownRemotePeers).not.toHaveBeenCalled();
   });
 
   it('supprime les enfants FK (ticketMessage, remotePeer, user) avant le tenant', async () => {
@@ -241,7 +258,7 @@ describe('TenantPurgeService.previewPurge', () => {
       }),
     },
   );
-  const routers = { teardownTenantRemoteAccess: jest.fn() };
+  const routers = { listTenantRemotePeers: jest.fn(), teardownRemotePeers: jest.fn() };
   const rgpdExport = { exportTenant: jest.fn() };
   const radiusSync = { sync: jest.fn() };
 
@@ -259,7 +276,8 @@ describe('TenantPurgeService.previewPurge', () => {
   it('n\'appelle QUE des count() : aucune mutation, pas de teardown WG, pas d\'export', async () => {
     await build().previewPurge('t1');
     expect(mutationCalls).toEqual([]);
-    expect(routers.teardownTenantRemoteAccess).not.toHaveBeenCalled();
+    expect(routers.listTenantRemotePeers).not.toHaveBeenCalled();
+    expect(routers.teardownRemotePeers).not.toHaveBeenCalled();
     expect(rgpdExport.exportTenant).not.toHaveBeenCalled();
     expect(radiusSync.sync).not.toHaveBeenCalled();
     expect(findManyCalls).toEqual(['user']);

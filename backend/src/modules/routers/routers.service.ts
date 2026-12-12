@@ -282,13 +282,17 @@ export class RoutersService {
     );
   }
 
+  /** Peers d'accès distant d'un tenant, à relever AVANT la purge de ses lignes. */
+  listTenantRemotePeers(tenantId: string): Promise<RemotePeer[]> {
+    return this.prisma.remotePeer.findMany({ where: { tenantId } });
+  }
+
   /**
-   * Coupe l'accès distant (peer WireGuard + DNAT) de tous les routeurs d'un
-   * tenant, sans toucher à la base. Best-effort : un échec est journalisé puis
-   * ignoré pour ne pas bloquer la purge du compte (cf. purgeTenant).
+   * Coupe l'accès distant (tunnel, peer WireGuard, DNAT) des peers fournis, sans
+   * toucher à la base : utilisable après la suppression de leurs lignes (cf.
+   * purgeTenant). Best-effort : un échec est journalisé puis ignoré.
    */
-  async teardownTenantRemoteAccess(tenantId: string): Promise<void> {
-    const peers = await this.prisma.remotePeer.findMany({ where: { tenantId } });
+  async teardownRemotePeers(peers: RemotePeer[]): Promise<void> {
     for (const peer of peers) {
       await this.teardownPeerWireguard(peer);
     }
