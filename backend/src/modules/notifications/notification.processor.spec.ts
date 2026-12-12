@@ -1,11 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Prisma } from '@prisma/client';
 import { Job } from 'bullmq';
 import { NotificationProcessor, PushJobData } from './notification.processor';
 import { PrismaService } from '../../prisma/prisma.service';
 
 describe('NotificationProcessor', () => {
   let processor: NotificationProcessor;
-  let prisma: { notification: { update: jest.Mock } };
+  let prisma: { notification: { update: jest.Mock; findUnique: jest.Mock } };
   const originalFetch = global.fetch;
 
   const makeJob = (data: Partial<PushJobData>, attemptsMade = 0): Job<PushJobData> =>
@@ -24,7 +25,12 @@ describe('NotificationProcessor', () => {
     jest.fn().mockResolvedValue({ ok: true, json: async () => ({ data: tickets }) });
 
   beforeEach(async () => {
-    prisma = { notification: { update: jest.fn().mockResolvedValue({}) } };
+    prisma = {
+      notification: {
+        update: jest.fn().mockResolvedValue({}),
+        findUnique: jest.fn().mockResolvedValue({ id: 'notif-1' }),
+      },
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [NotificationProcessor, { provide: PrismaService, useValue: prisma }],
@@ -105,5 +111,32 @@ describe('NotificationProcessor', () => {
 
     await expect(processor.process(makeJob({}))).rejects.toThrow('Network offline');
     expect(prisma.notification.update).not.toHaveBeenCalled();
+  });
+
+  // Non-régression : notification purgée (purge tenant) alors que son job est en file.
+  it('notification supprimée avant traitement : aucun push envoyé, job terminé sans erreur', async () => {
+    global.fetch = okFetch([{ status: 'ok' }]);
+    prisma.notification.findUnique.mockResolvedValue(null);
+
+    await expect(processor.process(makeJob({}))).resolves.toBeUndefined();
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(prisma.notification.update).not.toHaveBeenCalled();
+  });
+
+  it('notification supprimée pendant l envoi (P2025) : pas de throw, donc pas de relance ni de second push', async () => {
+    global.fetch = okFetch([{ status: 'ok' }]);
+    prisma.notification.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('not found', { code: 'P2025', clientVersion: 'test' }),
+    );
+
+    await expect(processor.process(makeJob({}))).resolves.toBeUndefined();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('autre erreur de mise à jour : propagée', async () => {
+    global.fetch = okFetch([{ status: 'ok' }]);
+    prisma.notification.update.mockRejectedValue(new Error('db down'));
+
+    await expect(processor.process(makeJob({}))).rejects.toThrow('db down');
   });
 });
