@@ -2113,14 +2113,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    /** @deprecated Use enterDiagnostic + confirmedReboot instead */
-    async rebootRouter(
-      tenantId: string,
-      routerId: string,
-      confirmToken: string,
-    ): Promise<void> {
-      await apiClient.post(`/admin/tenants/${tenantId}/routers/${routerId}/reboot`, { confirmToken });
-    },
     async patchSubscription(
       tenantId: string,
       patch: {
