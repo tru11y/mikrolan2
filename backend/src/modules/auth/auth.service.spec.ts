@@ -920,6 +920,21 @@ describe('AuthService', () => {
       );
     });
 
+    it('brûle même si une demande fraîche (attempts:0) a été interleavée', async () => {
+      // Anti-régression : le gate se base sur le MAX des tentatives, pas la plus
+      // récente. Une nouvelle demande (c2, attempts:0) ne doit pas remettre le
+      // plafond à zéro quand une demande antérieure (c1) est déjà à 4 essais.
+      mockPrisma.emailChangeCode.findMany.mockResolvedValueOnce([
+        { id: 'c2', userId: 'u1', newEmail: 'fresh@mikrolan.net', codeHash: createHash('sha256').update('000000').digest('hex'), attempts: 0 },
+        { id: 'c1', userId: 'u1', newEmail: 'old@mikrolan.net', codeHash: createHash('sha256').update('999999').digest('hex'), attempts: 4 },
+      ]);
+      const service = buildService();
+      await expect(service.confirmEmailChange('u1', { code })).rejects.toThrow('Code invalide');
+      expect(mockPrisma.emailChangeCode.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ used: true }) }),
+      );
+    });
+
     it('accepte un code valide d\'une demande antérieure (pas seulement la dernière)', async () => {
       // Deux demandes en attente ; le code correspond à la plus ancienne.
       mockPrisma.emailChangeCode.findMany.mockResolvedValueOnce([
