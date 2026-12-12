@@ -6,14 +6,25 @@ import {
 } from './hotspot.ops';
 import type { ApiRow, RouterOsApiClient } from './routeros-api.client';
 
-const URL = 'https://pay.mikrolan.net/public/login-pages/tok/login.html';
-const OPTS = { serverName: 'mikrolan', url: URL, expectedBytes: 6000, walledGardenHosts: ['pay.mikrolan.net'] };
+const BASE = 'https://pay.mikrolan.net/public/login-pages/tok';
+const FILES = [
+  { name: 'ml-aaaaaaaa.css', url: `${BASE}/ml-aaaaaaaa.css`, content: 'body{}' },
+  { name: 'login.html', url: `${BASE}/login.html`, content: '<html></html>' },
+];
+const OPTS = { serverName: 'mikrolan', files: FILES, walledGardenHosts: ['pay.mikrolan.net'] };
 
 /** Routeur simulé : un serveur hotspot, un profil, des fichiers et un walled-garden en mémoire. */
-function makeRouter(init: { htmlDirectory?: string; fetchedSize?: number; fetchFails?: boolean; garden?: ApiRow[] }) {
+function makeRouter(init: {
+  htmlDirectory?: string;
+  /** Ce que le routeur reçoit à la place du contenu attendu, par nom de fichier. */
+  tampered?: Record<string, string>;
+  fetchFails?: boolean;
+  garden?: ApiRow[];
+  files?: ApiRow[];
+}) {
   const state = {
     htmlDirectory: init.htmlDirectory ?? 'hotspot',
-    files: [] as ApiRow[],
+    files: [...(init.files ?? [])],
     garden: [...(init.garden ?? [])],
     sets: [] as string[],
   };
@@ -29,12 +40,19 @@ function makeRouter(init: { htmlDirectory?: string; fetchedSize?: number; fetchF
         state.htmlDirectory = value(words, 'html-directory') ?? state.htmlDirectory;
         state.sets.push(state.htmlDirectory);
         return [];
-      case '/tool/fetch':
+      case '/tool/fetch': {
         if (init.fetchFails) throw new Error('fetch failed');
-        state.files.push({ name: value(words, 'dst-path') ?? '', size: String(init.fetchedSize ?? 6000) });
+        const path = value(words, 'dst-path') ?? '';
+        const name = path.split('/').pop() ?? '';
+        const sent = FILES.find((f) => f.url === value(words, 'url'))?.content ?? '';
+        state.files.push({ '.id': `*f${state.files.length}`, name: path, contents: init.tampered?.[name] ?? sent });
         return [];
+      }
       case '/file/print':
-        return state.files.filter((f) => `?name=${f.name}` === words[2]);
+        return words[2] ? state.files.filter((f) => `?name=${f.name}` === words[2]) : state.files;
+      case '/file/remove':
+        state.files = state.files.filter((f) => `=.id=${f['.id']}` !== words[1]);
+        return [];
       case '/ip/hotspot/walled-garden/ip/print':
         return state.garden;
       case '/ip/hotspot/walled-garden/ip/add':
@@ -74,7 +92,10 @@ describe('deployLoginPage', () => {
       previousDirectory: 'flash/hotspot',
     });
     expect(state.htmlDirectory).toBe('flash/mikrolan-login');
-    expect(state.files).toEqual([{ name: 'flash/mikrolan-login/login.html', size: '6000' }]);
+    expect(state.files.map((f) => f.name)).toEqual([
+      'flash/mikrolan-login/ml-aaaaaaaa.css',
+      'flash/mikrolan-login/login.html',
+    ]);
     expect(state.garden.map((g) => g['dst-host'])).toEqual(['pay.mikrolan.net']);
   });
 
@@ -96,11 +117,33 @@ describe('deployLoginPage', () => {
     expect(state.garden).toEqual([]);
   });
 
-  it('fichier tronqué : refusé, retour au dossier précédent', async () => {
-    const { client, state } = makeRouter({ fetchedSize: 120 });
+  it('fichier altéré en chemin, même de taille identique : refusé, retour au dossier précédent', async () => {
+    const forged = '<html></htmX>';
+    expect(forged).toHaveLength(FILES[1].content.length);
+    const { client, state } = makeRouter({ tampered: { 'login.html': forged } });
 
-    await expect(deployLoginPage(client, OPTS)).rejects.toThrow('not written');
+    await expect(deployLoginPage(client, OPTS)).rejects.toThrow('does not match');
     expect(state.htmlDirectory).toBe('hotspot');
+    expect(state.garden).toEqual([]);
+  });
+
+  it("retire les styles et scripts d'une publication précédente, rien d'autre", async () => {
+    const { client, state } = makeRouter({
+      htmlDirectory: 'mikrolan-login',
+      files: [
+        { '.id': '*a', name: 'mikrolan-login/ml-00000000.css', contents: 'old' },
+        { '.id': '*b', name: 'mikrolan-login/status.html', contents: 'usine' },
+        { '.id': '*c', name: 'hotspot/ml-11111111.css', contents: 'ailleurs' },
+      ],
+    });
+
+    await deployLoginPage(client, OPTS);
+    expect(state.files.map((f) => f.name)).toEqual([
+      'mikrolan-login/status.html',
+      'hotspot/ml-11111111.css',
+      'mikrolan-login/ml-aaaaaaaa.css',
+      'mikrolan-login/login.html',
+    ]);
   });
 
   it('walled-garden : retire nos hôtes périmés, garde ceux des autres, sans doublon', async () => {

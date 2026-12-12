@@ -60,25 +60,35 @@ export class LoginPageController {
   }
 }
 
+const CONTENT_TYPES: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+};
+
 /**
- * Point de retrait du routeur : il télécharge ici la page que son opérateur
- * vient de publier. Le jeton (192 bits) ne vit que le temps du téléchargement
- * et ne sert qu'une fois.
+ * Point de retrait du routeur : il télécharge ici les fichiers de la page que
+ * son opérateur vient de publier. Le jeton (192 bits) ne vit que le temps du
+ * téléchargement et chaque fichier n'est remis qu'une fois.
  */
 @Public()
 @Controller('public/login-pages')
 export class LoginPageDownloadController {
   constructor(private readonly loginPage: LoginPageService) {}
 
-  @Get(':token/login.html')
-  download(@Param('token') token: string, @Res() reply: FastifyReply): void {
-    const html = this.loginPage.take(token);
-    if (html === null) {
+  @Get(':token/:file')
+  download(
+    @Param('token') token: string,
+    @Param('file') file: string,
+    @Res() reply: FastifyReply,
+  ): void {
+    const content = this.loginPage.take(token, file);
+    if (content === null) {
       throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.PORTAL_NOT_FOUND, 'Introuvable.');
     }
     void reply
-      .header('content-type', 'text/html; charset=utf-8')
+      .header('content-type', CONTENT_TYPES[file.split('.').pop() ?? ''] ?? 'application/octet-stream')
       .header('cache-control', 'no-store')
-      .send(html);
+      .send(content);
   }
 }

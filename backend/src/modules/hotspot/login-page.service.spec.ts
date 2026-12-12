@@ -60,6 +60,11 @@ function build(overrides: { router?: Record<string, unknown> | null; baseUrl?: s
   return { service, prisma, remote, subscriptions };
 }
 
+/** Jeton de retrait, lu dans l'adresse donnée au routeur. */
+function tokenOf(opts: { files: { url: string }[] }): string {
+  return opts.files[0].url.split('/').slice(-2)[0];
+}
+
 /** Les appels passent par le contexte du tenant, comme derrière le TenantGuard. */
 function asTenant<T>(fn: () => Promise<T>): Promise<T> {
   return tenantStore.run({ ctx: { tenantId: 't1', userId: 'u1' } } as never, fn);
@@ -77,9 +82,9 @@ describe('LoginPageService.deploy', () => {
     const status = await asTenant(() => service.deploy(ROUTER_ID, { server: 'hotspot1', template: 'nuit' }));
 
     const opts = deployOp.mock.calls[0][1];
-    expect(opts.url).toMatch(/^https:\/\/pay\.mikrolan\.net\/public\/login-pages\/[A-Za-z0-9_-]{32}\/login\.html$/);
+    expect(opts.files).toHaveLength(3);
+    expect(opts.files[2].url).toMatch(/^https:\/\/pay\.mikrolan\.net\/public\/login-pages\/[A-Za-z0-9_-]{32}\/login\.html$/);
     expect(opts.walledGardenHosts).toEqual(['pay.mikrolan.net', 'checkout.jeko.africa']);
-    expect(opts.expectedBytes).toBeGreaterThan(1000);
     expect(prisma.router.updateMany).toHaveBeenCalledWith({
       where: { id: ROUTER_ID, tenantId: 't1' },
       data: {
@@ -95,30 +100,28 @@ describe('LoginPageService.deploy', () => {
     expect(status.templates).toHaveLength(5);
   });
 
-  it('le routeur retire exactement la page annoncée, une seule fois', async () => {
+  it('le routeur retire exactement les fichiers annoncés, chacun une seule fois', async () => {
     const { service } = build();
-    let served: string | null = null;
-    let expected = 0;
+    const served: (string | null)[] = [];
     deployOp.mockImplementation(async (_c, opts) => {
-      served = service.take(opts.url.split('/').slice(-2)[0]);
-      expected = opts.expectedBytes;
+      for (const file of opts.files) served.push(service.take(tokenOf(opts), file.name));
+      expect(service.take(tokenOf(opts), 'login.html')).toBeNull();
       return { directory: 'mikrolan-login', previousDirectory: 'hotspot' };
     });
 
     await asTenant(() => service.deploy(ROUTER_ID, { server: 'hotspot1', template: 'wax', title: 'Chez Tantie' }));
 
-    expect(served).toContain('Chez Tantie');
-    expect(served).toContain(`https://pay.mikrolan.net/p/${PORTAL_TOKEN}`);
-    expect(Buffer.byteLength(served ?? '', 'utf8')).toBe(expected);
-    const token = deployOp.mock.calls[0][1].url.split('/').slice(-2)[0];
-    expect(service.take(token)).toBeNull();
+    expect(served).toEqual(deployOp.mock.calls[0][1].files.map((f) => f.content));
+    expect(served[2]).toContain('Chez Tantie');
+    expect(served[2]).toContain(`https://pay.mikrolan.net/p/${PORTAL_TOKEN}`);
+    expect(service.take(tokenOf(deployOp.mock.calls[0][1]), 'ml-inconnu.css')).toBeNull();
   });
 
   it('portail fermé : page sans bouton de paiement, aucun hôte ouvert', async () => {
     const { service } = build({ router: { portalToken: null } });
     let served: string | null = null;
     deployOp.mockImplementation(async (_c, opts) => {
-      served = service.take(opts.url.split('/').slice(-2)[0]);
+      served = service.take(tokenOf(opts), 'login.html');
       return { directory: 'mikrolan-login', previousDirectory: 'hotspot' };
     });
 
@@ -157,7 +160,7 @@ describe('LoginPageService.deploy', () => {
       asTenant(() => service.deploy(ROUTER_ID, { server: 'hotspot1', template: 'nuit' })),
     ).rejects.toThrow('fetch failed');
     expect(prisma.router.updateMany).not.toHaveBeenCalled();
-    expect(service.take(deployOp.mock.calls[0][1].url.split('/').slice(-2)[0])).toBeNull();
+    expect(service.take(tokenOf(deployOp.mock.calls[0][1]), 'login.html')).toBeNull();
   });
 
   it('sans droit à la vente en ligne : refus avant tout contact avec le routeur', async () => {

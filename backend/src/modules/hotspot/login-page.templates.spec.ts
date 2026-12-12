@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import {
+  LOGIN_PAGE_FILE_MAX_BYTES,
   LOGIN_PAGE_TEMPLATES,
   renderLoginPage,
+  renderLoginPagePreview,
   type LoginPageTemplateId,
 } from './login-page.templates';
 
@@ -11,13 +13,17 @@ function render(template: LoginPageTemplateId = 'classique', payUrl: string | nu
   return renderLoginPage({ template, hotspotName: 'Maquis Chez Tantie', payUrl });
 }
 
+function html(template: LoginPageTemplateId = 'classique', payUrl: string | null = PAY_URL): string {
+  return render(template, payUrl).find((f) => f.name === 'login.html')?.content ?? '';
+}
+
 /** Extrait le `md5` embarqué pour le comparer à l'implémentation de référence. */
 function embeddedMd5(): (input: string) => string {
-  const html = render();
-  const start = html.indexOf('function md5(s)');
-  const end = html.indexOf('return out}', start) + 'return out}'.length;
+  const js = render().find((f) => f.name.endsWith('.js'))?.content ?? '';
+  const start = js.indexOf('function md5(s)');
+  const end = js.indexOf('return out}', start) + 'return out}'.length;
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  return new Function(`${html.slice(start, end)};return md5;`)() as (input: string) => string;
+  return new Function(`${js.slice(start, end)};return md5;`)() as (input: string) => string;
 }
 
 describe('renderLoginPage', () => {
@@ -26,51 +32,76 @@ describe('renderLoginPage', () => {
   });
 
   it.each(LOGIN_PAGE_TEMPLATES)('%s : garde le formulaire de connexion RouterOS', (template) => {
-    const html = render(template);
-    expect(html).toContain('<form name="login" action="$(link-login-only)" method="post">');
-    expect(html).toContain('name="dst" value="$(link-orig)"');
-    expect(html).toContain('name="username"');
-    expect(html).toContain('name="password"');
-    expect(html).toContain('$(if error)');
-    expect(html).toContain("$(if trial == 'yes')");
+    const page = html(template);
+    expect(page).toContain('<form name="login" action="$(link-login-only)" method="post">');
+    expect(page).toContain('name="dst" value="$(link-orig)"');
+    expect(page).toContain('name="username"');
+    expect(page).toContain('name="password"');
+    expect(page).toContain('$(if error)');
+    expect(page).toContain("$(if trial == 'yes')");
+    expect(page).toContain("var CHAP=$(if chap-id)['$(chap-id)','$(chap-challenge)']$(else)null$(endif);");
   });
 
-  it.each(LOGIN_PAGE_TEMPLATES)('%s : aucune ressource externe (client sans internet)', (template) => {
-    const html = render(template, null);
-    expect(html).not.toMatch(/https?:\/\//);
-    expect(html).not.toMatch(/<(link|img|iframe)\b/);
-    expect(html).not.toMatch(/<script[^>]+src=/);
-    expect(html).not.toMatch(/url\(/);
+  it.each(LOGIN_PAGE_TEMPLATES)('%s : rien ne vient d\'ailleurs que du routeur', (template) => {
+    const files = render(template, null);
+    const names = files.map((f) => f.name);
+    for (const file of files) {
+      expect(file.content).not.toMatch(/https?:\/\//);
+      expect(file.content).not.toMatch(/url\(/);
+    }
+    const page = html(template, null);
+    const referenced = [...page.matchAll(/(?:href|src)="([^"$]+)"/g)].map((m) => m[1]);
+    expect(referenced).toHaveLength(2);
+    for (const ref of referenced) expect(names).toContain(ref);
+    expect(names[names.length - 1]).toBe('login.html');
   });
 
-  it.each(LOGIN_PAGE_TEMPLATES)('%s : tient dans 8 Ko', (template) => {
-    expect(Buffer.byteLength(render(template), 'utf8')).toBeLessThan(8192);
+  it.each(LOGIN_PAGE_TEMPLATES)('%s : chaque fichier est relisible par un routeur (ASCII, petit)', (template) => {
+    const files = renderLoginPage({
+      template,
+      hotspotName: 'Wi‑Fi Éléphant d\'Afrique — Côté Lagune 🌴 Abidjan',
+      payUrl: PAY_URL,
+    });
+    for (const file of files) {
+      expect(file.content).toMatch(/^[\t\n\x20-\x7e]*$/);
+      expect(Buffer.byteLength(file.content, 'utf8')).toBeLessThan(LOGIN_PAGE_FILE_MAX_BYTES);
+    }
+  });
+
+  it('les fichiers annexes portent le nom de leur contenu', () => {
+    const [nuit, soleil] = [render('nuit'), render('soleil')];
+    const css = (files: typeof nuit) => files.find((f) => f.name.endsWith('.css'));
+    const js = (files: typeof nuit) => files.find((f) => f.name.endsWith('.js'));
+    expect(css(nuit)?.name).toMatch(/^ml-[0-9a-f]{8}\.css$/);
+    expect(css(nuit)?.name).not.toBe(css(soleil)?.name);
+    expect(js(nuit)?.name).toBe(js(soleil)?.name);
   });
 
   it('affiche le bouton « Payer ici » vers le portail', () => {
-    expect(render()).toContain(`<a class="btn pay" href="${PAY_URL}">Payer ici</a>`);
+    expect(html()).toContain(`<a class="btn pay" href="${PAY_URL}">Payer ici</a>`);
   });
 
   it('sans portail, pas de bouton de paiement', () => {
-    expect(render('classique', null)).not.toContain('Payer ici');
+    expect(html('classique', null)).not.toContain('Payer ici');
   });
 
   it.each(['http://pay.mikrolan.net/p/x', 'javascript:alert(1)', 'pas une url', 'https://x.test/$(mac)'])(
     'ignore un lien de paiement douteux : %s',
     (payUrl) => {
-      expect(render('classique', payUrl)).not.toContain('Payer ici');
+      expect(html('classique', payUrl)).not.toContain('Payer ici');
     },
   );
 
   it("neutralise le nom de l'opérateur (HTML et variables RouterOS)", () => {
-    const html = renderLoginPage({
-      template: 'nuit',
-      hotspotName: '<script>alert(1)</script> $(password)',
-      payUrl: null,
-    });
-    expect(html).not.toContain('<script>alert(1)');
-    expect(html).not.toContain('$(password)');
-    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; (password)');
+    const page =
+      renderLoginPage({
+        template: 'nuit',
+        hotspotName: '<script>alert(1)</script> $(password) Café',
+        payUrl: null,
+      }).find((f) => f.name === 'login.html')?.content ?? '';
+    expect(page).not.toContain('<script>alert(1)');
+    expect(page).not.toContain('$(password)');
+    expect(page).toContain('&lt;script&gt;alert(1)&lt;/script&gt; (password) Caf&#233;');
   });
 
   it('md5 embarqué conforme (réponse CHAP)', () => {
@@ -87,10 +118,20 @@ describe('renderLoginPage', () => {
       'x'.repeat(64),
       'x'.repeat(65),
       // Forme réelle : identifiant CHAP (1 octet) + code + défi binaire de 16 octets.
-      '§' + 'K7P2M9QX' + String.fromCharCode(...Array.from({ length: 16 }, (_, i) => (i * 37 + 200) % 256)),
+      '\u00a7' + 'K7P2M9QX' + String.fromCharCode(...Array.from({ length: 16 }, (_, i) => (i * 37 + 200) % 256)),
     ];
     for (const sample of samples) {
       expect(md5(sample)).toBe(createHash('md5').update(Buffer.from(sample, 'latin1')).digest('hex'));
     }
+  });
+});
+
+describe('renderLoginPagePreview', () => {
+  it.each(LOGIN_PAGE_TEMPLATES)('%s : un seul document, sans variable RouterOS', (template) => {
+    const page = renderLoginPagePreview({ template, hotspotName: 'Chez Tantie', payUrl: PAY_URL });
+    expect(page).not.toContain('$(');
+    expect(page).not.toMatch(/<link\b|<script[^>]+src=/);
+    expect(page).toContain('var CHAP=null;');
+    expect(page).toContain('Payer ici');
   });
 });
