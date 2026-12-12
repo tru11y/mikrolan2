@@ -55,6 +55,8 @@ function setup(overrides: Record<string, unknown> = {}) {
     mfa,
     loginThrottle as never,
     { purgeTenant: jest.fn() } as never,
+    { emit: jest.fn() } as never,
+    { set: jest.fn(), get: jest.fn() } as never,
   );
   return { auth, mfa, prisma, tokens, loginThrottle };
 }
