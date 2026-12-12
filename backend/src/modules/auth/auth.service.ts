@@ -500,9 +500,12 @@ export class AuthService {
     });
     if (!record) {
       // Aucun code ne correspond : on brûle une tentative sur TOUTES les demandes
-      // en attente, pas une seule, sinon N demandes offriraient 5×N essais. Le
-      // budget total reste donc 5 quel que soit le nombre de demandes.
-      const burned = pending[0].attempts + 1 >= EMAIL_CHANGE_MAX_CODE_GUESSES;
+      // en attente, pas une seule, sinon N demandes offriraient 5×N essais. On
+      // gate sur la demande la PLUS avancée (max des tentatives), pas la plus
+      // récente : sinon redemander (nouvelle ligne attempts:0) entre deux essais
+      // remettrait le compteur à zéro et rendrait le plafond contournable.
+      const maxAttempts = Math.max(...pending.map((r) => r.attempts));
+      const burned = maxAttempts + 1 >= EMAIL_CHANGE_MAX_CODE_GUESSES;
       await this.prisma.emailChangeCode.updateMany({
         where: { userId, used: false, expiresAt: { gt: new Date() } },
         data: { attempts: { increment: 1 }, ...(burned && { used: true }) },
