@@ -30,20 +30,29 @@ function createdRows(n: number, distributable: boolean) {
   }));
 }
 
-function makePrisma(opts: { ready: boolean }) {
+// issuerReady : le routeur émetteur (router-1) est-il provisionné (radiusReadyAt) ?
+// pendingPeers : identités des AUTRES membres PENDING du lien.
+function makePrisma(opts: { issuerReady: boolean; pendingPeers?: string[] }) {
+  const pendingPeers = opts.pendingPeers ?? [];
+  // Liste des membres PENDING (émetteur inclus s'il n'est pas prêt) renvoyée par findMany.
+  const pending = [
+    ...(opts.issuerReady ? [] : [{ routerId: 'router-1', router: { identity: 'RB-EMETTEUR' } }]),
+    ...pendingPeers.map((identity, i) => ({ routerId: `peer-${i}`, router: { identity } })),
+  ];
   return {
     router: { findFirst: jest.fn().mockResolvedValue({ id: 'router-1', mode: ManagementMode.REMOTE }) },
     plan: { findFirst: jest.fn().mockResolvedValue(PLAN) },
     remotePeer: { findFirst: jest.fn() },
     routerLinkMember: {
-      findFirst: jest.fn().mockResolvedValue({ linkId: 'link-1', link: { authMode: RouterLinkAuthMode.RADIUS } }),
-      count: jest.fn()
-        .mockResolvedValueOnce(2) // total
-        .mockResolvedValueOnce(opts.ready ? 2 : 1), // ready
+      findFirst: jest.fn().mockResolvedValue({
+        linkId: 'link-1',
+        radiusReadyAt: opts.issuerReady ? new Date() : null,
+      }),
+      findMany: jest.fn().mockResolvedValue(pending),
     },
     voucher: {
       findMany: jest.fn(async (args: { select?: Record<string, unknown> }) =>
-        args.select?.password ? createdRows(2, opts.ready) : [],
+        args.select?.password ? createdRows(2, opts.issuerReady) : [],
       ),
       createMany: jest.fn().mockResolvedValue({ count: 2 }),
       updateMany: jest.fn(),
@@ -70,7 +79,7 @@ beforeEach(() => jest.clearAllMocks());
 
 describe('doGenerate — mode RADIUS', () => {
   it('ne pousse rien sur le routeur (0 remote.run / addHotspotUser / ensureUserProfile)', async () => {
-    const prisma = makePrisma({ ready: true });
+    const prisma = makePrisma({ issuerReady: true });
     const remote = { run: jest.fn() };
     const res = (await build(prisma, remote).generate('router-1', { planId: 'plan-1', quantity: 2 } as any)) as any;
 
@@ -80,9 +89,9 @@ describe('doGenerate — mode RADIUS', () => {
     expect(res.push).toBeUndefined();
   });
 
-  it('crée le batch + les vouchers avec linkId, mikrotikId null, radiusDistributable selon l’état du lien', async () => {
-    const prisma = makePrisma({ ready: true });
-    await build(prisma, { run: jest.fn() }).generate('router-1', { planId: 'plan-1', quantity: 2 } as any);
+  it('émetteur prêt → vouchers distribuables (radiusDistributable=true), mikrotikId null', async () => {
+    const prisma = makePrisma({ issuerReady: true });
+    const res = (await build(prisma, { run: jest.fn() }).generate('router-1', { planId: 'plan-1', quantity: 2 } as any)) as any;
 
     expect(prisma.voucher.createMany).toHaveBeenCalledTimes(1);
     const data = prisma.voucher.createMany.mock.calls[0][0].data;
@@ -93,19 +102,40 @@ describe('doGenerate — mode RADIUS', () => {
       expect(row.mikrotikId).toBeUndefined(); // jamais poussé → reste null (défaut colonne)
     }
     expect(prisma.voucherBatch.create.mock.calls[0][0].data.pushedByServer).toBe(true);
+    expect(res.distributionBlock).toBeUndefined();
+    expect(res.distributionWarning).toBeUndefined();
   });
 
-  it('lien non prêt → vouchers créés avec radiusDistributable=false, aucun renvoyé comme distribuable', async () => {
-    const prisma = makePrisma({ ready: false });
+  it('émetteur PENDING → blocage nommant l’émetteur, aucun ticket distribuable', async () => {
+    const prisma = makePrisma({ issuerReady: false });
     const res = (await build(prisma, { run: jest.fn() }).generate('router-1', { planId: 'plan-1', quantity: 2 } as any)) as any;
 
     const data = prisma.voucher.createMany.mock.calls[0][0].data;
     expect(data.every((r: { radiusDistributable: boolean }) => r.radiusDistributable === false)).toBe(true);
     expect(res.vouchers).toHaveLength(0); // filtrés par provisioned=false
+    expect(res.distributionBlock).toEqual({
+      reason: 'RADIUS_LINK_INCOMPLETE',
+      routers: ['RB-EMETTEUR'],
+    });
+    expect(res.distributionWarning).toBeUndefined();
+  });
+
+  it('émetteur prêt + autre membre PENDING → distribuable + avertissement non bloquant', async () => {
+    const prisma = makePrisma({ issuerReady: true, pendingPeers: ['FREEDOM'] });
+    const res = (await build(prisma, { run: jest.fn() }).generate('router-1', { planId: 'plan-1', quantity: 2 } as any)) as any;
+
+    const data = prisma.voucher.createMany.mock.calls[0][0].data;
+    expect(data.every((r: { radiusDistributable: boolean }) => r.radiusDistributable === true)).toBe(true);
+    expect(res.vouchers).toHaveLength(2); // distribuables sur l'émetteur
+    expect(res.distributionBlock).toBeUndefined();
+    expect(res.distributionWarning).toEqual({
+      reason: 'RADIUS_LINK_PARTIAL',
+      routers: ['FREEDOM'],
+    });
   });
 
   it('cible explicitement le lien RADIUS ACTIF (routeur membre de plusieurs liens)', async () => {
-    const prisma = makePrisma({ ready: true });
+    const prisma = makePrisma({ issuerReady: true });
     await build(prisma, { run: jest.fn() }).generate('router-1', { planId: 'plan-1', quantity: 2 } as any);
 
     const where = prisma.routerLinkMember.findFirst.mock.calls[0][0].where;
@@ -115,7 +145,7 @@ describe('doGenerate — mode RADIUS', () => {
   });
 
   it('routeur hors lien RADIUS (findFirst=null) → génération DIRECT, pas de linkId ni distribuable', async () => {
-    const prisma = makePrisma({ ready: true });
+    const prisma = makePrisma({ issuerReady: true });
     prisma.routerLinkMember.findFirst.mockResolvedValue(null);
     prisma.remotePeer.findFirst.mockResolvedValue({ id: 'peer-1' });
     await build(prisma, { run: jest.fn() }).generate('router-1', { planId: 'plan-1', quantity: 2 } as any);
@@ -125,7 +155,7 @@ describe('doGenerate — mode RADIUS', () => {
       expect(row.linkId).toBeUndefined();
       expect(row.radiusDistributable).toBeUndefined();
     }
-    // Lien RADIUS absent → le comptage de distribuabilité n'est jamais tenté.
-    expect(prisma.routerLinkMember.count).not.toHaveBeenCalled();
+    // Lien RADIUS absent → la distribuabilité RADIUS n'est jamais évaluée.
+    expect(prisma.routerLinkMember.findMany).not.toHaveBeenCalled();
   });
 });

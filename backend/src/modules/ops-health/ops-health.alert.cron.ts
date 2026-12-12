@@ -12,6 +12,7 @@ const REALERT_AFTER_MS = 6 * 3_600_000;
 export class OpsHealthAlertCron {
   private readonly logger = new Logger(OpsHealthAlertCron.name);
   private lastAlertAt = 0;
+  private lastApiAlertAt = 0;
 
   constructor(
     private readonly health: OpsHealthService,
@@ -47,6 +48,33 @@ export class OpsHealthAlertCron {
       if (to) await this.mail.sendAlert(to, 'Tickets expirés bloqués', msg);
     } catch (err) {
       this.logger.error('Expiry health check failed', err instanceof Error ? err.stack : String(err));
+      Sentry.captureException(err);
+    }
+  }
+
+  @Cron(CronExpression.EVERY_5_MINUTES)
+  async checkRouterApi(): Promise<void> {
+    try {
+      const h = await this.health.getRouterApiHealth();
+      if (h.level !== 'ORANGE') {
+        this.lastApiAlertAt = 0;
+        return;
+      }
+      const now = Date.now();
+      if (now - this.lastApiAlertAt < REALERT_AFTER_MS) return;
+      this.lastApiAlertAt = now;
+      const names = h.routers.map((r) => `${r.name} (${r.syncFailCount} échecs)`).join(', ');
+      const msg = `${h.degraded} routeur(s) avec API RouterOS injoignable malgré un tunnel WireGuard actif : ${names}`;
+      this.logger.warn({ errorCode: 'ROUTER_API_UNREACHABLE', degraded: h.degraded });
+      Sentry.captureMessage(`ROUTER_API_UNREACHABLE: ${msg}`, {
+        level: 'warning',
+        tags: { errorCode: 'ROUTER_API_UNREACHABLE', domain: 'router-api' },
+        extra: { degraded: h.degraded, routers: h.routers },
+      });
+      const to = this.config.get('ALERT_EMAIL', { infer: true });
+      if (to) await this.mail.sendAlert(to, 'API routeur injoignable', msg);
+    } catch (err) {
+      this.logger.error('Router API health check failed', err instanceof Error ? err.stack : String(err));
       Sentry.captureException(err);
     }
   }

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { CryptoService } from '../../common/crypto/crypto.service';
 
@@ -7,6 +8,15 @@ jest.mock('../../common/routeros/routeros-api.client', () => ({
   RouterOsAuthError: class extends Error {},
   RouterOsApiError: class RouterOsApiError extends Error {},
 }));
+
+// Chaque test recharge le service via `jest.isolateModules` (registre isolé pour
+// relire TELEMETRY_COLLECT_ERRORS, capturé à l'import). Le premier `load()` paie
+// alors le coût *cold* de re-require + transform ts-jest de tout le graphe lourd
+// (@prisma/client, @nestjs/common, router-gateway.service) ; sous charge CI il
+// dépasse les 5000 ms par défaut, d'où un timeout flaky sur le 1er `it`. Le code
+// testé est trivial (setImmediate) : ce temps est purement du chargement de
+// modules, pas une latence réelle. Timeout élargi sur CE fichier uniquement.
+jest.setTimeout(30_000);
 
 type Command = string[];
 type Row = Record<string, string>;
@@ -89,7 +99,7 @@ describe('TelemetryService — une connexion, une commande à la fois', () => {
     expect(state.calls[1]).toContain('=count-only=');
     expect(prisma.routerTelemetry.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ cpuPercent: 15, hotspotActive: 20, lastErrors: null, rosVersion: '7.15.3' }),
+        data: expect.objectContaining({ cpuPercent: 15, hotspotActive: 20, lastErrors: Prisma.DbNull, rosVersion: '7.15.3' }),
       }),
     );
   });
@@ -131,7 +141,7 @@ describe('TelemetryService — une connexion, une commande à la fois', () => {
 
     expect(state.calls.map((c) => c[0])).toEqual(['/system/resource/print', '/ip/hotspot/active/print']);
     expect(prisma.routerTelemetry.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ cpuPercent: 15, hotspotActive: null, lastErrors: null }) }),
+      expect.objectContaining({ data: expect.objectContaining({ cpuPercent: 15, hotspotActive: null, lastErrors: Prisma.DbNull }) }),
     );
   });
 

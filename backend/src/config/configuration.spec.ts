@@ -3,9 +3,11 @@ import { validateEnv } from './configuration';
 const base = {
   NODE_ENV: 'production',
   DATABASE_URL: 'postgresql://u:p@127.0.0.1:5432/db',
-  JWT_ACCESS_SECRET: 'x'.repeat(40),
-  ROUTER_CRED_KEY: 'ab'.repeat(32),
+  JWT_ACCESS_SECRET: 'kJ8x2Qp7mWz4Tc1Rv6Ns3Lh9Bd5Fg0Ya',
+  ROUTER_CRED_KEY: 'b2eae89fc5a4dd29d231c736af39c665fe08a5ece1c052afa0588ff375fafd41',
   RADIUS_INTERNAL_TOKEN: 'prod-radius-shared-secret',
+  SMTP_HOST: 'smtp-relay.brevo.com',
+  ALERT_EMAIL: 'ops@mikrolan.net',
 };
 
 describe('validateEnv (production)', () => {
@@ -28,9 +30,29 @@ describe('validateEnv (production)', () => {
   it('refuse la clé routeur à zéros', () => {
     expect(() => validateEnv({ ...base, ROUTER_CRED_KEY: '0'.repeat(64) })).toThrow(/ROUTER_CRED_KEY/);
   });
+  it('refuse une clé routeur à motif trivial répété (faible entropie)', () => {
+    expect(() => validateEnv({ ...base, ROUTER_CRED_KEY: 'ab'.repeat(32) })).toThrow(/ROUTER_CRED_KEY/);
+  });
+  it('refuse un secret JWT à caractère unique répété (faible entropie)', () => {
+    expect(() => validateEnv({ ...base, JWT_ACCESS_SECRET: 'x'.repeat(40) })).toThrow(/JWT_ACCESS_SECRET/);
+  });
+  it('déclare TENANT_EXPORT_DIR avec un défaut relatif writable', () => {
+    expect(validateEnv(base).TENANT_EXPORT_DIR).toBe('./exports');
+  });
   it('tolère les valeurs d\'exemple hors production', () => {
     expect(() =>
       validateEnv({ ...base, NODE_ENV: 'development', ROUTER_CRED_KEY: '0'.repeat(64) }),
+    ).not.toThrow();
+  });
+  it('refuse un SMTP_HOST vide en production', () => {
+    expect(() => validateEnv({ ...base, SMTP_HOST: '' })).toThrow(/SMTP_HOST/);
+  });
+  it('refuse un ALERT_EMAIL vide en production', () => {
+    expect(() => validateEnv({ ...base, ALERT_EMAIL: '' })).toThrow(/ALERT_EMAIL/);
+  });
+  it('tolère SMTP_HOST et ALERT_EMAIL vides hors production', () => {
+    expect(() =>
+      validateEnv({ ...base, NODE_ENV: 'development', SMTP_HOST: '', ALERT_EMAIL: '' }),
     ).not.toThrow();
   });
 });

@@ -70,6 +70,16 @@ describe('MailService — résultat explicite', () => {
     expect(logs.join('\n')).toContain('b***@example.test');
   });
 
+  it('title avec HTML est échappé dans le corps (pas de XSS)', async () => {
+    const sendMail = jest.fn().mockResolvedValue({ accepted: ['a@example.test'], rejected: [] });
+    const mail = build('smtp.example.test', sendMail);
+    await mail.sendAlert('a@example.test', '<script>alert(1)</script><b>x</b>', 'D');
+    const html = (sendMail.mock.calls[0][0] as { html: string }).html;
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+
   it('maskEmail', () => {
     expect(maskEmail('alice@example.test')).toBe('a***@example.test');
     expect(maskEmail('invalide')).toBe('[email]');

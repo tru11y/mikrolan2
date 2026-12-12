@@ -12,6 +12,7 @@ import fastifyStatic from '@fastify/static';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { AppModule } from './app.module';
+import { ContextLogger } from './common/observability/context-logger';
 import type { AppConfig } from './config/configuration';
 
 // Endpoint public lu avant vérification HMAC : plafonner pour éviter un DoS mémoire.
@@ -24,7 +25,12 @@ async function bootstrap(): Promise<void> {
     // restreindre l'accès routeur à l'IP de l'opérateur, il ne doit pas être
     // falsifiable par un appel direct au port de l'API.
     new FastifyAdapter({ trustProxy: '127.0.0.1' }),
+    { bufferLogs: true },
   ) as NestFastifyApplication;
+
+  // Logger contextuel : préfixe chaque log émis pendant une requête par son
+  // requestId (lu dans l'AsyncLocalStorage de la requête).
+  app.useLogger(new ContextLogger());
 
   const config = app.get(ConfigService<AppConfig, true>);
 
@@ -74,6 +80,11 @@ async function bootstrap(): Promise<void> {
     prefix: '/legal/',
     decorateReply: false,
   });
+
+  // Arrêt gracieux : le deploy VPS fait `systemctl restart` (SIGTERM). Ces
+  // hooks déclenchent les lifecycle Nest (OnModuleDestroy/OnApplicationShutdown)
+  // et la fermeture propre du serveur Fastify (connexions en cours drainées).
+  app.enableShutdownHooks();
 
   app.setGlobalPrefix('api');
 

@@ -21,7 +21,9 @@ Aucune ouverture sur l'IP publique.
 | `freeradius/mikrolan-secrets.conf.example` | `/etc/freeradius/3.0/mikrolan-secrets.conf` (à la main) | `X-Radius-Token` partagé |
 | `freeradius/clients.conf.include.example` | doc | `$INCLUDE clients.d/` + bloc client type |
 | `systemd/freeradius.service.d/mikrolan.conf` | `/etc/systemd/system/freeradius.service.d/mikrolan.conf` | ordre de démarrage, restart |
-| `mikrolan-radius-sync` | `/usr/local/sbin/mikrolan-radius-sync` (root:root 0750) | synchronise les NAS depuis l'API |
+| `mikrolan-radius-sync` | `/usr/local/sbin/mikrolan-radius-sync` (root:root 0750) | wrapper root : valide, écrit `clients.d/`, **restart** freeradius, écrit l'ack |
+| `systemd/mikrolan-radius-sync.path` | `/etc/systemd/system/mikrolan-radius-sync.path` | surveille le spool écrit par l'API |
+| `systemd/mikrolan-radius-sync.service` | `/etc/systemd/system/mikrolan-radius-sync.service` | oneshot root : pipe le spool dans le wrapper |
 
 ## Mapping des clés JSON (rest ↔ API)
 
@@ -69,19 +71,18 @@ sudo install -o root -g freerad -m 0640 \
   /etc/freeradius/3.0/mikrolan-secrets.conf
 sudo nano /etc/freeradius/3.0/mikrolan-secrets.conf   # remplacer le token
 
-# 3. Pose le wrapper de synchro des NAS
-sudo install -o root -g root -m 0750 \
-  backend/deploy/radius/mikrolan-radius-sync /usr/local/sbin/mikrolan-radius-sync
-
-# 4. Règle sudoers (mikrolan appelle le wrapper sans mot de passe, sans argument)
-printf 'mikrolan ALL=(root) NOPASSWD: /usr/local/sbin/mikrolan-radius-sync\n' \
-  | sudo install -o root -g root -m 0440 /dev/stdin /etc/sudoers.d/mikrolan-radius-sync
-sudo visudo -cf /etc/sudoers.d/mikrolan-radius-sync   # vérifier la syntaxe
-
-# 5. Vérifier la conf AVANT de démarrer, puis démarrer
+# 3. Vérifier la conf AVANT de démarrer, puis démarrer
 sudo freeradius -XC          # doit afficher « Configuration appears to be OK »
 sudo systemctl start freeradius
 ```
+
+> Le wrapper root `mikrolan-radius-sync`, le couple d'units `path`/`service` et
+> le répertoire spool sont posés par `install-radius.sh` (étape 1). **Il n'y a
+> plus de règle sudoers** : l'API (`NoNewPrivileges=true`) ne peut pas `sudo` ;
+> le script purge d'ailleurs l'ancienne règle `/etc/sudoers.d/mikrolan-radius`
+> si elle traîne. Si l'API a été déployée APRÈS l'install, relancer
+> `sudo MIKROLAN_API_USER=mikrolan backend/deploy/radius/install-radius.sh` pour
+> préparer le spool (owner correct).
 
 `install-radius.sh` supprime les symlinks `sites-enabled/default`,
 `sites-enabled/inner-tunnel` et `mods-enabled/eap` (ce dernier exige une section
@@ -93,25 +94,93 @@ ajoute `$INCLUDE clients.d/` à `clients.conf`.
 
 L'API connaît les routeurs (`Router.radiusSecretEncrypted`, déchiffré par
 `CryptoService`). Pour (ré)enrôler les NAS, elle génère le contenu complet de
-`clients.d/mikrolan-clients.conf` (blocs `client router_<id> { ipaddr=10.20.0.x
-secret=<...> nas_type=other shortname=... }`) et le **pipe** au wrapper :
+`clients.d/mikrolan-clients.conf` (blocs `client nas_<id> { ipaddr=10.20.0.x
+secret=<...> nas_type=other shortname=... }`).
 
-```bash
-printf '%s' "$CLIENTS_CONF" | sudo -n /usr/local/sbin/mikrolan-radius-sync
+L'API tourne avec `NoNewPrivileges=true` : elle **ne peut pas `sudo`**. Le
+chaînon API → FreeRADIUS est donc découplé (pas de pipe sudo) :
+
+1. L'API écrit le contenu de façon atomique (tmp voisin + `rename`) dans le
+   **spool** `/opt/mikrolan2/backend/run/radius-clients.req` (seul emplacement
+   inscriptible vu `ProtectSystem=strict`), en 0600.
+2. L'unit systemd `mikrolan-radius-sync.path` (root) surveille ce spool ; le
+   `rename`-en-place déclenche l'oneshot `mikrolan-radius-sync.service` (root).
+3. Ce service **pipe le spool dans le wrapper root** sur STDIN (jamais argv →
+   aucun secret en ligne de commande/journal). Le wrapper valide le format, écrit
+   atomiquement `/etc/freeradius/3.0/clients.d/mikrolan-clients.conf`
+   (0600 `freerad:freerad` — l'utilisateur du démon), sérialise via `flock`, puis
+   `systemctl restart freeradius`. **restart et non reload (HUP)** : FreeRADIUS
+   3.0.x ne recharge PAS les clients (NAS) sur SIGHUP — un routeur fraîchement
+   provisionné resterait « unknown client » jusqu'au prochain restart. Les
+   sessions tombent brièvement à chaque sync, acceptable car l'enrôlement d'un
+   NAS est rare. Il journalise uniquement le nombre de clients et un hash court
+   — jamais un secret.
+
+### Accusé d'application (ack) — `RADIUS_SYNC_ACK`
+
+Déposer le spool ne prouve pas que FreeRADIUS a redémarré. Après un restart
+**réussi**, le wrapper écrit atomiquement un accusé
+`/opt/mikrolan2/backend/run/radius-clients.ack` (0644, lisible par l'API) :
+
+```json
+{"sha256":"<hash du fichier appliqué>","appliedAt":"<ISO 8601 UTC>"}
 ```
 
-Le wrapper lit STDIN (jamais argv → aucun secret en ligne de commande/journal),
-valide le format, écrit atomiquement `/etc/freeradius/3.0/clients.d/mikrolan-clients.conf`
-(0600 `freerad:freerad` — l'utilisateur du démon), sérialise via `flock`, puis `systemctl reload
-freeradius` (HUP, pas restart). Il journalise uniquement le nombre de clients et
-un hash court — jamais un secret.
+Le hash est celui du `clients.conf` effectivement écrit, identique à celui que
+l'API calcule sur le contenu spoolé. En cas d'échec (validation ou restart), le
+wrapper n'écrit **pas** d'ack de succès mais un `radius-clients.err` (même hash) ;
+aucun secret n'apparaît dans l'ack, l'err ou un journal.
+
+Côté API (`RadiusClientsSyncService.sync()`), le comportement dépend du flag
+`RADIUS_SYNC_ACK` :
+
+- **`false` (défaut)** : `sync()` retourne dès le spool déposé (comportement
+  historique). **À garder tant que le nouveau wrapper n'est pas déployé** sur le
+  VPS — sinon l'API attendrait un ack qui n'arrive jamais.
+- **`true`** : `sync()` poll l'ack (toutes les 500 ms, timeout 10 s) jusqu'à voir
+  un ack au hash attendu et récent. Succès → `sync()` réussit. Timeout / hash
+  divergent / ack périmé → `sync()` échoue, donc `syncRadiusClients` retourne
+  `false` et les vouchers concernés restent **non distribuables** (fail-closed).
+
+Séquence de déploiement : installer le nouveau wrapper (étape 1,
+`install-radius.sh`), **puis** passer `RADIUS_SYNC_ACK=true` dans `backend/.env`
+et `systemctl restart mikrolan-api`.
+
+### Coupure de session : API RouterOS (principal), CoA (best-effort)
+
+> **CoA RFC 5176 inefficace sur hotspot MikroTik** (`Disconnect-NAK` /
+> `Error-Cause 406 Unsupported-Extension`, testé 2× en prod) ; la coupure réelle
+> = API RouterOS (`/ip/hotspot/active/remove`, `RadiusActiveDisconnectService`,
+> flag `RADIUS_ACTIVE_DISCONNECT_ENABLED`, ON par défaut). Le CoA est conservé en
+> best-effort pour du matériel futur compatible — d'où `RADIUS_COA_ENABLED=false`
+> par défaut.
+
+Observabilité : si la coupure API joint le routeur mais ne trouve aucune session
+active pour un code dont le quota est épuisé (`removeHotspotActiveByUser` → 0),
+une alerte « coupure quota: session hotspot introuvable pour `<code>` sur routeur
+`<id>` (fuite conso possible) » part via `AlertService` (dédup par cooldown).
+
+### CoA entrant sur le routeur (`/radius incoming`)
+
+Au provisioning d'un membre RADIUS (`provisionMember`), l'API active
+`/radius incoming accept=yes port=3799` sur le routeur (op idempotente
+`ensureRadiusIncoming`). Sans ça, RouterOS ignore les paquets CoA/Disconnect
+émis par le VPS (`radius-coa.service`) et `disconnectVoucherEverywhere` reste
+inopérant même avec `RADIUS_COA_ENABLED=true`.
+
+**Prérequis firewall (non géré par le code) :** le port `3799/udp` doit être
+joignable du VPS vers le routeur via `wg-mgmt` (cf. checklist §6).
 
 ## Rotation du token interne
 
 1. Générer un nouveau secret.
 2. Mettre à jour `RADIUS_INTERNAL_TOKEN` dans `backend/.env`.
 3. Mettre la MÊME valeur dans `/etc/freeradius/3.0/mikrolan-secrets.conf`.
-4. `sudo systemctl reload freeradius` puis `sudo systemctl restart mikrolan-api`.
+4. **Relancer `sudo backend/deploy/radius/install-radius.sh`** : le token est aussi
+   injecté dans le virtual server (`REST-HTTP-Header`, cf. ci-dessous) — l'install
+   recopie le site et réinjecte la nouvelle valeur. Le script redémarre ensuite
+   freeradius via l'unit path si besoin ; sinon `sudo systemctl restart freeradius`.
+5. `sudo systemctl restart mikrolan-api`.
 
 Les deux valeurs doivent toujours coïncider, sinon toute auth est rejetée
 (fail-closed).
@@ -154,10 +223,17 @@ Les deux valeurs doivent toujours coïncider, sinon toute auth est rejetée
 
 ## TODO / points dépendant de la machine (à vérifier sur le VPS)
 
-- **Directive `header` de `rlm_rest`** : CONFIRMÉ OK sur le VPS (Ubuntu,
-  `freeradius-rest` ≈ 3.0.26) — `header = "X-Radius-Token: ..."` dans la section
-  `rest` est accepté par `freeradius -XC` (« Configuration appears to be OK »).
-  Aucun repli (basic auth) nécessaire.
+- **En-tête `X-Radius-Token` sur `rlm_rest`** : la directive `header = "..."` du
+  module `rest` est acceptée par `freeradius -XC` mais **IGNORÉE à l'exécution sur
+  3.0.26** (ajoutée plus tard en amont) → aucun en-tête n'était émis, l'API
+  répondait 403 et toute auth échouait. Correctif durable : l'en-tête est posé via
+  l'attribut de contrôle **`REST-HTTP-Header`** dans le virtual server
+  (`sites-available/mikrolan`, sections `authorize`/`authenticate`/`accounting`,
+  avant chaque `rest`). Le token (secret) est injecté dans ce fichier par
+  `install-radius.sh` (marqueur `@RADIUS_INTERNAL_TOKEN@` → valeur réelle lue dans
+  `mikrolan-secrets.conf` ou `$RADIUS_INTERNAL_TOKEN`), jamais committé en clair.
+  Les lignes `header=` sont conservées (sans effet) en prévision d'une montée de
+  version. Déjà actif en prod (hot-patch manuel), cette conf le rend reproductible.
 - **Dictionnaire MikroTik** : `Mikrotik-Rate-Limit` / `Mikrotik-Total-Limit`
   supposent `dictionary.mikrotik` chargé (fourni par le paquet freeradius).
   Vérifier dans `freeradius -XC` qu'aucun attribut inconnu n'est signalé.

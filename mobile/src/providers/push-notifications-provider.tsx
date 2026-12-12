@@ -53,7 +53,7 @@ async function ensureChannel(): Promise<void> {
     name: 'MikroLan',
     importance: Notifications.AndroidImportance.HIGH,
     sound: 'default',
-    lightColor: '#0B1B2B',
+    lightColor: '#0B0B12',
   });
 }
 

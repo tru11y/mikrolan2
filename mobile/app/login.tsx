@@ -54,10 +54,18 @@ export default function LoginScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string | null>(null);
   useEffect(() => {
     // Session restaurée après un démarrage hors ligne : on quitte l'écran de connexion.
-    if (isAuthenticated) router.replace('/');
-  }, [isAuthenticated, router]);
+    if (!isAuthenticated) return;
+    // Après une inscription, on passe par l'écran de vérification d'email (enforcement
+    // SOFT : le compte est déjà utilisable, cet écran ne bloque pas l'accès).
+    if (pendingVerifyEmail) {
+      router.replace({ pathname: '/verify-email', params: { email: pendingVerifyEmail } });
+    } else {
+      router.replace('/');
+    }
+  }, [isAuthenticated, pendingVerifyEmail, router]);
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [tenantName, setTenantName] = useState('');
   const [email, setEmail] = useState('');
@@ -93,9 +101,9 @@ export default function LoginScreen() {
             .join(' ')
         : undefined;
       await appleLogin(credential.identityToken, nonce, fullName || undefined).catch(swallow('login.apple'));
-    } catch (e: any) {
+    } catch (e) {
       // ERR_REQUEST_CANCELED : l'utilisateur a annulé, pas une erreur à afficher.
-      if (e?.code !== 'ERR_REQUEST_CANCELED') throw e;
+      if ((e as { code?: string })?.code !== 'ERR_REQUEST_CANCELED') throw e;
     }
   }
 
@@ -103,12 +111,14 @@ export default function LoginScreen() {
     clearError();
     try {
       if (mode === 'signup') {
+        setPendingVerifyEmail(email.trim().toLowerCase());
         await signup(tenantName.trim(), email.trim(), password, country || undefined);
       } else {
         await login(email.trim(), password);
       }
     } catch (e) {
       // Error is shown through the auth context; keep the trace.
+      setPendingVerifyEmail(null);
       reportSilent('login.submit', e);
     }
   }

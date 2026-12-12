@@ -54,6 +54,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     {} as never,
     mfa,
     loginThrottle as never,
+    { purgeTenant: jest.fn() } as never,
   );
   return { auth, mfa, prisma, tokens, loginThrottle };
 }

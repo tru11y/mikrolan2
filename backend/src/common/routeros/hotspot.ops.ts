@@ -198,6 +198,15 @@ function parseTimeoutMinutes(value?: string): number | null {
  * back to the router's real server: the sole one when there is only one,
  * otherwise the first by alphabetical name (deterministic and stable). Returns
  * `undefined` only when the router has no hotspot server at all.
+ *
+ * LIMITE CONNUE (routeur multi-serveurs sans serveur `mikrolan`) : le choix
+ * alphabétique est déterministe mais arbitraire — il peut désigner un serveur
+ * lié à une autre interface que celle visée, et donc scoper le firewall sur la
+ * mauvaise interface. On ne force PAS ici un autre critère : aucun signal fiable
+ * ne distingue « le bon » serveur côté API, et le cas mono-serveur (la quasi-
+ * totalité du parc) doit rester inchangé. À traiter en amont le jour où un
+ * routeur légitime expose plusieurs serveurs hotspot (p. ex. nom de serveur
+ * stocké par routeur à l'onboarding).
  */
 export function resolveHotspotServer(
   rows: ApiRow[],
@@ -513,26 +522,17 @@ export async function setInternetSharingBlocked(
 ): Promise<void> {
   const rows = await c.command([
     '/ip/firewall/filter/print',
-    '=.proplist=.id,comment',
+    '=.proplist=.id,comment,ttl',
   ]);
-  const existingIds = rows
-    .filter((r) => r.comment === TETHER_RULE_COMMENT)
-    .map((r) => r['.id'])
-    .filter((id): id is string => Boolean(id));
+  const ours = rows.filter((r) => r.comment === TETHER_RULE_COMMENT);
 
   if (!blocked) {
-    for (const id of existingIds) {
-      await c.command(['/ip/firewall/filter/remove', `=.id=${id}`]);
+    for (const r of ours) {
+      const id = r['.id'];
+      if (id) await c.command(['/ip/firewall/filter/remove', `=.id=${id}`]);
     }
     return;
   }
-  if (existingIds.length > 0) return; // already enabled, idempotent
-
-  // Scope to the actual hotspot interface: an unscoped chain=forward rule
-  // matches ALL forwarded traffic on the router (VPN, management, other
-  // interfaces), not just hotspot clients. Resolve it from the hotspot
-  // server itself rather than assuming an interface-list exists.
-  const inInterface = await hotspotInterface(c, HS_SERVER);
 
   // RouterOS 7.x's `ttl` matcher takes an operator-prefixed value, not a bare
   // integer: confirmed via `/ip/firewall/mangle/export` on the live router,
@@ -540,7 +540,19 @@ export async function setInternetSharingBlocked(
   // `less-than:`/`greater-than:`). The plain integer form ("63") is rejected
   // by the API with "invalid value for argument ttl" even though it matches
   // the older help.mikrotik.com wording — that doc is stale for this syntax.
-  for (const ttl of ['equal:63', 'equal:127']) {
+  const requiredTtls = ['equal:63', 'equal:127'];
+  const presentTtls = new Set(ours.map((r) => r.ttl));
+  const missing = requiredTtls.filter((ttl) => !presentTtls.has(ttl));
+  if (missing.length === 0) return; // toutes les règles présentes, idempotent
+
+  // Idempotence PAR règle : si un appel précédent a posé equal:63 mais échoué
+  // avant equal:127, on recrée uniquement la (les) règle(s) manquante(s), au
+  // lieu de court-circuiter dès qu'une seule règle de MikroLan existe.
+  // Scope to the actual hotspot interface: an unscoped chain=forward rule
+  // matches ALL forwarded traffic on the router (VPN, management, other
+  // interfaces), not just hotspot clients.
+  const inInterface = await hotspotInterface(c, HS_SERVER);
+  for (const ttl of missing) {
     await c.command([
       '/ip/firewall/filter/add',
       ...attrs({
@@ -599,6 +611,27 @@ export async function ensureRadiusClient(
   await c.command([
     '/radius/add',
     ...attrs({ service: 'hotspot', address: o.server, secret: o.secret }),
+  ]);
+}
+
+/**
+ * Active la réception des paquets CoA / Disconnect-Messages (RFC 5176) sur le
+ * routeur. `/radius incoming` est un singleton RouterOS : on `set` (pas `add`),
+ * ce qui est naturellement idempotent. Sans `accept=yes`, RouterOS ignore
+ * silencieusement les paquets CoA/Disconnect émis par le VPS
+ * (`radius-coa.service`), rendant `disconnectVoucherEverywhere` inopérant même
+ * avec `RADIUS_COA_ENABLED`.
+ *
+ * Prérequis firewall (non géré ici) : le port CoA (3799/udp) doit être joignable
+ * du VPS vers le routeur via `wg-mgmt`.
+ */
+export async function ensureRadiusIncoming(
+  c: RouterOsApiClient,
+  o: { port?: number } = {},
+): Promise<void> {
+  await c.command([
+    '/radius/incoming/set',
+    ...attrs({ accept: 'yes', port: String(o.port ?? 3799) }),
   ]);
 }
 
@@ -678,4 +711,35 @@ export async function removeActive(
   mikrotikId: string,
 ): Promise<void> {
   await c.command(['/ip/hotspot/active/remove', `=.id=${mikrotikId}`]);
+}
+
+/**
+ * Coupe TOUTES les sessions hotspot actives d'un utilisateur (code voucher) sur
+ * CE routeur via l'API RouterOS — le vrai mécanisme de déconnexion forcée, le
+ * CoA RADIUS étant une impasse (RouterOS hotspot renvoie Disconnect-NAK /
+ * Error-Cause 406). On liste `/ip/hotspot/active` en projetant `.id,user`
+ * (projection obligatoire, cf. listActive : évite de sérialiser des colonnes
+ * calculées lourdes), on filtre côté serveur sur `?user=` ET on re-filtre côté
+ * client sur `user` (le filtre serveur n'est pas toujours fiable), puis on
+ * `/ip/hotspot/active/remove` chaque `.id`. Idempotent : aucune session active
+ * → 0 remove, pas d'erreur. Renvoie le nombre de sessions retirées. Ne logge
+ * jamais de secret.
+ */
+export async function removeHotspotActiveByUser(
+  c: RouterOsApiClient,
+  userName: string,
+): Promise<number> {
+  const rows = await c.command([
+    '/ip/hotspot/active/print',
+    '=.proplist=.id,user',
+    `?user=${userName}`,
+  ]);
+  const ids = rows
+    .filter((r) => r.user === userName)
+    .map((r) => r['.id'])
+    .filter((id): id is string => Boolean(id));
+  for (const id of ids) {
+    await c.command(['/ip/hotspot/active/remove', `=.id=${id}`]);
+  }
+  return ids.length;
 }

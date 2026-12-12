@@ -95,6 +95,7 @@ describe('Remote tunnel — integration (real HTTP + ws + TCP echo)', () => {
   let peer: Record<string, unknown>;
   let baseUrl: string;
   let echoPort: number;
+  let alerts: { emit: jest.Mock };
 
   beforeEach(async () => {
     echo = net.createServer((sock) => sock.pipe(sock));
@@ -115,7 +116,8 @@ describe('Remote tunnel — integration (real HTTP + ws + TCP echo)', () => {
     service = new RemoteTunnelService(prisma as never);
     registry = new TunnelSessionRegistry();
     const eventLog = { success: jest.fn().mockResolvedValue(undefined) };
-    gateway = new RemoteTunnelGateway(service, registry, eventLog as never);
+    alerts = { emit: jest.fn().mockResolvedValue(true) };
+    gateway = new RemoteTunnelGateway(service, registry, eventLog as never, alerts as never);
 
     server = http.createServer();
     gateway.attach(server);
@@ -281,6 +283,35 @@ describe('Remote tunnel — integration (real HTTP + ws + TCP echo)', () => {
     expect(code).toBe(CloseCode.REPLACED);
   });
 
+  it('maps REVOKED to its own close code (4410), not WINDOW_EXPIRED', async () => {
+    const ticket = await issue();
+    const c = await connect();
+    c.send(encodeHello(ticket));
+    await c.next(); // READY
+    registry.closeByPeer('peer-1', RemoteTunnelCloseReason.REVOKED);
+    expect(await c.waitClose()).toBe(CloseCode.REVOKED);
+  });
+
+  it('maps ERROR to INTERNAL_ERROR (1011), not WINDOW_EXPIRED', async () => {
+    const ticket = await issue();
+    const c = await connect();
+    c.send(encodeHello(ticket));
+    await c.next(); // READY
+    registry.closeByPeer('peer-1', RemoteTunnelCloseReason.ERROR);
+    expect(await c.waitClose()).toBe(CloseCode.INTERNAL_ERROR);
+    // Chute anormale → l'exploitant est alerté.
+    expect(alerts.emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps CLOSED_BY_USER to NORMAL_CLOSURE (1000), not WINDOW_EXPIRED', async () => {
+    const ticket = await issue();
+    const c = await connect();
+    c.send(encodeHello(ticket));
+    await c.next(); // READY
+    registry.closeByPeer('peer-1', RemoteTunnelCloseReason.CLOSED_BY_USER);
+    expect(await c.waitClose()).toBe(CloseCode.NORMAL_CLOSURE);
+  });
+
   it('cuts the session when the access window (expiresAt) elapses', async () => {
     const ticket = await issue(new Date(Date.now() + 400));
     const c = await connect();
@@ -288,6 +319,9 @@ describe('Remote tunnel — integration (real HTTP + ws + TCP echo)', () => {
     await c.next(); // READY
     const code = await c.waitClose(3000);
     expect(code).toBe(CloseCode.WINDOW_EXPIRED);
+    // Fermeture bénigne (EXPIRED — même chemin que l'idle-timeout) : aucune
+    // alerte « Tunnel PRO down » ne doit partir (régression finding review).
+    expect(alerts.emit).not.toHaveBeenCalled();
   });
 
   it('closing a stream from the client tears down its router socket', async () => {

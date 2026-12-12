@@ -5,6 +5,10 @@ import * as tenantCtx from '../../common/context/tenant-context';
 const mockPrisma = {
   voucher: { findMany: jest.fn(), count: jest.fn() },
   session: { count: jest.fn() },
+  routerLink: { count: jest.fn() },
+  paymentIntent: { count: jest.fn() },
+  remoteTunnelSession: { count: jest.fn() },
+  remotePeer: { count: jest.fn() },
 };
 
 const mockRevenue = {
@@ -186,5 +190,78 @@ describe('MetricsService.recentClients', () => {
     const result = await service.recentClients({ limit: 10 });
     expect(result[0].online).toBe(false);
     expect(result[0].routerName).toBe('MyRouter');
+  });
+});
+
+describe('MetricsService.health', () => {
+  beforeEach(() => {
+    mockPrisma.routerLink.count.mockResolvedValue(0);
+    mockPrisma.paymentIntent.count.mockResolvedValue(0);
+    mockPrisma.remoteTunnelSession.count.mockResolvedValue(0);
+    mockPrisma.remotePeer.count.mockResolvedValue(0);
+  });
+
+  it('throws when no tenant context is open', async () => {
+    jest.spyOn(tenantCtx, 'getTenantContext').mockReturnValue(undefined);
+    await expect(buildService().health()).rejects.toThrow('Contexte tenant manquant');
+  });
+
+  it('scopes every counter to the current tenant', async () => {
+    await buildService().health();
+    for (const m of [
+      mockPrisma.routerLink.count,
+      mockPrisma.paymentIntent.count,
+      mockPrisma.remoteTunnelSession.count,
+      mockPrisma.remotePeer.count,
+    ]) {
+      expect(m).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ tenantId: 't1' }) }),
+      );
+    }
+  });
+
+  it('RADIUS divergence = ACTIVE links fully ready but holding non-distributable vouchers', async () => {
+    mockPrisma.routerLink.count.mockResolvedValue(2);
+    const result = await buildService().health();
+    expect(result.radiusProvisioningDivergence).toBe(2);
+    expect(mockPrisma.routerLink.count).toHaveBeenCalledWith({
+      where: {
+        tenantId: 't1',
+        status: 'ACTIVE',
+        routers: { some: {}, every: { radiusReadyAt: { not: null } } },
+        vouchers: { some: { radiusDistributable: false } },
+      },
+    });
+  });
+
+  it('counts only PENDING payments older than 15 min', async () => {
+    mockPrisma.paymentIntent.count.mockResolvedValue(3);
+    const result = await buildService().health();
+    expect(result.stalePendingPayments).toBe(3);
+    const arg = mockPrisma.paymentIntent.count.mock.calls[0][0];
+    expect(arg.where.status).toBe('PENDING');
+    const threshold = arg.where.createdAt.lt as Date;
+    const deltaMs = Date.now() - threshold.getTime();
+    expect(deltaMs).toBeGreaterThanOrEqual(15 * 60 * 1000 - 2000);
+    expect(deltaMs).toBeLessThanOrEqual(15 * 60 * 1000 + 2000);
+  });
+
+  it('counts active tunnel sessions (connected, not closed, not expired)', async () => {
+    mockPrisma.remoteTunnelSession.count.mockResolvedValue(4);
+    const result = await buildService().health();
+    expect(result.activeTunnelSessions).toBe(4);
+    const where = mockPrisma.remoteTunnelSession.count.mock.calls[0][0].where;
+    expect(where.connectedAt).toEqual({ not: null });
+    expect(where.closedAt).toBeNull();
+    expect(where.expiresAt.gt).toBeInstanceOf(Date);
+  });
+
+  it('counts active (non-revoked) remote peers', async () => {
+    mockPrisma.remotePeer.count.mockResolvedValue(5);
+    const result = await buildService().health();
+    expect(result.activeRemotePeers).toBe(5);
+    expect(mockPrisma.remotePeer.count).toHaveBeenCalledWith({
+      where: { tenantId: 't1', status: 'ACTIVE', revokedAt: null },
+    });
   });
 });

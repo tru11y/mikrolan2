@@ -294,7 +294,15 @@ export class VoucherService {
     // sans jamais recalculer depuis l'état courant du routeur au replay.
     const radiusEnabled = this.config.get('RADIUS_ENABLED', { infer: true });
     let radiusLinkId: string | null = null;
+    // Distribuabilité par routeur ÉMETTEUR : un lot est distribuable si le routeur
+    // qui le génère est lui-même provisionné (radiusReadyAt non nul). Un autre
+    // membre du lien hors ligne ne bloque PAS la vente ici — il déclenche un simple
+    // avertissement. Les tickets restent utilisables en roaming sur tout membre READY.
     let radiusReady = false;
+    // Émetteur PENDING → blocage nommant l'émetteur à rallumer (message grand public).
+    let radiusBlockingRouters: string[] = [];
+    // Autres membres PENDING (émetteur prêt) → avertissement non bloquant.
+    let radiusWarningRouters: string[] = [];
     if (radiusEnabled) {
       // Un routeur peut appartenir à plusieurs liens (ex. un lien DIRECT mono-NAS
       // ET un lien RADIUS en quota partagé). On cible explicitement le lien RADIUS
@@ -308,18 +316,31 @@ export class VoucherService {
             status: RouterLinkStatus.ACTIVE,
           },
         },
-        select: { linkId: true },
+        select: { linkId: true, radiusReadyAt: true },
         orderBy: { createdAt: 'asc' },
       });
       if (membership) {
         radiusLinkId = membership.linkId;
-        const [total, ready] = await Promise.all([
-          this.prisma.routerLinkMember.count({ where: { linkId: radiusLinkId } }),
-          this.prisma.routerLinkMember.count({
-            where: { linkId: radiusLinkId, radiusReadyAt: { not: null } },
-          }),
-        ]);
-        radiusReady = total > 0 && total === ready;
+        // Scope `member` : seul l'état de l'émetteur décide de la distribuabilité.
+        radiusReady = membership.radiusReadyAt !== null;
+        // Membres PENDING du lien (identités) : l'émetteur s'il est PENDING →
+        // blocage ; les autres → avertissement non bloquant.
+        const pending = await this.prisma.routerLinkMember.findMany({
+          where: { linkId: radiusLinkId, radiusReadyAt: null },
+          select: { routerId: true, router: { select: { identity: true } } },
+          orderBy: { createdAt: 'asc' },
+        });
+        const ident = (m: { router: { identity: string } | null }) => m.router?.identity;
+        if (!radiusReady) {
+          radiusBlockingRouters = pending
+            .filter((m) => m.routerId === routerId)
+            .map(ident)
+            .filter((id): id is string => Boolean(id));
+        } else {
+          radiusWarningRouters = pending
+            .map(ident)
+            .filter((id): id is string => Boolean(id));
+        }
       }
     }
     const isRadius = radiusLinkId !== null;
@@ -457,6 +478,7 @@ export class VoucherService {
       });
     } else if (peer) {
       let pushedCount = 0;
+      let pushThrew = false;
       try {
         await this.remote.run(
           routerId,
@@ -471,18 +493,22 @@ export class VoucherService {
                 limitBytesTotal: push.limitBytesTotal,
                 comment: push.comment,
               });
-              if (mikrotikId) {
-                await this.prisma.voucher.updateMany({
-                  where: { batchId: batch.id, code },
-                  data: { mikrotikId },
-                });
-              }
+              // addHotspotUser renvoie '' quand RouterOS n'a pas retourné d'.id :
+              // le voucher n'est pas distribuable (pas de mikrotikId). Ne le compter
+              // comme poussé que si le push a réellement produit un .id, sinon ce code
+              // est un échec (le batch ne sera pas COMPLETED sans vouchers distribuables).
+              if (!mikrotikId) continue;
+              await this.prisma.voucher.updateMany({
+                where: { batchId: batch.id, code },
+                data: { mikrotikId },
+              });
               pushedCount++;
             }
           },
           { timeoutMs: Math.max(60_000, codes.length * 3000) },
         );
       } catch (err) {
+        pushThrew = true;
         const errorMsg = err instanceof Error ? err.message : String(err);
         this.logger.error({
           errorCode: 'VOUCHER_PUSH_FAILED',
@@ -531,6 +557,23 @@ export class VoucherService {
           totalCount: codes.length,
           via: 'tunnel',
         });
+      } else if (!pushThrew) {
+        // Pas d'exception mais addHotspotUser a renvoyé '' pour au moins un code : le
+        // lot n'est pas complet. Sans ce garde il resterait bloqué en GENERATING.
+        await this.prisma.voucherBatch.update({
+          where: { id: batch.id },
+          data:
+            pushedCount > 0
+              ? { status: VoucherBatchStatus.PARTIAL_SUCCESS, generated: pushedCount, completedAt: new Date() }
+              : { status: VoucherBatchStatus.FAILED },
+        });
+        await this.eventLog.emit({
+          action: AuditAction.CREATE,
+          entityType: 'VoucherBatch',
+          entityId: batch.id,
+          outcome: pushedCount > 0 ? EventOutcome.PARTIAL_SUCCESS : EventOutcome.FAILED,
+          metadata: { routerId, pushedCount, totalCount: codes.length, pushErrorCode: ErrorCode.VOUCHER_PUSH_FAILED },
+        });
       }
     } else {
       await this.eventLog.success(AuditAction.CREATE, 'VoucherBatch', batch.id, {
@@ -566,6 +609,27 @@ export class VoucherService {
       // autres restent en base pour diagnostic). Chemin LAN : le mobile a besoin de
       // TOUS les codes pour les pousser lui-même puis confirmer (confirmPush => mikrotikId).
       vouchers: isRadius || peer ? publicVouchers.filter((v) => v.provisioned) : publicVouchers,
+      // Émetteur RADIUS non provisionné : lot créé mais aucun ticket distribuable.
+      // On nomme le routeur émetteur à rallumer (message grand public mobile).
+      ...(isRadius && !radiusReady
+        ? {
+            distributionBlock: {
+              reason: 'RADIUS_LINK_INCOMPLETE' as const,
+              routers: radiusBlockingRouters,
+            },
+          }
+        : {}),
+      // Émetteur prêt mais d'autres routeurs du lien pas encore configurés : les
+      // tickets sont distribuables ici, mais pas (encore) utilisables en roaming
+      // sur ces routeurs. Avertissement non bloquant.
+      ...(isRadius && radiusReady && radiusWarningRouters.length
+        ? {
+            distributionWarning: {
+              reason: 'RADIUS_LINK_PARTIAL' as const,
+              routers: radiusWarningRouters,
+            },
+          }
+        : {}),
     };
   }
 
@@ -826,9 +890,34 @@ export class VoucherService {
   // Point lookup for the counter-side "vérifier un ticket" flow — must not
   // depend on the `list()` `take: 500` cap, or old (but still valid) tickets
   // get falsely reported as unknown/fake.
+  /**
+   * Routeurs dont les tickets sont visibles depuis `routerId` : lui-même + tous
+   * les co-membres d'un lien RADIUS ACTIF (tickets partagés / roaming). Permet à
+   * la vérification et au lookup de reconnaître un code émis sur un routeur lié,
+   * cohérent avec l'authz RADIUS (isIsolationOk). Hors lien : juste `routerId`.
+   */
+  private async linkedRouterIds(routerId: string): Promise<string[]> {
+    const memberships = await this.prisma.routerLinkMember.findMany({
+      where: {
+        routerId,
+        link: { authMode: RouterLinkAuthMode.RADIUS, status: RouterLinkStatus.ACTIVE },
+      },
+      select: { linkId: true },
+    });
+    if (memberships.length === 0) return [routerId];
+    const peers = await this.prisma.routerLinkMember.findMany({
+      where: { linkId: { in: memberships.map((m) => m.linkId) } },
+      select: { routerId: true },
+    });
+    return [...new Set([routerId, ...peers.map((p) => p.routerId)])];
+  }
+
   async lookupByCode(routerId: string, code: string) {
     const voucher = await this.prisma.voucher.findFirst({
-      where: { routerId, code: { equals: code, mode: 'insensitive' } },
+      where: {
+        routerId: { in: await this.linkedRouterIds(routerId) },
+        code: { equals: code, mode: 'insensitive' },
+      },
       select: {
         ...VOUCHER_PUBLIC,
         plan: {
@@ -839,13 +928,23 @@ export class VoucherService {
     if (!voucher) {
       throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.VOUCHER_NOT_FOUND, 'Ce code n\'a pas été émis pour ce routeur.');
     }
-    return toPublicVoucher(voucher);
+    // Ne jamais exposer `password` via ce lookup (role MEMBER) : la réimpression
+    // du secret passe par le flux `reprint` journalisé (OWNER). L'appelant connaît
+    // déjà le code, qui suffit à identifier le ticket.
+    const { password: _password, ...rest } = voucher;
+    return toPublicVoucher(rest);
   }
 
   async verifyVoucherForOperator(dto: VerifyVoucherDto) {
+    // Tickets partagés : un code émis sur un routeur lié (même lien RADIUS actif)
+    // est reconnu ici. Sans ça, verify filtrait sur le routeur exact → « code
+    // inconnu » pour un ticket d'un routeur du groupe.
+    const scopeRouterIds = dto.routerId
+      ? await this.linkedRouterIds(dto.routerId)
+      : undefined;
     const where: Prisma.VoucherWhereInput = {
       code: { equals: dto.ticket, mode: 'insensitive' },
-      ...(dto.routerId ? { routerId: dto.routerId } : {}),
+      ...(scopeRouterIds ? { routerId: { in: scopeRouterIds } } : {}),
     };
 
     const ctx = getTenantContext();
@@ -1351,9 +1450,17 @@ export class VoucherService {
     const alphabet = opts.codeFormat === 'NUMERIC' ? NUMERIC : ALPHANUMERIC;
     // Plans créés avant le plancher d'entropie : jamais de code plus court que le minimum.
     const length = Math.max(opts.codeLength || 8, MIN_CODE_LENGTH[opts.codeFormat]);
-    const b = randomBytes(length);
+    // Rejection sampling : on écarte les octets ≥ au plus grand multiple de
+    // alphabet.length ≤ 256 pour supprimer le biais de modulo (entropie uniforme).
+    const n = alphabet.length;
+    const limit = Math.floor(256 / n) * n;
     let s = '';
-    for (let i = 0; i < length; i += 1) s += alphabet[b[i] % alphabet.length];
+    while (s.length < length) {
+      const b = randomBytes(length - s.length + 8);
+      for (let i = 0; i < b.length && s.length < length; i += 1) {
+        if (b[i] < limit) s += alphabet[b[i] % n];
+      }
+    }
     return (opts.codePrefix || '') + s;
   }
 }

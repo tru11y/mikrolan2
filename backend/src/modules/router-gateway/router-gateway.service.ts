@@ -19,7 +19,6 @@ import {
   type RouterHealthState,
   type RouterLiveResult,
   type RouterLiveSnapshot,
-  type SessionsSource,
   type SnapshotWant,
 } from './router-gateway.types';
 import type { ApiRow } from '../../common/routeros/routeros-api.client';

@@ -17,6 +17,7 @@ jobs:
   backend:
     name: Backend — Lint / Type-check / Test
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend
@@ -34,8 +35,14 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate
 
+      - name: Lint
+        run: npm run lint
+
       - name: Type-check
         run: npx tsc --noEmit
+
+      - name: Type-check (tests e2e + unitaires)
+        run: npx tsc -p tsconfig.eslint.json --noEmit
 
       - name: Dependency audit (prod, high+)
         run: npm audit --omit=dev --audit-level=high
@@ -45,8 +52,11 @@ jobs:
         env:
           NODE_ENV: test
 
+      # Suites e2e sous testcontainers (Postgres via Docker, dispo sur ubuntu-latest).
+      # --runInBand : DB partagée, pas de parallélisme entre suites. Bloquant pour le merge
+      # et donc pour le deploy (needs: [backend]).
       - name: E2E tests
-        run: npx jest --config test/jest-e2e.json --runInBand --ci
+        run: npm run test:e2e -- --ci
         env:
           NODE_ENV: test
 
@@ -70,6 +80,11 @@ jobs:
       # Backlog « CI MOBILE JOB MUST RUN EXPO LINT » : 0 erreur aujourd'hui (les avertissements ne bloquent pas).
       - name: Lint
         run: npx eslint .
+      # Tests de non-régression mobile. Le script `test` est fourni par mobile/package.json (ajouté sur une
+      # autre branche) ; `--if-present` garde l'étape verte tant que le script n'existe pas, puis l'exécute
+      # automatiquement une fois les deux branches fusionnées.
+      - name: Unit tests
+        run: npm test --if-present
 
   # Scripts de déploiement par artefact : analysés (shellcheck) et testés sans serveur ni réseau.
   deploy-scripts:
@@ -78,9 +93,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck -x -S warning backend/deploy/release/*.sh backend/deploy/release/test/run-tests.sh backend/deploy/radius/*.sh backend/deploy/radius/mikrolan-radius-sync
+        run: shellcheck -x -S warning backend/deploy/release/*.sh backend/deploy/release/test/run-tests.sh backend/deploy/radius/*.sh backend/deploy/radius/mikrolan-radius-sync backend/deploy/backup/mikrolan-exports-backup.sh backend/deploy/backup/mikrolan-backup-staleness-check.sh backend/deploy/backup/test/run-tests.sh
       - name: Tests
-        run: bash backend/deploy/release/test/run-tests.sh
+        run: |
+          bash backend/deploy/release/test/run-tests.sh
+          bash backend/deploy/backup/test/run-tests.sh
 
   # Ancien déploiement (npm ci + build SUR le VPS). Reste le mode PAR DÉFAUT tant que la variable de dépôt
   # DEPLOY_MODE n'est pas « artifact » : fusionner ce changement ne modifie donc rien en production.
@@ -97,18 +114,70 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           script: |
-            set -e
+            set -euo pipefail
             REPO=/opt/mikrolan2
-            cd $REPO
+            HEALTH_URL=http://127.0.0.1:3002/api/health
+            HEALTH_TIMEOUT_S=90
+            cd "$REPO"
+
+            # Contrôle de santé : attend que l'API réponde 200, sinon renvoie 1.
+            wait_health() {
+              local waited=0
+              while [ "$waited" -lt "$HEALTH_TIMEOUT_S" ]; do
+                if curl -fsS -m 3 -o /dev/null "$HEALTH_URL"; then
+                  echo "santé OK après ${waited}s"
+                  return 0
+                fi
+                sleep 2
+                waited=$((waited + 2))
+              done
+              return 1
+            }
+
+            # Construit depuis le code présent dans $REPO, puis redémarre le service.
+            build_and_restart() {
+              cd "$REPO/backend"
+              sudo npm ci --legacy-peer-deps
+              sudo npx prisma generate
+              sudo npx prisma migrate deploy
+              sudo npm run build
+              sudo chown -R mikrolan:mikrolan "$REPO"
+              sudo systemctl restart mikrolan-api
+              cd "$REPO"
+            }
+
+            # Commit en service AVANT la bascule : cible du retour arrière si le déploiement échoue.
+            previous_sha="$(sudo git rev-parse HEAD)"
+            echo "version en service : $previous_sha"
+
             sudo git fetch origin main
             sudo git reset --hard origin/main
-            cd backend
-            sudo npm ci --legacy-peer-deps
-            sudo npx prisma generate
-            sudo npx prisma migrate deploy
-            sudo npm run build
-            sudo chown -R mikrolan:mikrolan $REPO
-            sudo systemctl restart mikrolan-api
+            new_sha="$(sudo git rev-parse HEAD)"
+            echo "déploiement de $new_sha"
+
+            if build_and_restart; then
+              if wait_health; then
+                echo "déploiement OK : $new_sha"
+                exit 0
+              fi
+              echo "::error::la nouvelle version ne répond pas au contrôle de santé"
+            else
+              echo "::error::build/redémarrage de la nouvelle version en échec"
+            fi
+
+            # Retour arrière automatique vers le commit précédent.
+            if [ "$previous_sha" = "$new_sha" ]; then
+              echo "::error::aucune version précédente distincte : retour arrière impossible, intervention manuelle requise"
+              exit 1
+            fi
+            echo "retour arrière vers $previous_sha"
+            sudo git reset --hard "$previous_sha"
+            if build_and_restart && wait_health; then
+              echo "::error::déploiement $new_sha annulé : version précédente $previous_sha remise en service"
+              exit 1
+            fi
+            echo "::error::la version précédente ne répond pas non plus : intervention manuelle requise (docs/runbooks/deploy-interrupted.md)"
+            exit 1
 
   # ── Déploiement par artefact (activé par la variable de dépôt DEPLOY_MODE=artifact) ──────────────────
   # Compilation et dépendances de production en CI ; le VPS ne reçoit qu'une archive vérifiée.

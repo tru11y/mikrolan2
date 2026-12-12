@@ -16,6 +16,7 @@ import { EventsService } from '../events/events.service';
 import { WireGuardService } from '../../common/wireguard/wireguard.service';
 import { RemoteTunnelService } from './tunnel/remote-tunnel.service';
 import { TunnelSessionRegistry } from './tunnel/tunnel-session.registry';
+import { DEGRADED_THRESHOLD } from '../routers/router-health.cron';
 
 const RECONCILE_INTERVAL_MS = 20_000;
 const PENDING_EXPIRY_MS = 5 * 60 * 1000;
@@ -72,6 +73,7 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
   async reconcile(): Promise<void> {
     try {
       await this.expireStalePending();
+      await this.reconcileServerOrphans();
       const peers = await this.prisma.remotePeer.findMany({
         where: { status: RemotePeerStatus.ACTIVE },
         select: {
@@ -88,7 +90,18 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
           id: true,
         },
       });
-      await this.wg.syncPeers(peers);
+      // Les peers PENDING non expirés (fenêtre d'activation en cours, cf.
+      // provision()) doivent rester dans le set « wanted » de syncPeers, sinon
+      // le pruning ACTIVE-only les élaguerait de l'interface au cycle suivant
+      // (≤20s) avant la fin de leur fenêtre → activation en échec (NO_HANDSHAKE).
+      const pendingWanted = await this.prisma.remotePeer.findMany({
+        where: {
+          status: RemotePeerStatus.PENDING,
+          provisionedAt: { gte: new Date(Date.now() - PENDING_EXPIRY_MS) },
+        },
+        select: { wgPublicKey: true, wgIp: true },
+      });
+      await this.wg.syncPeers([...peers, ...pendingWanted]);
       // Exclut les peers en mode TUNNEL : aucune règle DNAT (sinon le reconciler
       // republierait les ports hauts bloqués en WiFi filtrant).
       const directWindows = openAccessWindows(peers, new Date()).filter(
@@ -121,8 +134,88 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
     await this.tunnel.closeExpiredSessions();
     await this.prisma.remotePeer.updateMany({
       where: { accessOpenUntil: { lte: new Date() } },
-      data: { accessOpenUntil: null, accessSourceIp: null },
+      data: {
+        accessOpenUntil: null,
+        accessSourceIp: null,
+        accessMode: AccessMode.DIRECT,
+      },
     });
+  }
+
+  /**
+   * Nettoie les peers ORPHELINS : présents sur l'interface wg du serveur mais
+   * sans ligne RemotePeer en base. Ce cas survient quand `teardownTenantRemoteAccess`
+   * échoue à couper WireGuard (best-effort, hors transaction) alors que la purge
+   * supprime quand même les lignes DB : le peer reste alors sur l'interface sans
+   * source de vérité, consommant une entrée wg indéfiniment.
+   *
+   * On énumère l'état serveur réel (`wg show dump` via `livePeers`) et on retire
+   * toute clé publique sans RemotePeer correspondant (tous statuts confondus :
+   * un peer PENDING ou ACTIVE est légitime et ne doit jamais être touché ici,
+   * contrairement au pruning ACTIVE-only de `syncPeers`). Best-effort et
+   * idempotent : un échec sur un peer est journalisé sans casser la boucle ni le
+   * cycle. Les règles DNAT résiduelles d'un orphelin n'ont pas à être retirées
+   * ici : `syncDnat` vide puis reconstruit entièrement la chaîne à chaque cycle.
+   */
+  private async reconcileServerOrphans(): Promise<{
+    detected: number;
+    reconciled: number;
+  }> {
+    const orphanKeys = await this.findOrphanKeys();
+    let reconciled = 0;
+    for (const pk of orphanKeys) {
+      this.logger.warn(
+        `Orphan WG peer ${pk} has no RemotePeer row — removing from interface`,
+      );
+      try {
+        await this.wg.removePeer(pk);
+        reconciled++;
+      } catch (err) {
+        this.logger.warn(
+          `Orphan peer removal failed for ${pk}: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+    }
+    return { detected: orphanKeys.length, reconciled };
+  }
+
+  /**
+   * Clés publiques présentes sur l'interface wg sans ligne RemotePeer (orphelins).
+   * Lecture seule, idempotente. Retourne `[]` quand l'état est indéterminé (wg
+   * désactivé ou `wg show dump` illisible) : un état inconnu n'est jamais compté
+   * comme « zéro orphelin prouvé », ce qui évite toute fausse alerte côté
+   * observabilité.
+   */
+  private async findOrphanKeys(): Promise<string[]> {
+    if (!this.wg.enabled) return [];
+    let livePublicKeys: string[];
+    try {
+      livePublicKeys = Object.keys(await this.wg.livePeers());
+    } catch (e) {
+      this.logger.warn(
+        `Orphan reconcile: listing live peers failed: ${e instanceof Error ? e.message : e}`,
+      );
+      return [];
+    }
+    if (livePublicKeys.length === 0) return [];
+
+    const known = await this.prisma.remotePeer.findMany({
+      where: { wgPublicKey: { in: livePublicKeys } },
+      select: { wgPublicKey: true },
+    });
+    const knownKeys = new Set(known.map((p: { wgPublicKey: string }) => p.wgPublicKey));
+
+    return livePublicKeys.filter((pk) => !knownKeys.has(pk));
+  }
+
+  /**
+   * Compteur d'observabilité : nombre d'orphelins actuellement présents sur
+   * l'interface, sans aucune mutation. Utilisé par l'alerte de seuil planifiée.
+   * La purge reste assurée par la boucle `reconcile()` ; ce backlog devrait donc
+   * rester proche de zéro, un dépassement signalant que la purge échoue.
+   */
+  async countOrphans(): Promise<number> {
+    return (await this.findOrphanKeys()).length;
   }
 
   private async expireStalePending(): Promise<void> {
@@ -169,14 +262,24 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
     for (const p of peers) {
       const last = handshakes[p.wgPublicKey] ?? 0;
       const online = last > 0 && now - last < HANDSHAKE_FRESH_S;
-      const next = online ? RouterHealth.ONLINE : RouterHealth.OFFLINE;
 
       // On lit l'état précédent pour n'émettre que sur la transition : sans
       // ça un routeur éteint réémettrait une alerte toutes les minutes.
       const before = await this.prisma.router.findUnique({
         where: { id: p.routerId },
-        select: { health: true, tenantId: true, identity: true, alias: true },
+        select: { health: true, tenantId: true, identity: true, alias: true, syncFailCount: true },
       });
+
+      // Handshake frais ≠ API RouterOS joignable : un routeur dont l'API timeout
+      // en boucle (syncFailCount au seuil) reste DEGRADED malgré le tunnel up, au
+      // lieu d'être faussement repassé ONLINE — ce qui le sortirait du DEGRADED et
+      // relancerait la boucle d'échecs du cron d'expiration.
+      const apiDown = (before?.syncFailCount ?? 0) >= DEGRADED_THRESHOLD;
+      const next = online
+        ? apiDown
+          ? RouterHealth.DEGRADED
+          : RouterHealth.ONLINE
+        : RouterHealth.OFFLINE;
 
       await this.prisma.router.update({
         where: { id: p.routerId },

@@ -1,0 +1,16 @@
+[Unit]
+# Template d'alerting déclenché par OnFailure= des unités de backup MikroLan
+# (exports RGPD, et réutilisable par toute unité oneshot de ce dossier).
+# %i vaut le nom de l'unité en échec (passé via OnFailure=...@%n.service).
+# Minimal et sans secret : journalise l'échec dans le journal système en priorité
+# `err` (visible via `journalctl -p err`, remonté par toute supervision du syslog)
+# ET ajoute une ligne horodatée dans le journal commun des backups. NE configure
+# AUCUN email/SMTP/webhook ici — brancher l'astreinte réelle : voir README,
+# section « Alerte sur échec ».
+Description=MikroLan — alerte échec backup (%i)
+Documentation=file:/opt/mikrolan2/backend/deploy/backup/README.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger -t mikrolan-backup -p daemon.err "ECHEC backup: unite=%i"
+ExecStart=/bin/sh -c '/usr/bin/printf "%%s ALERT backup-echec unit=%%s\n" "$(/usr/bin/date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)" "%i" >> /var/log/mikrolan-backup.log'

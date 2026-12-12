@@ -6,10 +6,13 @@ import {
   ManagementMode,
   Prisma,
   RouterLinkAuthMode,
+  RouterLinkStatus,
+  SessionStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { RadiusClientsSyncService } from './radius-clients-sync.service';
+import { AlertService } from '../alerting/alert.service';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { EventLogService } from '../events/event-log.service';
@@ -20,10 +23,16 @@ import {
   disableHotspotRadius,
   ensureHotspotUsesRadius,
   ensureRadiusClient,
+  ensureRadiusIncoming,
   hotspotProfileUsesRadius,
   profileNameForServer,
   HS_SERVER,
 } from '../../common/routeros/hotspot.ops';
+import {
+  RouterLinkMemberState,
+  assertTransition,
+  routerLinkMemberState,
+} from './router-link.state';
 
 /**
  * Dérive l'IP du serveur RADIUS (= gateway WireGuard, premier host du
@@ -46,6 +55,7 @@ const ROUTER_LINK_SELECT = {
   slug: true,
   status: true,
   authMode: true,
+  linkQuotaBytes: true,
   createdAt: true,
   updatedAt: true,
   routers: {
@@ -57,9 +67,32 @@ const ROUTER_LINK_SELECT = {
   },
 } satisfies Prisma.RouterLinkSelect;
 
-export type RouterLinkView = Prisma.RouterLinkGetPayload<{
+type RouterLinkRow = Prisma.RouterLinkGetPayload<{
   select: typeof ROUTER_LINK_SELECT;
 }>;
+
+/**
+ * Projection publique : `linkQuotaBytes` (BigInt, non sérialisable en JSON) est
+ * exposé en `linkQuotaMb` (Mo, entier). Null = quota partagé illimité.
+ */
+export type RouterLinkView = Omit<RouterLinkRow, 'linkQuotaBytes'> & {
+  linkQuotaMb: number | null;
+};
+
+const MB = 1024 * 1024;
+
+function bytesToMb(bytes: bigint | null): number | null {
+  return bytes == null ? null : Number(bytes / BigInt(MB));
+}
+
+function mbToBytes(mb: number | null): bigint | null {
+  return mb === null ? null : BigInt(mb) * BigInt(MB);
+}
+
+function toView(row: RouterLinkRow): RouterLinkView {
+  const { linkQuotaBytes, ...rest } = row;
+  return { ...rest, linkQuotaMb: bytesToMb(linkQuotaBytes) };
+}
 
 function slugify(name: string): string {
   return (
@@ -85,6 +118,7 @@ export class RouterLinkService {
     private readonly config: ConfigService<AppConfig, true>,
     private readonly subscriptions: SubscriptionsService,
     private readonly clientsSync: RadiusClientsSyncService,
+    private readonly alerts: AlertService,
   ) {}
 
   private wgServerIp(): string {
@@ -99,7 +133,12 @@ export class RouterLinkService {
   async createLink(
     tenantId: string,
     actorId: string,
-    dto: { name: string; authMode: RouterLinkAuthMode; routerIds: string[] },
+    dto: {
+      name: string;
+      authMode: RouterLinkAuthMode;
+      routerIds: string[];
+      linkQuotaMb?: number | null;
+    },
   ): Promise<RouterLinkView> {
     await this.subscriptions.assertRouterLinking(tenantId);
     const uniqueRouterIds = [...new Set(dto.routerIds)];
@@ -117,6 +156,7 @@ export class RouterLinkService {
         name: dto.name,
         slug,
         authMode: dto.authMode,
+        linkQuotaBytes: mbToBytes(dto.linkQuotaMb ?? null),
         routers: {
           create: uniqueRouterIds.map((routerId) => ({ tenantId, routerId })),
         },
@@ -131,15 +171,40 @@ export class RouterLinkService {
       { authMode: dto.authMode, routerIds: uniqueRouterIds },
       { tenantId, userId: actorId },
     );
-    return link;
+    return toView(link);
+  }
+
+  /** Renomme un lien (name + slug recalculé), tenant-scopé. N'affecte ni l'état RADIUS ni les membres. */
+  async renameLink(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    name: string,
+  ): Promise<RouterLinkView> {
+    await this.assertOwnLink(tenantId, id);
+    const slug = await this.uniqueSlug(tenantId, slugify(name));
+    await this.prisma.routerLink.updateMany({
+      where: { id, tenantId },
+      data: { name, slug },
+    });
+    await this.eventLog.success(
+      AuditAction.UPDATE,
+      'RouterLink',
+      id,
+      { op: 'rename', name },
+      { tenantId, userId: actorId },
+    );
+    return this.getLink(tenantId, id);
   }
 
   async listLinks(tenantId: string): Promise<RouterLinkView[]> {
-    return this.prisma.routerLink.findMany({
-      where: { tenantId },
+    const links = await this.prisma.routerLink.findMany({
+      // Les liens archivés (supprimés) sont masqués de la liste active.
+      where: { tenantId, status: { not: RouterLinkStatus.ARCHIVED } },
       select: ROUTER_LINK_SELECT,
       orderBy: { createdAt: 'desc' },
     });
+    return links.map(toView);
   }
 
   async getLink(tenantId: string, id: string): Promise<RouterLinkView> {
@@ -148,7 +213,66 @@ export class RouterLinkService {
       select: ROUTER_LINK_SELECT,
     });
     if (!link) throw this.linkNotFound();
-    return link;
+    return toView(link);
+  }
+
+  /**
+   * Définit (ou efface, null = illimité) le quota DATA partagé du lien, exprimé
+   * en Mo côté API et converti en octets. Tenant-scopé. L'enforcement se fait en
+   * authz RADIUS (radius.service) : la conso partagée = somme des octets de TOUS
+   * les vouchers du lien.
+   */
+  async setQuota(
+    tenantId: string,
+    actorId: string,
+    id: string,
+    linkQuotaMb: number | null,
+  ): Promise<RouterLinkView> {
+    await this.assertOwnLink(tenantId, id);
+    await this.prisma.routerLink.updateMany({
+      where: { id, tenantId },
+      data: { linkQuotaBytes: mbToBytes(linkQuotaMb) },
+    });
+    await this.eventLog.success(
+      AuditAction.UPDATE,
+      'RouterLink',
+      id,
+      { op: 'setQuota', linkQuotaMb },
+      { tenantId, userId: actorId },
+    );
+    return this.getLink(tenantId, id);
+  }
+
+  /**
+   * Conso partagée d'un lien (lecture) : octets cumulés de toutes les sessions de
+   * tous les vouchers du lien, quota partagé (si défini) et nombre de sessions
+   * ACTIVE. Agrégats SQL (pas de N+1). BigInt sérialisé en string. Tenant-scopé.
+   */
+  async getUsage(
+    tenantId: string,
+    id: string,
+  ): Promise<{ usedBytes: string; quotaBytes: string | null; activeSessions: number }> {
+    const link = await this.prisma.routerLink.findFirst({
+      where: { id, tenantId },
+      select: { linkQuotaBytes: true },
+    });
+    if (!link) throw this.linkNotFound();
+
+    const [agg, activeSessions] = await Promise.all([
+      this.prisma.session.aggregate({
+        where: { tenantId, voucher: { linkId: id } },
+        _sum: { bytesIn: true, bytesOut: true },
+      }),
+      this.prisma.session.count({
+        where: { tenantId, status: SessionStatus.ACTIVE, voucher: { linkId: id } },
+      }),
+    ]);
+    const usedBytes = (agg._sum.bytesIn ?? 0n) + (agg._sum.bytesOut ?? 0n);
+    return {
+      usedBytes: usedBytes.toString(),
+      quotaBytes: link.linkQuotaBytes?.toString() ?? null,
+      activeSessions,
+    };
   }
 
   async addMembers(
@@ -177,6 +301,19 @@ export class RouterLinkService {
       { op: 'addMembers', routerIds: uniqueRouterIds },
       { tenantId, userId: actorId },
     );
+
+    if (
+      link.authMode === RouterLinkAuthMode.RADIUS &&
+      link.status === RouterLinkStatus.ACTIVE
+    ) {
+      // Le NAS ajouté n'est pas encore provisionné (radiusReadyAt nul). En scope
+      // `member` (défaut), reconcile ne touche QUE les vouchers du nouveau membre
+      // (aucun pour l'instant) : les tickets déjà vendus sur les routeurs sains du
+      // lien restent distribuables. En scope `link` (kill-switch), l'ancien
+      // tout-ou-rien repasse tout le lien non-distribuable jusqu'à ré-activation.
+      await this.reconcileDistributable(id);
+    }
+
     return this.getLink(tenantId, id);
   }
 
@@ -186,7 +323,37 @@ export class RouterLinkService {
     id: string,
     routerId: string,
   ): Promise<RouterLinkView> {
-    await this.assertOwnLink(tenantId, id);
+    const link = await this.assertOwnLink(tenantId, id);
+    // Si le lien délègue au RADIUS et est actif, le NAS retiré doit être démantelé :
+    // couper use-radius sur le routeur (sinon il reste configuré pour un serveur qui
+    // ne le connaît plus) puis le retirer de clients.conf. Sans ça FreeRADIUS garde un
+    // NAS fantôme et les vouchers restent faussement distribuables.
+    const teardownRadius =
+      link.authMode === RouterLinkAuthMode.RADIUS &&
+      link.status === RouterLinkStatus.ACTIVE;
+    if (teardownRadius) {
+      const router = await this.prisma.router.findFirst({
+        where: { id: routerId, tenantId, deletedAt: null },
+        select: { mode: true },
+      });
+      if (router?.mode === ManagementMode.REMOTE) {
+        try {
+          await this.remote.run(routerId, async (c) => {
+            const profile = await profileNameForServer(c, HS_SERVER);
+            await disableHotspotRadius(c, profile);
+          });
+        } catch (err) {
+          this.logger.warn({
+            errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+            linkId: id,
+            routerId,
+            stage: 'removeMember',
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+
     await this.prisma.routerLinkMember.deleteMany({
       where: { linkId: id, tenantId, routerId },
     });
@@ -197,6 +364,14 @@ export class RouterLinkService {
       { op: 'removeMember', routerId },
       { tenantId, userId: actorId },
     );
+
+    if (teardownRadius) {
+      // clients.conf ne lit plus ce NAS (membre supprimé) ; recalcule la
+      // distribuabilité des vouchers sur les membres restants.
+      const pushed = await this.syncRadiusClients(id, 'deactivate');
+      await this.reconcileDistributable(id, pushed);
+    }
+
     return this.getLink(tenantId, id);
   }
 
@@ -280,13 +455,38 @@ export class RouterLinkService {
     );
   }
 
+  /**
+   * Suppression d'un lien = archivage (soft-delete). Si le lien est encore RADIUS
+   * (délégation active), on démantèle d'abord proprement sur les routeurs
+   * (use-radius=no + retrait de clients.conf, idempotent) puis on passe le lien en
+   * ARCHIVED → il disparaît de la liste. Les vouchers conservent leur linkId pour
+   * l'historique/compta ; ils deviennent non distribuables (via deactivateLink).
+   */
+  async archive(tenantId: string, actorId: string, id: string): Promise<void> {
+    const link = await this.assertOwnLink(tenantId, id);
+    if (link.authMode === RouterLinkAuthMode.RADIUS) {
+      await this.deactivateLink(id);
+    }
+    await this.prisma.routerLink.update({
+      where: { id },
+      data: { status: RouterLinkStatus.ARCHIVED },
+    });
+    await this.eventLog.success(
+      AuditAction.DELETE,
+      'RouterLink',
+      id,
+      { op: 'archive' },
+      { tenantId, userId: actorId },
+    );
+  }
+
   private async assertOwnLink(
     tenantId: string,
     id: string,
-  ): Promise<{ id: string; authMode: RouterLinkAuthMode }> {
+  ): Promise<{ id: string; authMode: RouterLinkAuthMode; status: RouterLinkStatus }> {
     const link = await this.prisma.routerLink.findFirst({
       where: { id, tenantId },
-      select: { id: true, authMode: true },
+      select: { id: true, authMode: true, status: true },
     });
     if (!link) throw this.linkNotFound();
     return link;
@@ -388,7 +588,12 @@ export class RouterLinkService {
 
     const members = await this.prisma.routerLinkMember.findMany({
       where: { linkId },
-      select: { id: true, routerId: true, router: { select: { mode: true } } },
+      select: {
+        id: true,
+        routerId: true,
+        radiusReadyAt: true,
+        router: { select: { mode: true } },
+      },
     });
 
     const server = this.wgServerIp();
@@ -404,42 +609,68 @@ export class RouterLinkService {
         });
         continue;
       }
-      try {
-        const secret = await this.ensureRouterSecret(member.routerId);
-        const ready = await this.remote.run(member.routerId, async (c) => {
-          await ensureRadiusClient(c, { server, secret });
-          const profile = await profileNameForServer(c, HS_SERVER);
-          await ensureHotspotUsesRadius(c, profile, { interimUpdate });
-          return hotspotProfileUsesRadius(c, profile);
-        });
-        if (!ready) {
-          throw new Error('use-radius non confirmé sur le profil hotspot');
-        }
-        await this.prisma.routerLinkMember.update({
-          where: { id: member.id },
-          data: { radiusReadyAt: new Date() },
-        });
-      } catch (err) {
-        // Échec per-routeur : on log et on continue, sans casser les autres.
-        this.logger.error({
-          errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
-          linkId,
-          routerId: member.routerId,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        await this.eventLog.warning(AuditAction.UPDATE, 'RouterLinkMember', member.id, {
-          routerId: member.routerId,
-          linkId,
-          errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
-        });
-      }
+      await this.provisionMember(linkId, member, { server, interimUpdate });
     }
 
     // Enrôle les NAS (radiusReadyAt) côté FreeRADIUS : écrit clients.conf + reload.
     // Sans ça, FreeRADIUS rejette les Access-Request avant d'appeler l'API.
-    await this.syncRadiusClients(linkId, 'activate');
+    const pushed = await this.syncRadiusClients(linkId, 'activate');
 
-    return this.reconcileDistributable(linkId);
+    // Fail-closed : si clients.conf n'a pas été poussé, les NAS sont inconnus de
+    // FreeRADIUS. On NE rend PAS les vouchers distribuables (tickets vendus mais
+    // inutilisables). Un resync ultérieur rétablira la distribuabilité.
+    return this.reconcileDistributable(linkId, pushed);
+  }
+
+  /**
+   * Provisionne UN membre REMOTE : pose le client RADIUS (→ serveur WG), passe
+   * son profil hotspot en use-radius, confirme, puis marque `radiusReadyAt`.
+   * Échec isolé (log + audit warning, jamais de secret), renvoie false sans
+   * lever — l'appelant (activateLink boucle, cron de retry) ne doit pas casser
+   * le traitement des autres membres. Le contexte RADIUS est passé par
+   * l'appelant (dérivé une seule fois par passe).
+   */
+  async provisionMember(
+    linkId: string,
+    member: { id: string; routerId: string; radiusReadyAt: Date | null },
+    ctx: { server: string; interimUpdate: string },
+  ): Promise<boolean> {
+    try {
+      const secret = await this.ensureRouterSecret(member.routerId);
+      const ready = await this.remote.run(member.routerId, async (c) => {
+        await ensureRadiusClient(c, { server: ctx.server, secret });
+        // CoA entrant : sans `/radius incoming accept=yes`, le routeur ignore les
+        // Disconnect émis par le VPS → déconnexion active inopérante.
+        await ensureRadiusIncoming(c);
+        const profile = await profileNameForServer(c, HS_SERVER);
+        await ensureHotspotUsesRadius(c, profile, { interimUpdate: ctx.interimUpdate });
+        return hotspotProfileUsesRadius(c, profile);
+      });
+      if (!ready) {
+        throw new Error('use-radius non confirmé sur le profil hotspot');
+      }
+      await this.markMemberRadius(member.id, member.radiusReadyAt, true);
+      return true;
+    } catch (err) {
+      // Échec per-routeur : on log et on continue, sans casser les autres.
+      this.logger.error({
+        errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+        linkId,
+        routerId: member.routerId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      await this.eventLog.warning(AuditAction.UPDATE, 'RouterLinkMember', member.id, {
+        routerId: member.routerId,
+        linkId,
+        errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+      });
+      return false;
+    }
+  }
+
+  /** Contexte RADIUS (serveur WG + intervalle interim) dérivé une fois par passe. */
+  radiusProvisionContext(): { server: string; interimUpdate: string } {
+    return { server: this.wgServerIp(), interimUpdate: this.interimUpdate() };
   }
 
   /**
@@ -449,7 +680,12 @@ export class RouterLinkService {
   async deactivateLink(linkId: string): Promise<void> {
     const members = await this.prisma.routerLinkMember.findMany({
       where: { linkId },
-      select: { id: true, routerId: true, router: { select: { mode: true } } },
+      select: {
+        id: true,
+        routerId: true,
+        radiusReadyAt: true,
+        router: { select: { mode: true } },
+      },
     });
     for (const member of members) {
       if (member.router.mode === ManagementMode.REMOTE) {
@@ -468,10 +704,7 @@ export class RouterLinkService {
           });
         }
       }
-      await this.prisma.routerLinkMember.update({
-        where: { id: member.id },
-        data: { radiusReadyAt: null },
-      });
+      await this.markMemberRadius(member.id, member.radiusReadyAt, false);
     }
     await this.prisma.voucher.updateMany({
       where: { linkId },
@@ -483,40 +716,109 @@ export class RouterLinkService {
   }
 
   /**
-   * Pousse clients.conf vers FreeRADIUS. Échec NON bloquant : la base reste la
-   * source de vérité, un resync peut être rejoué. On log l'erreur (jamais le secret).
+   * Transition gardée de l'état d'onboarding RADIUS d'un membre. Centralise les
+   * écritures de `radiusReadyAt` : dérive l'état courant, vérifie que la cible est
+   * atteignable (table de transitions), puis persiste. N'est appelé que dans un
+   * contexte RADIUS (activateLink/deactivateLink), d'où authMode=RADIUS.
    */
-  private async syncRadiusClients(linkId: string, stage: 'activate' | 'deactivate'): Promise<void> {
+  private async markMemberRadius(
+    memberId: string,
+    currentReadyAt: Date | null,
+    ready: boolean,
+  ): Promise<void> {
+    const from = routerLinkMemberState(RouterLinkAuthMode.RADIUS, currentReadyAt);
+    const to = ready ? RouterLinkMemberState.READY : RouterLinkMemberState.PENDING;
+    assertTransition(from, to);
+    await this.prisma.routerLinkMember.update({
+      where: { id: memberId },
+      data: { radiusReadyAt: ready ? new Date() : null },
+    });
+  }
+
+  /**
+   * Pousse clients.conf vers FreeRADIUS. Échec NON bloquant pour les autres étapes
+   * (la base reste la source de vérité, un resync peut être rejoué), mais on
+   * retourne false pour que l'appelant garde les vouchers non distribuables.
+   * On log l'erreur (jamais le secret).
+   */
+  private async syncRadiusClients(
+    linkId: string,
+    stage: 'activate' | 'deactivate',
+  ): Promise<boolean> {
     try {
       await this.clientsSync.sync();
+      return true;
     } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
       this.logger.error({
         errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
         linkId,
         stage: `${stage}:clients-sync`,
-        error: err instanceof Error ? err.message : String(err),
+        error,
       });
+      // Push clients.conf non appliqué : FreeRADIUS ne verra pas l'état attendu
+      // des NAS. Alerte l'exploitant (dédupliquée par lien+étape).
+      void this.alerts.emit(
+        `radius.sync-failed:${linkId}:${stage}`,
+        'RADIUS sync échoué',
+        `Le push clients.conf a échoué (lien ${linkId}, étape ${stage}). Les NAS concernés peuvent être inconnus de FreeRADIUS.`,
+        { linkId, stage, error },
+      );
+      return false;
     }
   }
 
   /**
-   * Distribuabilité = tous les membres radiusReady. Met à jour le flag
-   * dénormalisé sur les vouchers du lien dans les deux sens.
+   * Distribuabilité par routeur ÉMETTEUR (scope `member`, défaut) : un voucher
+   * est distribuable si son propre routeur émetteur est READY (radiusReadyAt non
+   * nul) et que le push clients.conf a réussi. Un membre PENDING n'affecte que
+   * SES vouchers — un routeur hors ligne ne casse plus la vente des routeurs
+   * sains du même lien (cf. CLAUDE.md « per-router, one failure doesn't cascade »).
+   *
+   * Scope `link` (kill-switch `RADIUS_DISTRIBUTABLE_SCOPE=link`) : ancien
+   * comportement tout-ou-rien, conservé comme secours sans redéploiement.
+   *
+   * `where` toujours borné par `linkId` (anti-IDOR : Voucher est hors tenant-middleware).
    */
   private async reconcileDistributable(
     linkId: string,
+    radiusPushed = true,
   ): Promise<{ total: number; ready: number }> {
-    const [total, ready] = await Promise.all([
-      this.prisma.routerLinkMember.count({ where: { linkId } }),
-      this.prisma.routerLinkMember.count({
-        where: { linkId, radiusReadyAt: { not: null } },
-      }),
-    ]);
-    const allReady = total > 0 && total === ready;
-    await this.prisma.voucher.updateMany({
+    const members = await this.prisma.routerLinkMember.findMany({
       where: { linkId },
-      data: { radiusDistributable: allReady },
+      select: { routerId: true, radiusReadyAt: true },
     });
+    const total = members.length;
+    const readyRouterIds = members
+      .filter((m) => m.radiusReadyAt !== null)
+      .map((m) => m.routerId);
+    const ready = readyRouterIds.length;
+    const pendingRouterIds = members
+      .filter((m) => m.radiusReadyAt === null)
+      .map((m) => m.routerId);
+
+    if (this.config.get('RADIUS_DISTRIBUTABLE_SCOPE', { infer: true }) === 'link') {
+      const allReady = radiusPushed && total > 0 && total === ready;
+      await this.prisma.voucher.updateMany({
+        where: { linkId },
+        data: { radiusDistributable: allReady },
+      });
+      return { total, ready };
+    }
+
+    // Membres READY : distribuables si le push a réussi. Membres PENDING : jamais.
+    if (readyRouterIds.length) {
+      await this.prisma.voucher.updateMany({
+        where: { linkId, routerId: { in: readyRouterIds } },
+        data: { radiusDistributable: radiusPushed },
+      });
+    }
+    if (pendingRouterIds.length) {
+      await this.prisma.voucher.updateMany({
+        where: { linkId, routerId: { in: pendingRouterIds } },
+        data: { radiusDistributable: false },
+      });
+    }
     return { total, ready };
   }
 
@@ -535,10 +837,29 @@ export class RouterLinkService {
       return this.crypto.decrypt(router.radiusSecretEncrypted);
     }
     const secret = randomBytes(24).toString('base64url');
-    await this.prisma.router.update({
-      where: { id: routerId },
+    // CAS : ne poser le secret que s'il est ENCORE nul. Deux activateLink
+    // concurrents (deux liens partageant ce routeur) ne doivent pas générer deux
+    // secrets divergents — sinon celui poussé sur le MikroTik peut différer de la
+    // base (et de clients.conf), et l'authentification RADIUS casse.
+    const written = await this.prisma.router.updateMany({
+      where: { id: routerId, radiusSecretEncrypted: null },
       data: { radiusSecretEncrypted: this.crypto.encrypt(secret) },
     });
+    if (written.count === 0) {
+      // Un concurrent a posé le secret entre le read et le write : on adopte le sien.
+      const winner = await this.prisma.router.findFirst({
+        where: { id: routerId },
+        select: { radiusSecretEncrypted: true },
+      });
+      if (winner?.radiusSecretEncrypted) {
+        return this.crypto.decrypt(winner.radiusSecretEncrypted);
+      }
+      throw new BusinessException(
+        HttpStatus.NOT_FOUND,
+        ErrorCode.ROUTER_NOT_FOUND,
+        'Routeur introuvable — il a peut-être été supprimé.',
+      );
+    }
     this.logger.log({
       event: 'radius.router_secret_generated',
       routerId,

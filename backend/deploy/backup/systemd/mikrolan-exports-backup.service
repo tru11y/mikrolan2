@@ -1,0 +1,14 @@
+[Unit]
+Description=MikroLan — sync hors-site des exports RGPD vers S3
+Documentation=file:/opt/mikrolan2/backend/deploy/backup/README.md
+# Échec du sync (exit != 0) → alerte : journal err + ligne dans mikrolan-backup.log.
+OnFailure=mikrolan-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+# Les exports sont chiffrés au repos et appartiennent à mikrolan ; root pour lire le
+# profil AWS `backup` (/home/ubuntu/.aws, lisible par root uniquement).
+User=root
+ExecStart=/usr/local/sbin/mikrolan-exports-backup
+Nice=10
+IOSchedulingClass=idle

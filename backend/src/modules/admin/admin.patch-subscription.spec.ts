@@ -16,7 +16,10 @@ function buildService() {
     {} as any,
     { get: jest.fn(), set: jest.fn(), del: jest.fn() } as any,
     {} as any,
+    {} as any,
+    {} as any,
     makeEventLogStub() as any,
+    {} as any,
   );
 }
 

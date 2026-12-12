@@ -310,14 +310,19 @@ export class SaspayService {
         return { handled: true, reason: 'missing_reference' };
       }
 
-      // Défense en profondeur : un montant encaissé inférieur à celui demandé
-      // (ou une autre devise) ne doit jamais activer l'abonnement.
+      // Défense en profondeur : on exige une confirmation POSITIVE du règlement.
+      // Un payload sans montant/devise lisible (ou un montant insuffisant, ou une
+      // autre devise) ne doit jamais activer l'abonnement — fail-closed.
+      const currencyOk =
+        !!data.currency &&
+        data.currency.toUpperCase() === intent.currency.toUpperCase();
       if (
-        (amountCharged !== null && amountCharged < intent.amountRequested) ||
-        (data.currency && data.currency.toUpperCase() !== intent.currency.toUpperCase())
+        amountCharged === null ||
+        amountCharged < intent.amountRequested ||
+        !currencyOk
       ) {
         this.logger.error(
-          `SasPay success amount/currency mismatch (intentId=${intent.id} requested=${intent.amountRequested} charged=${amountCharged})`,
+          `SasPay success amount/currency check failed (intentId=${intent.id} requested=${intent.amountRequested} charged=${amountCharged} currency=${data.currency ?? 'none'})`,
         );
         return { handled: true, reason: 'amount_mismatch' };
       }

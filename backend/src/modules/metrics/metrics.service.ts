@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { SessionStatus, VoucherStatus } from '@prisma/client';
+import {
+  PaymentIntentStatus,
+  RemotePeerStatus,
+  RouterLinkStatus,
+  SessionStatus,
+  VoucherStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RevenueService, type RevenueDataQuality } from '../revenue/revenue.service';
 import { getTenantContext } from '../../common/context/tenant-context';
@@ -53,6 +59,30 @@ export interface MetricsSummary {
   invalidSourceCount: number;
   dataQuality: RevenueDataQuality;
 }
+
+/**
+ * Santé opérationnelle (pull-based) des chemins critiques récemment déployés
+ * (onboarding RADIUS, paiements SasPay, tunnel WSS 443). Tenant-scopé comme le
+ * reste du module metrics — chaque champ = un compteur d'états de panne
+ * potentiels, interrogeable à la demande (aucune mutation, aucun push ailleurs).
+ */
+export interface OperationalHealth {
+  // Liens RADIUS ACTIVE entièrement provisionnés (tous les NAS membres ont
+  // radiusReadyAt), mais portant encore ≥1 voucher radiusDistributable=false :
+  // divergence entre l'état clients.conf attendu et le flag dénormalisé.
+  radiusProvisioningDivergence: number;
+  // PaymentIntent PENDING depuis > 15 min : paiement SasPay potentiellement
+  // bloqué (checkout jamais aboutie ou webhook de succès jamais reçu).
+  stalePendingPayments: number;
+  // Sessions de tunnel WSS 443 ouvertes (connectées, non fermées, non expirées).
+  activeTunnelSessions: number;
+  // Peers WireGuard provisionnés et non révoqués.
+  activeRemotePeers: number;
+  calculatedAt: string;
+}
+
+/** Un paiement SasPay encore PENDING au-delà de ce délai est considéré potentiellement bloqué. */
+const STALE_PAYMENT_MS = 15 * 60 * 1000;
 
 // A LOCAL router's Session rows only get reconciled when the app polls it
 // over the LAN (no server→router push possible on a private network) — a
@@ -153,6 +183,66 @@ export class MetricsService {
       unknownSalesCount: current.unknownSalesCount,
       invalidSourceCount: current.invalidSourceCount,
       dataQuality: current.dataQuality,
+    };
+  }
+
+  /**
+   * Indicateurs de santé opérationnelle du tenant courant. Read-only : chaque
+   * compteur est une requête d'agrégat isolée, exécutées en parallèle.
+   */
+  async health(): Promise<OperationalHealth> {
+    const ctx = getTenantContext();
+    if (!ctx) throw new Error('Contexte tenant manquant');
+    const tenantId = ctx.tenantId;
+
+    const stalePaymentsBefore = new Date(Date.now() - STALE_PAYMENT_MS);
+    const now = new Date();
+
+    const [
+      radiusProvisioningDivergence,
+      stalePendingPayments,
+      activeTunnelSessions,
+      activeRemotePeers,
+    ] = await Promise.all([
+      // Santé provisioning : liens ACTIVE dont TOUS les membres sont prêts
+      // (radiusReadyAt non null, ≥1 membre) mais qui portent ≥1 voucher non
+      // distribuable → push clients.conf manqué (le cas « montée » que le cron de
+      // réconciliation répare). Sous scope `member`, les liens partiels ont des
+      // vouchers PENDING légitimement false, exclus ici par `every ready`.
+      this.prisma.routerLink.count({
+        where: {
+          tenantId,
+          status: RouterLinkStatus.ACTIVE,
+          routers: { some: {}, every: { radiusReadyAt: { not: null } } },
+          vouchers: { some: { radiusDistributable: false } },
+        },
+      }),
+      this.prisma.paymentIntent.count({
+        where: {
+          tenantId,
+          status: PaymentIntentStatus.PENDING,
+          createdAt: { lt: stalePaymentsBefore },
+        },
+      }),
+      this.prisma.remoteTunnelSession.count({
+        where: {
+          tenantId,
+          connectedAt: { not: null },
+          closedAt: null,
+          expiresAt: { gt: now },
+        },
+      }),
+      this.prisma.remotePeer.count({
+        where: { tenantId, status: RemotePeerStatus.ACTIVE, revokedAt: null },
+      }),
+    ]);
+
+    return {
+      radiusProvisioningDivergence,
+      stalePendingPayments,
+      activeTunnelSessions,
+      activeRemotePeers,
+      calculatedAt: now.toISOString(),
     };
   }
 

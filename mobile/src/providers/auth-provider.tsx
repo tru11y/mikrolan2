@@ -28,7 +28,7 @@ import {
 } from '@/src/lib/api';
 import { deleteLocalCredentials } from '@/src/lib/router-credentials';
 import { clearSeenNotifications } from '@/src/providers/push-notifications-provider';
-import { fetchProfileWithRetry, isTransientError } from '@/src/lib/authRestore';
+import { fetchProfileWithRetry, bootstrapRestoreAction, shouldPurgeOnReconnect } from '@/src/lib/authRestore';
 import { callWithDeadline } from '@/src/lib/hardTimeout';
 import NetInfo from '@react-native-community/netinfo';
 
@@ -169,7 +169,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         );
       } catch (e) {
         reportSilent('auth.restore-session', e);
-        if (isTransientError(e)) {
+        if (bootstrapRestoreAction(e) === 'retry-pending') {
           // Réseau coupé ou serveur indisponible : on garde les jetons et on retentera au retour du réseau.
           // On expose aussi un échec explicite pour offrir un bouton Réessayer
           // plutôt qu'un spinner infini quand le réseau du téléphone fonctionne.
@@ -211,7 +211,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           setBootFailed(false);
         })
         .catch(async (e) => {
-          if (isTransientError(e) || !active) return;
+          if (!shouldPurgeOnReconnect(e, active)) return;
           await clearAuthTokens();
           if (active) setRestorePending(false);
         });

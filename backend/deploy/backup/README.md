@@ -99,6 +99,130 @@ sudo systemctl start mikrolan-restore-verify.service && tail -n3 /var/log/mikrol
 Alerting : faire remonter tout `RESTORE-VERIFY FAIL` du log (ou un `OnFailure=`
 systemd) vers le canal d'astreinte.
 
+## RGPD exports offsite backup
+
+Les exports RGPD sont écrits sur le VPS dans `/var/lib/mikrolan/exports`
+(`tenant-*.json.enc`, **chiffrés au repos**). Ils sont la seule trace légale d'un tenant
+purgé pendant la rétention (90 j) et ne font **pas** partie du dump Postgres → perte totale
+si le disque meurt. **`mikrolan-exports-backup.sh`** les synchronise chaque nuit vers
+`s3://mikrolan-backups/exports/`.
+
+Le sync se fait **sans `--delete`** : le remote conserve les exports même après la purge
+locale par rétention. Dossier **absent** = anomalie d'infra → `ERROR … dir_missing … s3=FAIL`
++ exit non nul (pas de `mark_success` : la sentinelle vieillit et le staleness-check finit
+par alerter) ; dossier **vide** (pas encore d'export) = succès légitime, sentinelle écrite ;
+échec `aws` → `S3 FAIL … s3=FAIL` + exit non nul. Journal commun :
+`/var/log/mikrolan-backup.log` ; la ligne finale d'un run
+réussi finit par **`s3=OK`** (`OK exports-backup … s3=OK`), comme le backup Postgres.
+
+Lancé par le timer systemd `mikrolan-exports-backup.timer` (service oneshot `User=root`,
+nécessaire pour lire le profil AWS `backup`), chaque nuit **03:30 UTC** — décalé du backup
+Postgres (03:00) pour ne pas chevaucher.
+
+Installation sur le VPS (une fois, root) :
+
+```bash
+sudo install -o root -g root -m 0750 backend/deploy/backup/mikrolan-exports-backup.sh \
+  /usr/local/sbin/mikrolan-exports-backup
+sudo install -D -m 644 systemd/mikrolan-exports-backup.service /etc/systemd/system/mikrolan-exports-backup.service
+sudo install -D -m 644 systemd/mikrolan-exports-backup.timer   /etc/systemd/system/mikrolan-exports-backup.timer
+# Unité d'alerte déclenchée par OnFailure= du service exports (template @, réutilisable).
+sudo install -D -m 644 'systemd/mikrolan-backup-alert@.service' '/etc/systemd/system/mikrolan-backup-alert@.service'
+sudo systemctl daemon-reload
+sudo systemctl enable --now mikrolan-exports-backup.timer
+# Vérifier : échéance planifiée + premier run manuel
+systemctl list-timers mikrolan-exports-backup.timer
+sudo systemctl start mikrolan-exports-backup.service && tail -n3 /var/log/mikrolan-backup.log
+```
+
+Vérifier que les exports sont bien hors site :
+
+```bash
+aws s3 ls --profile backup s3://mikrolan-backups/exports/
+```
+
+Les fichiers sont **déjà chiffrés au repos** côté application : S3 stocke du chiffré.
+L'utilisateur IAM a besoin de `s3:PutObject`, `s3:GetObject` et `s3:ListBucket` sur
+`mikrolan-backups`. Ne pas appliquer de règle de cycle de vie supprimant le préfixe
+`exports/` : ces fichiers doivent survivre à la purge locale.
+
+### Alerte sur échec
+
+Sans alerte, un `aws s3 sync` qui échoue chaque nuit resterait invisible pendant des
+semaines (seule trace : une ligne dans un fichier log que personne ne lit). Le service
+`mikrolan-exports-backup.service` déclare donc :
+
+```ini
+OnFailure=mikrolan-backup-alert@%n.service
+```
+
+Quand le script sort en code non nul (échec réel du sync, ou **dossier export absent** =
+anomalie d'infra), systemd lance le template **`mikrolan-backup-alert@.service`**
+(`%i` = nom de l'unité en échec). Ce template est **minimal et sans secret** : il
+
+1. journalise l'échec en priorité `err` (`logger -p daemon.err`), visible via
+   `journalctl -p err` et remonté par toute supervision du syslog ;
+2. ajoute une ligne horodatée `… ALERT backup-echec unit=…` dans
+   `/var/log/mikrolan-backup.log`.
+
+Il ne configure **aucun** email/SMTP/webhook (pas de secret dans le repo). Pour une vraie
+astreinte, ajouter un `ExecStart=` au template (mail via `sendmail`/Brevo, webhook Slack via
+`curl`), en gardant les secrets hors repo (`EnvironmentFile=` pointant un fichier gitignoré
+sur l'hôte). Le template est réutilisable par toute autre unité oneshot de ce dossier (même
+ligne `OnFailure=`).
+
+Vérifier / surveiller :
+
+```bash
+# Dernier résultat de chaque run (doit finir par s3=OK) :
+grep 's3=' /var/log/mikrolan-backup.log | tail -5
+# Échecs journalisés par l'alerte :
+journalctl -u 'mikrolan-backup-alert@*' -p err --no-pager
+# Simuler un échec pour vérifier le câblage OnFailure (droits S3 cassés p.ex.) :
+sudo systemctl start mikrolan-exports-backup.service
+journalctl -u 'mikrolan-backup-alert@*' -n5 --no-pager
+```
+
+**En cas de `s3=FAIL` / alerte :** la copie hors site est manquante (les exports locaux
+restent présents, mais plus de redondance). Vérifier les identifiants et droits IAM du
+profil `backup`, la connectivité S3, puis relancer `sudo systemctl start
+mikrolan-exports-backup.service` et confirmer un `s3=OK` dans le log.
+
+### Alerte si le backup est périmé (timer cassé / jamais lancé)
+
+L'`OnFailure=` ci-dessus ne se déclenche **que si le job tourne et échoue**. Si le timer
+est désactivé, cassé, ou que la machine n'allume plus le job, aucune alerte ne part alors
+que la copie hors-site se périme en silence. Un check side-car comble ce trou :
+
+- `mikrolan-exports-backup.sh` touche une **sentinelle de succès**
+  `/var/lib/mikrolan/backup-state/exports-backup.success` à chaque run réussi (dossier
+  vide compris, mais **jamais** si le dossier export est absent) — son `mtime` = date du
+  dernier succès.
+- `mikrolan-backup-staleness-check.sh`, lancé **chaque heure**, lit ce `mtime`. Si la
+  sentinelle est absente ou plus vieille que `MAX_AGE_HOURS` (défaut **26 h** : cadence
+  quotidienne 03:30 + marge), il sort en code non nul → `OnFailure=` relaie l'alerte par
+  le **même** `mikrolan-backup-alert@.service` (journal `err` + ligne
+  `STALE exports-backup … backup-stale=FAIL` dans `/var/log/mikrolan-backup.log`). Il
+  n'interroge **pas** S3 (l'IAM `backup` est write-only) : le `mtime` local fait foi.
+
+Installation sur le VPS (une fois, root) :
+
+```bash
+sudo install -o root -g root -m 0750 backend/deploy/backup/mikrolan-backup-staleness-check.sh \
+  /usr/local/sbin/mikrolan-backup-staleness-check
+sudo install -D -m 644 systemd/mikrolan-backup-staleness-check.service /etc/systemd/system/mikrolan-backup-staleness-check.service
+sudo install -D -m 644 systemd/mikrolan-backup-staleness-check.timer   /etc/systemd/system/mikrolan-backup-staleness-check.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now mikrolan-backup-staleness-check.timer
+# Vérifier : échéance planifiée + premier run manuel (doit finir par backup-stale=OK)
+systemctl list-timers mikrolan-backup-staleness-check.timer
+sudo systemctl start mikrolan-backup-staleness-check.service && tail -n3 /var/log/mikrolan-backup.log
+```
+
+> Prérequis : réinstaller `mikrolan-exports-backup` (version qui écrit la sentinelle) et
+> le laisser réussir une fois, sinon le premier check alerte (sentinelle absente — c'est
+> le comportement voulu). Seuil ajustable via `MIKROLAN_BACKUP_MAX_AGE_HOURS`.
+
 ## RPO : passer de 24 h à quelques minutes (PITR) — à appliquer en prod
 
 La sauvegarde actuelle est **quotidienne** → RPO ≈ 24 h (jusqu'à une journée de

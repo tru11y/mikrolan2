@@ -66,6 +66,12 @@ const envSchema = z.object({
   // URL publique annoncée au client mobile pour la connexion WSS-mux.
   REMOTE_TUNNEL_URL: z.string().default('wss://vpn.mikrolan.net/remote-tunnel'),
 
+  // ─── Export RGPD (snapshot chiffré d'un tenant avant purge) ──
+  // Dossier durable, hors base, où RgpdExportService écrit les .json.enc (+ sidecar
+  // .sha256), purgés par RgpdRetentionCron. En prod, pointer vers le volume dédié
+  // via l'env (ex. /var/lib/mikrolan/exports) ; défaut relatif writable pour dev/test.
+  TENANT_EXPORT_DIR: z.string().min(1).default('./exports'),
+
   // ─── Observability (optional — disabled if blank) ──
   SENTRY_DSN: z.string().default(''),
 
@@ -76,6 +82,15 @@ const envSchema = z.object({
   SMTP_PASS: z.string().default(''),
   SMTP_FROM: z.string().default('MikroLan <noreply@mikrolan.net>'),
   ALERT_EMAIL: z.string().email().or(z.literal('')).default(''),
+  // Seuil d'alerte (horaire) sur le backlog de peers WireGuard orphelins
+  // restants sur l'interface. Devrait rester à 0 (la boucle de réconciliation
+  // les purge en continu) ; au-delà, une alerte est émise sur ALERT_EMAIL.
+  WG_ORPHAN_ALERT_THRESHOLD: z.coerce.number().int().min(0).default(5),
+  // Âge max (jours) de l'export RGPD le plus récent avant alerte. Détecte une
+  // panne silencieuse du sous-système d'export (dossier présent mais plus aucun
+  // export généré alors que des tenants actifs existent). Lecture seule : ne
+  // purge rien (voir RgpdRetentionCron).
+  RGPD_EXPORT_MAX_AGE_DAYS: z.coerce.number().int().positive().default(7),
 
   // ─── APK releases — S3 privé (désactivé si bucket ou région vide) ──
   // Credentials : chaîne par défaut AWS (AWS_ACCESS_KEY_ID/… ou profil).
@@ -130,24 +145,58 @@ const envSchema = z.object({
   // garde fail-closed (aucun token accepté). En prod avec RADIUS_ENABLED : obligatoire.
   RADIUS_INTERNAL_TOKEN: z.string().default(''),
   // Change of Authorization (RFC 5176) : déconnexion active d'un voucher sur
-  // tous ses NAS. OFF par défaut (no-op loggé) tant que l'infra radclient /
-  // le secret CoA ne sont pas déployés.
+  // tous ses NAS. OFF par défaut : le CoA est INEFFICACE sur le hotspot MikroTik
+  // (RouterOS répond Disconnect-NAK / Error-Cause 406 Unsupported-Extension,
+  // testé 2× en prod) — la coupure réelle passe par l'API RouterOS
+  // (RADIUS_ACTIVE_DISCONNECT_ENABLED). Le flag et le code CoA sont conservés en
+  // best-effort pour du matériel futur compatible CoA.
   RADIUS_COA_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  RADIUS_COA_SECRET: z.string().default(''),
+  // Coupure active d'une session hotspot via l'API RouterOS
+  // (/ip/hotspot/active/remove) quand le quota est épuisé. Mécanisme PRINCIPAL
+  // (le CoA RADIUS est une impasse : RouterOS hotspot renvoie toujours
+  // Disconnect-NAK / Error-Cause 406). Indépendant de RADIUS_COA_ENABLED :
+  // fonctionne même CoA off. ON par défaut ; flag de désactivation d'urgence.
+  RADIUS_ACTIVE_DISCONNECT_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
   // Acct-Interim-Interval renvoyé au NAS (secondes) : cadence des comptes
   // intermédiaires qui alimentent le quota partagé.
   RADIUS_INTERIM_INTERVAL: z.coerce.number().int().positive().default(30),
   // Au-delà de ce délai sans Interim/Stop, le cron ferme une session ACTIVE
   // (NAS injoignable, Stop perdu). Aligné sur le seuil handshake WireGuard.
   RADIUS_SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(150),
+  // Portée de la distribuabilité RADIUS. `member` (défaut) : un voucher est
+  // distribuable si SON routeur émetteur est provisionné (un routeur hors ligne
+  // n'affecte que ses propres tickets). `link` : ancien comportement tout-ou-rien
+  // (tout le lien bloqué si un membre est PENDING) — kill-switch de secours.
+  RADIUS_DISTRIBUTABLE_SCOPE: z.enum(['member', 'link']).default('member'),
+  // Accusé d'application de clients.conf. false (défaut) : sync() retourne dès que
+  // le spool est écrit (comportement historique, compatible avec un wrapper root
+  // qui n'écrit pas encore d'ack). true : sync() attend que le wrapper root ait
+  // écrit un ack (hash du contenu appliqué) APRÈS un reload FreeRADIUS réussi, avec
+  // timeout borné — fail-closed si l'application échoue ou n'est pas confirmée.
+  // Ne passer à true qu'une fois le nouveau wrapper déployé sur le VPS.
+  RADIUS_SYNC_ACK: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
 
 const PLACEHOLDER_JWT = /change-me|changeme|secret-?key|example/i;
+
+// Entropie manifestement nulle : un seul caractère répété (« aaaa… », « 0000… »)
+// ou un motif court répété (« abababab », « 0101… »). Ne rejette pas une vraie
+// clé aléatoire, qui a de nombreux caractères distincts.
+function isTrivialSecret(value: string): boolean {
+  if (new Set(value).size <= 2) return true;
+  return /^(.{1,4}?)\1+$/.test(value);
+}
 
 export function validateEnv(raw: Record<string, unknown>): AppConfig {
   const parsed = envSchema.safeParse(raw);
@@ -161,15 +210,23 @@ export function validateEnv(raw: Record<string, unknown>): AppConfig {
     const problems: string[] = [];
     if (PLACEHOLDER_JWT.test(parsed.data.JWT_ACCESS_SECRET)) {
       problems.push("JWT_ACCESS_SECRET est une valeur d'exemple");
+    } else if (isTrivialSecret(parsed.data.JWT_ACCESS_SECRET)) {
+      problems.push('JWT_ACCESS_SECRET est trivial (faible entropie : caractère ou motif répété)');
     }
-    if (/^0+$/.test(parsed.data.ROUTER_CRED_KEY)) {
-      problems.push("ROUTER_CRED_KEY est la clé d'exemple (zéros)");
+    if (isTrivialSecret(parsed.data.ROUTER_CRED_KEY)) {
+      problems.push('ROUTER_CRED_KEY est triviale (faible entropie : caractère ou motif répété)');
     }
     if (
       parsed.data.RADIUS_ENABLED &&
       parsed.data.RADIUS_INTERNAL_TOKEN.length === 0
     ) {
       problems.push('RADIUS_INTERNAL_TOKEN est vide (secret partagé requis quand RADIUS_ENABLED)');
+    }
+    if (parsed.data.SMTP_HOST.length === 0) {
+      problems.push('SMTP_HOST est vide (mail désactivé silencieusement en prod)');
+    }
+    if (parsed.data.ALERT_EMAIL.length === 0) {
+      problems.push('ALERT_EMAIL est vide (alertes droppées silencieusement en prod)');
     }
     if (problems.length) {
       throw new Error(`Invalid production configuration: ${problems.join('; ')}`);

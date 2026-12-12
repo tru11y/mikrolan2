@@ -19,6 +19,7 @@ export const AUTH_EVENTS = [
   'LOGOUT_USER',
   'LOGOUT_ALL_SESSIONS',
   'PASSWORD_CHANGED',
+  'EMAIL_CHANGED',
   'DEVICE_REVOKED',
 ] as const;
 export type AuthEventName = (typeof AUTH_EVENTS)[number];
@@ -30,6 +31,7 @@ const PERSISTED: ReadonlySet<AuthEventName> = new Set<AuthEventName>([
   'REFRESH_EXPIRED',
   'LOGOUT_ALL_SESSIONS',
   'PASSWORD_CHANGED',
+  'EMAIL_CHANGED',
   'DEVICE_REVOKED',
 ]);
 const WARNING: ReadonlySet<AuthEventName> = new Set<AuthEventName>([

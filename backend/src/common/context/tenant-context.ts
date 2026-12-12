@@ -13,6 +13,7 @@ export interface TenantContext {
 interface Store {
   ctx?: TenantContext;
   adminBypass?: boolean;
+  requestId?: string;
 }
 
 export const tenantStore = new AsyncLocalStorage<Store>();
@@ -24,6 +25,15 @@ export function getTenantContext(): TenantContext | undefined {
 export function setTenantContext(ctx: TenantContext): void {
   const store = tenantStore.getStore();
   if (store) store.ctx = ctx;
+}
+
+export function getRequestId(): string | undefined {
+  return tenantStore.getStore()?.requestId;
+}
+
+export function setRequestId(requestId: string): void {
+  const store = tenantStore.getStore();
+  if (store) store.requestId = requestId;
 }
 
 export function isAdminBypass(): boolean {

@@ -1,5 +1,4 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   AuditAction,
   BillingPeriod,
@@ -27,7 +26,7 @@ const actor = { userId: 'admin-1', tenantId: 'platform' };
 const mockEventLog = makeEventLogStub();
 
 function buildService() {
-  return new AdminService(mockPrisma as any, mockNotifications as any, mockSubscriptions as any, { get: jest.fn(), set: jest.fn(), del: jest.fn() } as any, {} as any, mockEventLog as any);
+  return new AdminService(mockPrisma as any, mockNotifications as any, mockSubscriptions as any, { get: jest.fn(), set: jest.fn(), del: jest.fn() } as any, {} as any, {} as any, {} as any, mockEventLog as any, {} as any);
 }
 
 beforeEach(() => jest.clearAllMocks());

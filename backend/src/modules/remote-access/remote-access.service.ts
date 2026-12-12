@@ -166,10 +166,22 @@ export class RemoteAccessService {
       winboxPort,
     };
 
-    if (existing) {
-      await this.prisma.remotePeer.update({ where: { id: existing.id }, data });
-    } else {
-      await this.prisma.remotePeer.create({ data: { routerId, tenantId, ...data } });
+    // Le peer WG est déjà posé (addPeer ci-dessus). Si le write DB échoue (ex.
+    // P2002 sur une course d'allocation wgIp/port), on retire le peer WG pour ne
+    // pas laisser d'orphelin transitoire sur l'interface avant le reconciler.
+    try {
+      if (existing) {
+        await this.prisma.remotePeer.update({ where: { id: existing.id }, data });
+      } else {
+        await this.prisma.remotePeer.create({ data: { routerId, tenantId, ...data } });
+      }
+    } catch (err) {
+      try {
+        await this.wg.removePeer(keys.publicKey);
+      } catch (cleanupErr) {
+        this.logger.warn(`WireGuard peer cleanup after DB failure failed for router ${routerId}: ${cleanupErr instanceof Error ? cleanupErr.message : cleanupErr}`);
+      }
+      throw err;
     }
 
     await this.audit(tenantId, actorId, AuditAction.PROVISION, routerId, {
@@ -380,9 +392,12 @@ export class RemoteAccessService {
       peer.accessOpenUntil !== null &&
       peer.accessOpenUntil.getTime() > Date.now();
     // En TUNNEL, accessUrls reste null (l'accès passe par le tunnel WSS, pas
-    // par des ports publics) : jamais de ticket exposé ici.
+    // par des ports publics) : jamais de ticket exposé ici. Le défaut DB de la
+    // colonne est DIRECT (@default(DIRECT)) ; on teste donc != TUNNEL plutôt que
+    // == DIRECT pour que les fenêtres ouvertes avant l'ajout du champ (accessMode
+    // null/unset) retombent sur DIRECT au lieu de masquer l'accès direct.
     const accessUrls =
-      peer.status === 'ACTIVE' && windowOpen && peer.accessMode === AccessMode.DIRECT
+      peer.status === 'ACTIVE' && windowOpen && peer.accessMode !== AccessMode.TUNNEL
         ? this.buildAccessUrls(peer.allocatedPort)
         : null;
 
@@ -470,13 +485,12 @@ export class RemoteAccessService {
       this.logger.warn(`Open tunnel: stale DNAT removal failed (reconciler will prune): ${err instanceof Error ? err.message : err}`);
     }
 
-    // Coupe les connexions vivantes précédentes du peer puis met à jour la fenêtre.
-    this.tunnelRegistry.closeByPeer(peer.id, RemoteTunnelCloseReason.REPLACED);
-    await this.prisma.remotePeer.update({
-      where: { id: peer.id },
-      data: { accessOpenUntil: expiresAt, accessSourceIp: sourceIp, accessMode: AccessMode.TUNNEL },
-    });
-
+    // Réserve le quota et émet le ticket AVANT toute mutation persistée du peer :
+    // issueTicket contrôle le quota en toute première instruction (aucune écriture
+    // avant un éventuel throw REMOTE_TUNNEL_LIMIT), donc un rejet quota laisse le
+    // peer intact — pas de fenêtre TUNNEL demi-ouverte sans session. On évite une
+    // transaction : removeDnat/closeByPeer sont des effets hors-DB qu'elle ne
+    // rollbackerait pas ; l'ordre issueTicket-d'abord est le seul réellement atomique.
     const issued = await this.tunnel.issueTicket({
       tenantId,
       routerId,
@@ -484,6 +498,13 @@ export class RemoteAccessService {
       userId: actorId,
       sourceIp,
       expiresAt,
+    });
+
+    // Quota acquis : coupe les connexions vivantes précédentes puis ouvre la fenêtre.
+    this.tunnelRegistry.closeByPeer(peer.id, RemoteTunnelCloseReason.REPLACED);
+    await this.prisma.remotePeer.update({
+      where: { id: peer.id },
+      data: { accessOpenUntil: expiresAt, accessSourceIp: sourceIp, accessMode: AccessMode.TUNNEL },
     });
 
     await this.audit(tenantId, actorId, AuditAction.CONNECT, routerId, {

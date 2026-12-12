@@ -7,7 +7,14 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import type { AppConfig } from '../../config/configuration';
+
+/** Le corps d'une réponse S3 est un flux Node lisible côté serveur. */
+function isReadable(body: unknown): body is Readable {
+  return body instanceof Readable;
+}
 
 export class ReleaseStorageUnavailableError extends Error {}
 
@@ -100,6 +107,33 @@ export class ReleaseStorageService {
     } catch {
       throw new ReleaseStorageUnavailableError('S3 presign failed');
     }
+  }
+
+  /**
+   * SHA-256 (hex minuscule) de l'objet stocké, calculé en flux pour ne pas
+   * charger l'APK (~90 Mo) en mémoire. Empreinte d'intégrité vérifiable par le
+   * client au téléchargement. `null` si l'objet n'existe pas.
+   */
+  async sha256(key: string): Promise<string | null> {
+    const client = this.s3();
+    let body: unknown;
+    try {
+      const out = await client.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      body = out.Body;
+    } catch (err) {
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (e.name === 'NoSuchKey' || e.$metadata?.httpStatusCode === 404) return null;
+      this.logger.error(`S3 GET a échoué (${e.name ?? 'unknown'})`);
+      throw new ReleaseStorageUnavailableError('S3 GET failed');
+    }
+    if (!isReadable(body)) {
+      throw new ReleaseStorageUnavailableError('S3 GET: corps illisible');
+    }
+    const hash = createHash('sha256');
+    for await (const chunk of body) hash.update(chunk as Buffer);
+    return hash.digest('hex');
   }
 
   private s3(): S3Client {

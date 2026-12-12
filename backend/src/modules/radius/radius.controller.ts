@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, Logger, Post, UseGuards } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/public.decorator';
+import { NoEnvelope } from '../../common/decorators/no-envelope.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { RadiusInternalGuard } from './guards/radius-internal.guard';
 import { RadiusService } from './radius.service';
@@ -26,7 +27,12 @@ export class RadiusController {
 
   constructor(private readonly service: RadiusService) {}
 
+  // rlm_rest (FreeRADIUS) attend un JSON PLAT dont les clés sont directement les
+  // attributs RADIUS (control:Auth-Type, reply:*). Sans @NoEnvelope, l'intercepteur
+  // global emballe la réponse dans {success,data,...} et rlm_rest ne trouve pas
+  // control:Auth-Type → aucun Accept appliqué → rejet systématique.
   @Post('authorize')
+  @NoEnvelope()
   @HttpCode(200)
   authorize(
     @Body(new ZodValidationPipe(authorizeSchema)) dto: AuthorizeDto,

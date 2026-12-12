@@ -8,14 +8,16 @@
     "dev": "nest start --watch",
     "start": "node dist/main.js",
     "start:prod": "node dist/main.js",
-    "lint": "eslint \"src/**/*.ts\" --fix",
+    "lint": "eslint \"{src,test}/**/*.ts\"",
     "type-check": "tsc --noEmit",
+    "type-check:test": "tsc -p tsconfig.eslint.json --noEmit",
     "test": "jest",
     "test:e2e": "jest --config test/jest-e2e.json --runInBand",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
-    "prisma:seed": "ts-node prisma/seed.ts"
+    "prisma:seed": "ts-node prisma/seed.ts",
+    "rgpd:decrypt": "ts-node src/modules/tenant/rgpd-export-decrypt.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
@@ -97,7 +99,39 @@
     "transformIgnorePatterns": [
       "node_modules/(?!(@nestjs|file-type|strtok3|peek-readable|token-types|uint8array-extras|cookie)/)"
     ],
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "coverageThreshold": {
+      "global": {
+        "statements": 75,
+        "branches": 62,
+        "functions": 60,
+        "lines": 76
+      },
+      "./src/modules/auth/": {
+        "statements": 62,
+        "branches": 50,
+        "functions": 45,
+        "lines": 62
+      },
+      "./src/modules/subscriptions/": {
+        "statements": 66,
+        "branches": 66,
+        "functions": 40,
+        "lines": 67
+      },
+      "./src/modules/payments/saspay/": {
+        "statements": 30,
+        "branches": 12,
+        "functions": 6,
+        "lines": 28
+      },
+      "./src/modules/payments/saspay/saspay-signature.ts": {
+        "statements": 95,
+        "branches": 85,
+        "functions": 100,
+        "lines": 100
+      }
+    }
   },
   "allowScripts": {
     "@swc/core@1.16.1": true

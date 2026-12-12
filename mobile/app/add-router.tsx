@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, extractErrorMessage } from '@/src/lib/api';
+import { describeError } from '@/src/lib/errors';
 import {
   withApi,
   LanAuthFailedError,
@@ -61,7 +62,7 @@ function dedupeIdentity(base: string, taken: Set<string>): string {
 }
 
 export default function AddRouterScreen() {
-  const { hasRemote } = useAuth();
+  const { hasRemote, me } = useAuth();
   const theme = useTheme();
   const { t } = useTranslation();
   const router = useRouter();
@@ -83,6 +84,7 @@ export default function AddRouterScreen() {
   const [scan, setScan] = useState<ScanState>({ kind: 'idle' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emailUnverified, setEmailUnverified] = useState(false);
   const [identityNote, setIdentityNote] = useState<string | null>(null);
 
   const portNum = Number.parseInt(port, 10) || 8728;
@@ -143,6 +145,7 @@ export default function AddRouterScreen() {
 
   async function save() {
     setError(null);
+    setEmailUnverified(false);
     setSaving(true);
     try {
       const isFirstRouter = (existingRouters.data ?? []).length === 0;
@@ -173,12 +176,16 @@ export default function AddRouterScreen() {
         router.back();
       }
     } catch (e) {
-      const status = axios.isAxiosError(e) ? e.response?.status : null;
-      setError(
-        status === 409
-          ? t('addRouter.nameConflict', { name: identity.trim() })
-          : extractErrorMessage(e),
-      );
+      if (describeError(e).errorCode === 'EMAIL_NOT_VERIFIED') {
+        setEmailUnverified(true);
+      } else {
+        const status = axios.isAxiosError(e) ? e.response?.status : null;
+        setError(
+          status === 409
+            ? t('addRouter.nameConflict', { name: identity.trim() })
+            : extractErrorMessage(e),
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -365,6 +372,22 @@ export default function AddRouterScreen() {
               loading={saving}
               disabled={!canSave}
             />
+            {emailUnverified ? (
+              <Banner tone="warning">
+                <Text style={{ color: theme.warning, marginBottom: 8 }}>
+                  {t('emailVerification.required')}
+                </Text>
+                <Button
+                  title={t('emailVerification.action')}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/verify-email',
+                      params: { email: me?.user.email ?? '' },
+                    })
+                  }
+                />
+              </Banner>
+            ) : null}
           </Card>
         </ScrollView>
       </KeyboardAvoidingView>

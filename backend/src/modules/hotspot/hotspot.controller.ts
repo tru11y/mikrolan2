@@ -18,6 +18,7 @@ import {
   configureHotspotSchema,
   createIpBindingSchema,
   hotspotSettingsQuerySchema,
+  routerOsIdSchema,
   setInternetSharingSchema,
   updateHotspotSettingsSchema,
   updateUserProfileSchema,
@@ -52,7 +53,7 @@ export class HotspotController {
   @Roles(UserRole.ADMIN)
   updateUserProfile(
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('profileId') profileId: string,
+    @Param('profileId', new ZodValidationPipe(routerOsIdSchema)) profileId: string,
     @Body(new ZodValidationPipe(updateUserProfileSchema))
     dto: UpdateUserProfileDto,
   ) {
@@ -64,7 +65,7 @@ export class HotspotController {
   @HttpCode(200)
   removeUserProfile(
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('profileId') profileId: string,
+    @Param('profileId', new ZodValidationPipe(routerOsIdSchema)) profileId: string,
   ) {
     return this.hotspot.removeUserProfile(id, profileId);
   }
@@ -98,7 +99,7 @@ export class HotspotController {
   @Roles(UserRole.ADMIN)
   updateIpBinding(
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('bindingId') bindingId: string,
+    @Param('bindingId', new ZodValidationPipe(routerOsIdSchema)) bindingId: string,
     @Body(new ZodValidationPipe(createIpBindingSchema.partial())) dto: Partial<CreateIpBindingDto>,
   ) {
     return this.hotspot.updateIpBinding(id, bindingId, dto);
@@ -109,7 +110,7 @@ export class HotspotController {
   @HttpCode(200)
   removeIpBinding(
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('bindingId') bindingId: string,
+    @Param('bindingId', new ZodValidationPipe(routerOsIdSchema)) bindingId: string,
   ) {
     return this.hotspot.removeIpBinding(id, bindingId);
   }

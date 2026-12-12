@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { Socket } from 'node:net';
-import { isIP } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
 import { AuditAction, RemotePeer, RemoteTunnelCloseReason } from '@prisma/client';
 import { EventLogService } from '../../events/event-log.service';
@@ -26,6 +25,7 @@ import {
 } from './remote-tunnel.service';
 import { TunnelSessionRegistry } from './tunnel-session.registry';
 import { TunnelStream } from './tunnel-stream';
+import { AlertService } from '../../alerting/alert.service';
 
 const TUNNEL_PATH = '/remote-tunnel';
 const HELLO_TIMEOUT_MS = 5000;
@@ -91,6 +91,7 @@ export class RemoteTunnelGateway {
     private readonly tunnel: RemoteTunnelService,
     private readonly registry: TunnelSessionRegistry,
     private readonly eventLog: EventLogService,
+    private readonly alerts: AlertService,
   ) {}
 
   /** Accroche le gateway au serveur HTTP (appelé dans main.ts après listen). */
@@ -146,6 +147,7 @@ export class RemoteTunnelGateway {
       this.registry,
       this.eventLog,
       this.logger,
+      this.alerts,
     );
     await conn.start();
   }
@@ -177,6 +179,7 @@ class TunnelConnection {
     private readonly registry: TunnelSessionRegistry,
     private readonly eventLog: EventLogService,
     private readonly logger: Logger,
+    private readonly alerts: AlertService,
   ) {}
 
   async start(): Promise<void> {
@@ -321,8 +324,12 @@ class TunnelConnection {
 
   private resetIdle(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
+    // Idle-timeout = fermeture bénigne (client inactif), PAS une panne : on la
+    // classe EXPIRED (même CloseCode.WINDOW_EXPIRED qu'avant, le client voit le
+    // même code) pour ne pas déclencher l'alerte « Tunnel PRO down » réservée
+    // aux vraies erreurs socket.
     this.idleTimer = setTimeout(
-      () => this.goaway(RemoteTunnelCloseReason.ERROR, CloseCode.WINDOW_EXPIRED),
+      () => this.goaway(RemoteTunnelCloseReason.EXPIRED, CloseCode.WINDOW_EXPIRED),
       IDLE_TIMEOUT_MS,
     );
     this.idleTimer.unref?.();
@@ -370,8 +377,10 @@ class TunnelConnection {
         return CloseCode.IP_MISMATCH;
       case RemoteTunnelCloseReason.EXPIRED:
         return CloseCode.WINDOW_EXPIRED;
-      default:
-        return CloseCode.WINDOW_EXPIRED;
+      case RemoteTunnelCloseReason.CLOSED_BY_USER:
+        return CloseCode.NORMAL_CLOSURE;
+      case RemoteTunnelCloseReason.ERROR:
+        return CloseCode.INTERNAL_ERROR;
     }
   }
 
@@ -390,6 +399,18 @@ class TunnelConnection {
 
     if (this.sessionId) {
       this.registry.unregister(this.sessionId);
+      // Tunnel PRO établi qui tombe sur une vraie erreur socket : signal de
+      // panne côté exploitant. Les fermetures intentionnelles ou bénignes
+      // (EXPIRED — y compris l'idle-timeout — / REVOKED / REPLACED /
+      // CLOSED_BY_USER) ne déclenchent rien.
+      if (reason === RemoteTunnelCloseReason.ERROR) {
+        void this.alerts.emit(
+          `tunnel.down:${this.peerId}`,
+          'Tunnel PRO down',
+          `La session tunnel ${this.sessionId} (peer ${this.peerId}) s'est fermée anormalement (${reason}).`,
+          { sessionId: this.sessionId, peerId: this.peerId, tenantId: this.tenantId, reason },
+        );
+      }
       void this.tunnel.close(this.sessionId, reason, {
         bytesUp: this.bytesUp,
         bytesDown: this.bytesDown,
