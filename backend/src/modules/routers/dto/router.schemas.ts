@@ -8,6 +8,10 @@ const addressSchema = z
   .max(120)
   .regex(/^[a-zA-Z0-9.\-:]+$/, { message: 'Invalid address' });
 
+// Accepté pour ne pas casser les clients qui l'envoient (anciennes APK, console
+// web), mais ignoré par le service : le mode suit l'état de l'accès distant.
+const ignoredModeSchema = z.nativeEnum(ManagementMode).optional();
+
 const credentialsSchema = z.object({
   username: z.string().min(1).max(64),
   password: z.string().min(1).max(128),
@@ -24,7 +28,7 @@ export const createRouterSchema = z.object({
   alias: z.string().max(80).optional(),
   model: z.string().max(60).optional(),
   localAddress: addressSchema.optional(),
-  mode: z.nativeEnum(ManagementMode).default(ManagementMode.LOCAL),
+  mode: ignoredModeSchema,
   credentials: credentialsSchema.optional(),
 });
 export type CreateRouterDto = z.infer<typeof createRouterSchema>;
@@ -34,7 +38,7 @@ export const updateRouterSchema = z
     alias: z.string().max(80).nullable().optional(),
     model: z.string().max(60).nullable().optional(),
     localAddress: addressSchema.nullable().optional(),
-    mode: z.nativeEnum(ManagementMode).optional(),
+    mode: ignoredModeSchema,
     credentials: credentialsSchema.nullable().optional(),
     pushNotifications: z.boolean().optional(),
   })
