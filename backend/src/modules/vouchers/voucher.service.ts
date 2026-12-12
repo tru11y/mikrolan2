@@ -1215,6 +1215,13 @@ export class VoucherService {
       },
     });
     if (!voucher) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.VOUCHER_NOT_FOUND, 'Ticket introuvable.');
+    if ((await this.soldOnlineUnused([id])).has(id)) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.VOUCHER_ACTIVE_PROTECTED,
+        "Ce ticket a été acheté en ligne et n'a pas encore servi — suppression refusée. Révoquez-le d'abord si vous voulez vraiment le retirer.",
+      );
+    }
 
     // Le UPDATE conditionnel réclame la ligne de façon atomique avant toute
     // suppression : si le statut est passé à ACTIVE entre-temps (client qui
@@ -1349,8 +1356,9 @@ export class VoucherService {
       },
     });
     const analyzed = candidates.length;
+    const sold = await this.soldOnlineUnused(candidates.map((v) => v.id));
     const eligibleIds = candidates
-      .filter((v) => v.status !== VoucherStatus.ACTIVE)
+      .filter((v) => v.status !== VoucherStatus.ACTIVE && !sold.has(v.id))
       .map((v) => v.id);
 
     const deletedIds = await this.prisma.$transaction(async (tx) => {
@@ -1421,6 +1429,25 @@ export class VoucherService {
       keptForHistory: protectedActive - connectedNow,
       routerCleanupFailed,
     };
+  }
+
+  /**
+   * Tickets payés en ligne que leur acheteur n'a pas encore utilisés : déjà
+   * vendus, ils sont protégés du nettoyage comme un ticket activé.
+   */
+  private async soldOnlineUnused(voucherIds: string[]): Promise<Set<string>> {
+    if (!voucherIds.length) return new Set();
+    const orders = await this.prisma.ticketOrder.findMany({
+      where: { voucherId: { in: voucherIds } },
+      select: { voucherId: true },
+    });
+    const soldIds = orders.map((o) => o.voucherId).filter((id): id is string => id !== null);
+    if (!soldIds.length) return new Set();
+    const unused = await this.prisma.voucher.findMany({
+      where: { id: { in: soldIds }, status: VoucherStatus.GENERATED },
+      select: { id: true },
+    });
+    return new Set(unused.map((v) => v.id));
   }
 
   private async uniqueCodes(
