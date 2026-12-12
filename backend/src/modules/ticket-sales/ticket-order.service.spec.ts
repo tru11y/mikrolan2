@@ -69,6 +69,7 @@ function makeService(overrides: { portalBaseUrl?: string; onlineTicketSales?: bo
         stored = { ...data };
         return Promise.resolve(data);
       }),
+      count: jest.fn().mockResolvedValue(0),
       update: jest.fn().mockImplementation(({ data }: { data: Partial<OrderData> }) => {
         stored = { ...(stored as OrderData), ...data };
         return Promise.resolve(row());
@@ -308,6 +309,49 @@ describe('TicketOrderService', () => {
         status: HttpStatus.NOT_FOUND,
         errorCode: ErrorCode.PLAN_NOT_FOUND,
       });
+    });
+
+    it('plafonne les demandes de paiement poussées vers un même numéro', async () => {
+      const { service, jeko, prisma } = makeService();
+      // Chaque essai porte une clé neuve : aucun n'est le rejeu d'une commande existante.
+      prisma.ticketOrder.findUnique.mockResolvedValue(null);
+      const dto = { planId: PLAN.id, paymentMethod: 'mtn' as const, payerPhone: '+2250701020304' };
+      const attempt = (n: number) =>
+        service.createOrder(PORTAL_TOKEN, dto, `3f2b8c1e-9d4a-4f6b-8a2c-00000000000${n}`);
+
+      for (const n of [1, 2, 3]) await attempt(n);
+      await expect(attempt(4)).rejects.toMatchObject({
+        status: HttpStatus.TOO_MANY_REQUESTS,
+        errorCode: ErrorCode.TICKET_ORDER_RATE_LIMITED,
+      });
+      // Même numéro écrit sans le « + » : même plafond.
+      await expect(
+        service.createOrder(PORTAL_TOKEN, { ...dto, payerPhone: '2250701020304' }, `${IDEM_KEY}`),
+      ).rejects.toMatchObject({ errorCode: ErrorCode.TICKET_ORDER_RATE_LIMITED });
+      expect(jeko.createPaymentRequest).toHaveBeenCalledTimes(3);
+
+      // Un autre numéro n'est pas touché.
+      await service.createOrder(
+        PORTAL_TOKEN,
+        { ...dto, payerPhone: '+2250599887766' },
+        '3f2b8c1e-9d4a-4f6b-8a2c-000000000009',
+      );
+      expect(jeko.createPaymentRequest).toHaveBeenCalledTimes(4);
+    });
+
+    it("plafonne les commandes ouvertes d'un même portail, avant tout appel au prestataire", async () => {
+      const { service, prisma, jeko } = makeService();
+      prisma.ticketOrder.count.mockResolvedValue(30);
+
+      await expect(service.createOrder(PORTAL_TOKEN, DTO, IDEM_KEY)).rejects.toMatchObject({
+        errorCode: ErrorCode.TICKET_ORDER_RATE_LIMITED,
+      });
+      expect(prisma.ticketOrder.count.mock.calls[0][0].where).toMatchObject({
+        routerId: 'router-1',
+        status: TicketOrderStatus.PENDING,
+      });
+      expect(prisma.ticketOrder.create).not.toHaveBeenCalled();
+      expect(jeko.createPaymentRequest).not.toHaveBeenCalled();
     });
 
     it('répond 404 pour un portail fermé ou inconnu', async () => {

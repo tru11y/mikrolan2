@@ -30,11 +30,15 @@ describe('JekoWebhookController', () => {
 
     const res = await controller.receive(
       TOKEN,
-      request({ id: 'tx-1', status: 'success', transactionDetails: { reference: ORDER_ID } }),
+      request({
+        id: 'tx-1',
+        status: 'success',
+        transactionDetails: { id: 'pr-1', reference: ORDER_ID },
+      }),
     );
 
     expect(res).toEqual({ received: true });
-    expect(fulfillment.checkPaymentByReference).toHaveBeenCalledWith('t1', ORDER_ID);
+    expect(fulfillment.checkPaymentByReference).toHaveBeenCalledWith('t1', ORDER_ID, 'pr-1');
   });
 
   it('refuse une signature faite avec un autre secret', async () => {

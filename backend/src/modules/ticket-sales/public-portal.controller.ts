@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpStatus, Param, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { IdempotencyKey } from '../../common/decorators/idempotency-key.decorator';
+import { NoEnvelope } from '../../common/decorators/no-envelope.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { ErrorCode } from '../../common/error-codes';
 import { BusinessException } from '../../common/exceptions/business.exception';
@@ -24,8 +25,12 @@ function requireToken(token: string, errorCode: string): string {
  * Parcours d'achat du client final : pas de compte, pas de session. Les limites
  * sont larges car tous les clients d'un hotspot sortent par la même adresse IP ;
  * la protection repose sur des jetons de 192 bits et plus.
+ *
+ * Réponses nues : le script embarqué dans les pages du portail lit les champs
+ * à la racine, sans l'enveloppe `{ success, data }` des clients authentifiés.
  */
 @Public()
+@NoEnvelope()
 @Controller('public')
 export class PublicPortalController {
   constructor(private readonly orders: TicketOrderService) {}

@@ -34,26 +34,35 @@ export class TicketFulfillmentService {
   ) {}
 
   /** Webhook : la notification ne fait foi de rien, elle déclenche une vérification. */
-  async checkPaymentByReference(tenantId: string, orderId: string): Promise<void> {
+  async checkPaymentByReference(
+    tenantId: string,
+    orderId: string,
+    notifiedPaymentId?: string,
+  ): Promise<void> {
     const order = await this.prisma.ticketOrder.findFirst({
       where: { id: orderId, tenantId },
       select: { id: true, tenantId: true, amountXof: true, providerPaymentId: true },
     });
-    if (order) await this.checkPayment(order);
+    if (order) await this.checkPayment(order, notifiedPaymentId);
   }
 
   /**
    * Interroge le prestataire avec les clés du tenant : c'est sa réponse, et elle
    * seule, qui fait passer la commande à PAID.
    */
-  async checkPayment(order: PayableOrder): Promise<void> {
-    if (!order.providerPaymentId) {
-      // Création du paiement restée sans réponse : rien à interroger, à rapprocher à la main.
+  async checkPayment(order: PayableOrder, notifiedPaymentId?: string): Promise<void> {
+    // Création du paiement restée sans réponse (délai dépassé) : la commande n'a
+    // pas d'identifiant, mais le paiement a pu aboutir. Celui que porte la
+    // notification sert alors de piste, jamais de preuve : seul un succès lu chez
+    // le prestataire, avec notre référence et notre montant, est retenu.
+    const adopting = !order.providerPaymentId;
+    const paymentId = order.providerPaymentId ?? notifiedPaymentId;
+    if (!paymentId) {
       this.logger.error({ errorCode: 'TICKET_ORDER_NO_PAYMENT_ID', orderId: order.id });
       return;
     }
     const merchant = await this.merchants.loadCredentials(order.tenantId);
-    const payment = await this.jeko.getPaymentRequest(merchant.credentials, order.providerPaymentId);
+    const payment = await this.jeko.getPaymentRequest(merchant.credentials, paymentId);
     const now = new Date();
 
     if (payment.status === 'success') {
@@ -71,17 +80,27 @@ export class TicketFulfillmentService {
         });
         return;
       }
-      // EXPIRED inclus : un paiement validé après l'échéance reste dû à l'acheteur.
+      // EXPIRED et FAILED inclus : un paiement validé après l'échéance, ou après un
+      // premier essai refusé, reste dû à l'acheteur.
       const { count } = await this.prisma.ticketOrder.updateMany({
         where: {
           id: order.id,
-          status: { in: [TicketOrderStatus.PENDING, TicketOrderStatus.EXPIRED] },
+          status: {
+            in: [TicketOrderStatus.PENDING, TicketOrderStatus.EXPIRED, TicketOrderStatus.FAILED],
+          },
         },
-        data: { status: TicketOrderStatus.PAID, paidAt: now, lastCheckedAt: now },
+        data: {
+          status: TicketOrderStatus.PAID,
+          paidAt: now,
+          lastCheckedAt: now,
+          providerPaymentId: paymentId,
+        },
       });
       if (count > 0) await this.fulfill(order.id);
       return;
     }
+    // Un identifiant non confirmé par un succès ne décide de rien.
+    if (adopting) return;
 
     await this.prisma.ticketOrder.updateMany({
       where: { id: order.id, status: TicketOrderStatus.PENDING },

@@ -56,6 +56,21 @@ describe('TicketOrderCron', () => {
     expect(prisma.ticketOrder.findMany.mock.calls[4][0].where.tenantId).toEqual({ notIn: [] });
   });
 
+  it("écarte la commande fautive plus longtemps que son tenant, pour laisser passer les autres", async () => {
+    const { cron, fulfillment, prisma } = makeCron([order('a', 't1')]);
+    fulfillment.checkPayment.mockRejectedValueOnce(new Error('expired'));
+    const pendingWhere = (call: number) => prisma.ticketOrder.findMany.mock.calls[call][0].where;
+
+    await cron.run(NOW);
+    // Tenant de nouveau interrogé après 5 min, mais sans la commande qui a échoué.
+    await cron.run(new Date(NOW.getTime() + 6 * 60_000));
+    expect(pendingWhere(2).tenantId).toEqual({ notIn: [] });
+    expect(pendingWhere(2).id).toEqual({ notIn: ['a'] });
+
+    await cron.run(new Date(NOW.getTime() + 31 * 60_000));
+    expect(pendingWhere(4).id).toEqual({ notIn: [] });
+  });
+
   it("n'expire qu'après l'échéance et une réponse du prestataire postérieure à celle-ci", async () => {
     const { cron, prisma } = makeCron();
 

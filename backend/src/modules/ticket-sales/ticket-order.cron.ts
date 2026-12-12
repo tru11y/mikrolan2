@@ -13,6 +13,9 @@ const EXPIRY_GRACE_MS = 5 * 60_000;
 const HARD_EXPIRY_MS = 24 * 60 * 60_000;
 // Après un échec d'interrogation, le tenant est mis de côté pour ne pas bloquer les autres.
 const TENANT_COOLDOWN_MS = 5 * 60_000;
+// La commande fautive attend plus longtemps que son tenant : sans cela elle repasserait
+// en tête à chaque reprise et priverait de suivi les autres commandes du même compte.
+const ORDER_COOLDOWN_MS = 30 * 60_000;
 
 /**
  * Filet de sécurité du webhook : Jèko ne notifie pas les échecs et peut
@@ -23,6 +26,7 @@ export class TicketOrderCron {
   private readonly logger = new Logger(TicketOrderCron.name);
   private running = false;
   private readonly cooldowns = new Map<string, number>();
+  private readonly orderCooldowns = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -50,9 +54,13 @@ export class TicketOrderCron {
     for (const [tenantId, until] of this.cooldowns) {
       if (until <= now.getTime()) this.cooldowns.delete(tenantId);
     }
+    for (const [orderId, until] of this.orderCooldowns) {
+      if (until <= now.getTime()) this.orderCooldowns.delete(orderId);
+    }
     const pending = await this.prisma.ticketOrder.findMany({
       where: {
         status: TicketOrderStatus.PENDING,
+        id: { notIn: [...this.orderCooldowns.keys()] },
         tenantId: { notIn: [...this.cooldowns.keys()] },
         providerPaymentId: { not: null },
         createdAt: { lte: new Date(now.getTime() - FIRST_CHECK_DELAY_MS) },
@@ -68,6 +76,7 @@ export class TicketOrderCron {
         await this.fulfillment.checkPayment(order);
       } catch (err) {
         this.cooldowns.set(order.tenantId, now.getTime() + TENANT_COOLDOWN_MS);
+        this.orderCooldowns.set(order.id, now.getTime() + ORDER_COOLDOWN_MS);
         this.logger.warn({
           errorCode: 'TICKET_ORDER_POLL_FAILED',
           orderId: order.id,

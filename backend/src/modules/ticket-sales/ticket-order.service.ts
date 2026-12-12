@@ -22,6 +22,12 @@ import { MerchantAccountService } from './merchant-account.service';
 /** Aligné sur l'expiration d'une demande de paiement directe chez Jèko. */
 const ORDER_TTL_MS = 30 * 60_000;
 
+// Le portail est ouvert à tous : sans plafond, un script ferait envoyer par le
+// compte de l'opérateur des demandes de paiement à des numéros qui n'ont rien demandé.
+const RATE_WINDOW_MS = 10 * 60_000;
+const MAX_ORDERS_PER_PHONE = 3;
+const MAX_OPEN_ORDERS_PER_PORTAL = 30;
+
 export interface PortalView {
   tenantName: string;
   routerName: string;
@@ -108,6 +114,8 @@ function portalUnavailable(): BusinessException {
 @Injectable()
 export class TicketOrderService {
   private readonly logger = new Logger(TicketOrderService.name);
+  /** Horodatages des demandes récentes par numéro payeur (mémoire du processus). */
+  private readonly phoneHits = new Map<string, number[]>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -176,6 +184,7 @@ export class TicketOrderService {
     });
     // Ne jamais encaisser un ticket que le serveur ne saura pas créer sur le routeur.
     if (!(await this.canDeliver(router.id, router.mode))) throw portalUnavailable();
+    await this.assertWithinLimits(router.id, dto.payerPhone);
 
     const id = randomUUID();
     const publicToken = randomBytes(32).toString('base64url');
@@ -265,6 +274,31 @@ export class TicketOrderService {
       select: { code: true, password: true },
     });
     return toView(row, ticket);
+  }
+
+  private async assertWithinLimits(routerId: string, payerPhone: string | undefined): Promise<void> {
+    const now = Date.now();
+    const since = now - RATE_WINDOW_MS;
+    const open = await this.prisma.ticketOrder.count({
+      where: { routerId, status: TicketOrderStatus.PENDING, createdAt: { gte: new Date(since) } },
+    });
+    let limited = open >= MAX_OPEN_ORDERS_PER_PORTAL;
+    if (!limited && payerPhone) {
+      for (const [phone, hits] of this.phoneHits) {
+        if (hits[hits.length - 1] < since) this.phoneHits.delete(phone);
+      }
+      const phone = payerPhone.replace(/^\+/, '');
+      const hits = (this.phoneHits.get(phone) ?? []).filter((at) => at >= since);
+      limited = hits.length >= MAX_ORDERS_PER_PHONE;
+      if (!limited) this.phoneHits.set(phone, [...hits, now]);
+    }
+    if (limited) {
+      throw new BusinessException(
+        HttpStatus.TOO_MANY_REQUESTS,
+        ErrorCode.TICKET_ORDER_RATE_LIMITED,
+        'Trop de demandes de paiement. Patientez quelques minutes.',
+      );
+    }
   }
 
   /** Livraison possible sans le téléphone du tenant : lien RADIUS actif ou accès distant actif. */
