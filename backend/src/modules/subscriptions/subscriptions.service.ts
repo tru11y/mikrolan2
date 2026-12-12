@@ -68,6 +68,12 @@ function daysUntil(end: Date | null): number {
   return Math.max(0, Math.ceil((end.getTime() - Date.now()) / 86_400_000));
 }
 
+/**
+ * Pays ouverts à la vente de tickets en ligne, tels que l'app les enregistre
+ * sur le compte. Phase pilote : Côte d'Ivoire seule, le temps de l'éprouver.
+ */
+const ONLINE_TICKET_SALES_COUNTRIES: readonly string[] = ["Côte d'Ivoire"];
+
 @Injectable()
 export class SubscriptionsService {
   private readonly logger = new Logger(SubscriptionsService.name);
@@ -115,6 +121,7 @@ export class SubscriptionsService {
         routerLimitOverride: true,
         userLimitOverride: true,
         tier: { select: { key: true, routerLimit: true, userLimit: true, remoteAccess: true, cloudBackup: true, a4Printing: true, prioritySupport: true, routerLinking: true, onlineTicketSales: true } },
+        tenant: { select: { country: true } },
       },
     });
 
@@ -144,7 +151,9 @@ export class SubscriptionsService {
         a4Printing: sub.tier?.a4Printing ?? false,
         prioritySupport: sub.tier?.prioritySupport ?? false,
         routerLinking: sub.tier?.routerLinking ?? false,
-        onlineTicketSales: sub.tier?.onlineTicketSales ?? false,
+        onlineTicketSales:
+          (sub.tier?.onlineTicketSales ?? false) &&
+          ONLINE_TICKET_SALES_COUNTRIES.includes(sub.tenant?.country ?? ''),
       };
     }
 
