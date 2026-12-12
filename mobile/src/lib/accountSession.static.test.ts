@@ -27,7 +27,8 @@ test('compte sans mot de passe : suppression par ré-authentification Google ou 
 
 test('suppression : erreur EMAIL_NOT_VERIFIED toujours gérée, déconnexion après succès', () => {
   assert.ok(/errorCode === 'EMAIL_NOT_VERIFIED'/.test(account));
-  assert.ok(/await api\.auth\.deleteAccount\(proof\);\s*await logout\(\);/.test(account));
+  assert.ok(/await api\.auth\.deleteAccount\(deleteTotp \? \{ \.\.\.proof, totpCode: deleteTotp \} : proof\);/.test(account));
+  assert.ok(/throw e;\s*\}\s*await logout\(\);/.test(account));
 });
 
 test('ré-authentification Google : la réponse ne déclenche pas de connexion', () => {
@@ -42,4 +43,16 @@ test('déconnexion et session perdue vident le cache React Query', () => {
   const logout = /async function logout\(\): Promise<void> \{([\s\S]*?)\n  \}\n/.exec(provider)?.[1] ?? '';
   assert.ok(/finally \{[\s\S]*queryClient\.clear\(\);/.test(logout));
   assert.ok(/onUnauthorized: \(\) => \{\s*queryClient\.clear\(\);/.test(provider));
+});
+
+test('suppression avec MFA : le code 2FA est demandé puis renvoyé avec la preuve déjà obtenue', () => {
+  const sig = /async deleteAccount\(opts: \{([^}]*)\}/.exec(api)?.[1] ?? '';
+  assert.ok(sig.includes('totpCode?: string'));
+  assert.ok(account.includes("errorCode === 'AUTH_MFA_REQUIRED' || errorCode === 'AUTH_MFA_INVALID'"));
+  assert.ok(account.includes('setDeleteProofAwaitingTotp(proof)'));
+  assert.ok(account.includes('deleteAccountWith(async () => deleteProofAwaitingTotp)'));
+});
+
+test('un 401 de ré-authentification court-circuite le refresh et la purge de session', () => {
+  assert.ok(/if \(isReauthChallenge\(error\.response\?\.status, errorCode\)\) return Promise\.reject\(error\);\s*const original/.test(api));
 });

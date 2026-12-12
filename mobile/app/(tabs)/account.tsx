@@ -227,6 +227,9 @@ export default function AccountScreen() {
   const [deleteMsg, setDeleteMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const [deleteEmailUnverified, setDeleteEmailUnverified] = useState(false);
   const [confirmDeleteWith, setConfirmDeleteWith] = useState<'google' | 'apple' | null>(null);
+  const [deleteTotp, setDeleteTotp] = useState('');
+  // Preuve déjà obtenue, en attente du code 2FA (évite de redemander Google/Apple).
+  const [deleteProofAwaitingTotp, setDeleteProofAwaitingTotp] = useState<DeleteProof | null>(null);
   const appleReauthAvailable = Platform.OS === 'ios';
 
   async function reauthWithApple(): Promise<DeleteProof | null> {
@@ -262,9 +265,23 @@ export default function AccountScreen() {
       const proof = await getProof();
       // Ré-authentification annulée : rien à supprimer.
       if (!proof) return;
-      await api.auth.deleteAccount(proof);
+      try {
+        // `totpCode` n'est envoyé que s'il a été demandé : un ancien serveur
+        // (schéma strict) rejetterait un champ inconnu.
+        await api.auth.deleteAccount(deleteTotp ? { ...proof, totpCode: deleteTotp } : proof);
+      } catch (e) {
+        const { errorCode } = describeError(e);
+        if (errorCode === 'AUTH_MFA_REQUIRED' || errorCode === 'AUTH_MFA_INVALID') {
+          setDeleteProofAwaitingTotp(proof);
+          setDeleteMsg({ tone: 'danger', text: t('account.emailMfaNeeded') });
+          return;
+        }
+        throw e;
+      }
       await logout();
     } catch (e) {
+      // Preuve refusée (expirée, mauvais compte…) : repartir de la ré-authentification.
+      setDeleteProofAwaitingTotp(null);
       if (describeError(e).errorCode === 'EMAIL_NOT_VERIFIED') {
         setDeleteEmailUnverified(true);
       } else {
@@ -780,7 +797,24 @@ export default function AccountScreen() {
                   />
                 </Banner>
               ) : null}
-              {me?.user.hasPassword ? (
+              {deleteProofAwaitingTotp ? (
+                <>
+                  <Field
+                    label={t('account.mfaCode')}
+                    value={deleteTotp}
+                    onChangeText={(v) => setDeleteTotp(v.replace(/\D/g, '').slice(0, 6))}
+                    keyboardType="number-pad"
+                    placeholder="000000"
+                  />
+                  <Button
+                    title={t('account.deleteConfirm')}
+                    variant="danger"
+                    onPress={() => void deleteAccountWith(async () => deleteProofAwaitingTotp)}
+                    loading={deleteBusy}
+                    disabled={deleteTotp.length !== 6}
+                  />
+                </>
+              ) : me?.user.hasPassword ? (
                 <>
                   <Field label={t('account.confirmPassword')} value={deletePassword} onChangeText={setDeletePassword} secureTextEntry />
                   <Button
