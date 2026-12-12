@@ -614,53 +614,52 @@ describe('suppression d’un routeur — démontage RADIUS', () => {
     router: { mode },
   });
 
-  it('lien RADIUS actif : coupe use-radius sur l’appareil et demande un resync', async () => {
+  it('lien RADIUS actif, routeur REMOTE : appareil à couper + resync, sans rien modifier', async () => {
     const prisma = makePrisma();
     prisma.routerLinkMember.findMany.mockResolvedValue([membership('ACTIVE')]);
-    const remote = { run: jest.fn().mockResolvedValue(undefined) };
+    const remote = { run: jest.fn() };
 
-    const plan = await build(prisma, remote).detachRouterBeforeRemoval('r1');
+    const plan = await build(prisma, remote).planRouterRemoval('r1');
 
     expect(prisma.routerLinkMember.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { routerId: 'r1', link: { authMode: RouterLinkAuthMode.RADIUS } } }),
     );
-    expect(remote.run).toHaveBeenCalledWith('r1', expect.any(Function));
-    expect(plan).toEqual({ needsSync: true, activeLinkIds: ['link-1'] });
+    // Non-régression : aucune commande appareil avant que la suppression soit validée.
+    expect(remote.run).not.toHaveBeenCalled();
+    expect(plan).toEqual({ needsSync: true, activeLinkIds: ['link-1'], disableOnDevice: true });
   });
 
-  it('routeur injoignable : l’échec appareil est avalé, le resync reste demandé', async () => {
+  it('lien RADIUS actif, routeur LOCAL : pas d’appareil à couper', async () => {
     const prisma = makePrisma();
-    prisma.routerLinkMember.findMany.mockResolvedValue([membership('ACTIVE')]);
-    const remote = { run: jest.fn().mockRejectedValue(new Error('unreachable')) };
+    prisma.routerLinkMember.findMany.mockResolvedValue([membership('ACTIVE', ManagementMode.LOCAL)]);
 
-    await expect(build(prisma, remote).detachRouterBeforeRemoval('r1')).resolves.toEqual({
+    await expect(build(prisma, { run: jest.fn() }).planRouterRemoval('r1')).resolves.toEqual({
       needsSync: true,
       activeLinkIds: ['link-1'],
+      disableOnDevice: false,
     });
   });
 
-  it('lien RADIUS non actif : pas de commande appareil mais resync (le NAS peut être dans clients.conf)', async () => {
+  it('lien RADIUS non actif : pas d’appareil mais resync (le NAS peut être dans clients.conf)', async () => {
     const prisma = makePrisma();
     prisma.routerLinkMember.findMany.mockResolvedValue([membership('ARCHIVED')]);
-    const remote = { run: jest.fn() };
 
-    const plan = await build(prisma, remote).detachRouterBeforeRemoval('r1');
-
-    expect(remote.run).not.toHaveBeenCalled();
-    expect(plan).toEqual({ needsSync: true, activeLinkIds: [] });
+    await expect(build(prisma, { run: jest.fn() }).planRouterRemoval('r1')).resolves.toEqual({
+      needsSync: true,
+      activeLinkIds: [],
+      disableOnDevice: false,
+    });
   });
 
   it('routeur hors de tout lien RADIUS : rien à faire', async () => {
     const prisma = makePrisma();
     prisma.routerLinkMember.findMany.mockResolvedValue([]);
-    const remote = { run: jest.fn() };
-    const service = build(prisma, remote);
+    const service = build(prisma, { run: jest.fn() });
 
-    const plan = await service.detachRouterBeforeRemoval('r1');
+    const plan = await service.planRouterRemoval('r1');
     await service.syncAfterRouterRemoval(plan);
 
-    expect(plan).toEqual({ needsSync: false, activeLinkIds: [] });
-    expect(remote.run).not.toHaveBeenCalled();
+    expect(plan).toEqual({ needsSync: false, activeLinkIds: [], disableOnDevice: false });
     expect(clientsSync.sync).not.toHaveBeenCalled();
   });
 
@@ -668,7 +667,7 @@ describe('suppression d’un routeur — démontage RADIUS', () => {
     const prisma = makePrisma();
     prisma.routerLinkMember.findMany.mockResolvedValue([{ routerId: 'r2', radiusReadyAt: new Date() }]);
 
-    await build(prisma, { run: jest.fn() }).syncAfterRouterRemoval({ needsSync: true, activeLinkIds: ['link-1'] });
+    await build(prisma, { run: jest.fn() }).syncAfterRouterRemoval({ needsSync: true, activeLinkIds: ['link-1'], disableOnDevice: false });
 
     expect(clientsSync.sync).toHaveBeenCalledTimes(1);
     expect(prisma.voucher.updateMany).toHaveBeenCalledWith(

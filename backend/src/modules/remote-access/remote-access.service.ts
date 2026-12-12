@@ -583,10 +583,16 @@ export class RemoteAccessService {
       return await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(${PROVISION_LOCK_KEY}::bigint)`);
         return fn(tx);
-      });
+      // Le verrou est global : sous charge, l'attente dépasse vite les 2 s / 5 s
+      // par défaut de Prisma.
+      }, { maxWait: 10_000, timeout: 15_000 });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
         throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.REMOTE_ACCESS_ALREADY_ACTIVE, 'Un provisionnement est déjà en cours pour ce routeur.');
+      }
+      // P2028 : transaction expirée en attendant le verrou → erreur métier rejouable.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2028') {
+        throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.ROUTER_PROVISION_FAILED, 'Le provisionnement est momentanément saturé. Réessayez dans quelques instants.');
       }
       throw err;
     }
