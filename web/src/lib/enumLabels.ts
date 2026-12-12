@@ -87,6 +87,21 @@ const PAYMENT_METHOD: Record<string, string> = {
   ORANGE_MONEY: 'Orange Money',
 };
 
+const INVOICE_STATUS: Record<string, string> = {
+  DRAFT: 'Brouillon',
+  SENT: 'Envoyée',
+  PAID: 'Payée',
+  OVERDUE: 'En retard',
+};
+
+const DATA_QUALITY: Record<string, string> = {
+  EXACT: 'Exact',
+  ESTIMATED: 'Estimé',
+  MIXED: 'Mixte',
+  INCOMPLETE: 'Incomplet',
+  NO_DATA: 'Aucune donnée',
+};
+
 export const modeLabel = (v: string | null | undefined) => label(MODE, v);
 export const paymentStatusLabel = (v: string | null | undefined) => label(PAYMENT_STATUS, v);
 export const subscriptionStatusLabel = (v: string | null | undefined) => label(SUBSCRIPTION_STATUS, v);
@@ -100,3 +115,5 @@ export const wgPeerStatusLabel = (v: string | null | undefined) => label(WG_PEER
 export const ticketStatusLabel = (v: string | null | undefined) => label(TICKET_STATUS, v);
 export const verifierStatusLabel = (v: string | null | undefined) => label(VERIFIER_STATUS, v);
 export const paymentMethodLabel = (v: string | null | undefined) => label(PAYMENT_METHOD, v);
+export const invoiceStatusLabel = (v: string | null | undefined) => label(INVOICE_STATUS, v);
+export const dataQualityLabel = (v: string | null | undefined) => label(DATA_QUALITY, v);

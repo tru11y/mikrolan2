@@ -86,6 +86,24 @@ jobs:
       - name: Unit tests
         run: npm test --if-present
 
+  web:
+    name: Web — Type-check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm install --no-audit --no-fund
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
   # Scripts de déploiement par artefact : analysés (shellcheck) et testés sans serveur ni réseau.
   deploy-scripts:
     name: Deploy scripts — shellcheck + tests
