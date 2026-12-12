@@ -499,15 +499,14 @@ describe('RoutersService', () => {
     });
   });
 
-  describe('teardownTenantRemoteAccess — teardown WireGuard réel', () => {
+  describe('teardownRemotePeers — teardown WireGuard réel', () => {
     it('retire le peer de l’interface wg vivante (miroir de addPeer) après closeByPeer', async () => {
-      const { service, prisma, wg, tunnelRegistry } = makeService();
-      prisma.remotePeer.findMany.mockResolvedValue([PEER]);
+      const { service, wg, tunnelRegistry } = makeService();
       const order: string[] = [];
       tunnelRegistry.closeByPeer.mockImplementation(() => order.push('closeByPeer'));
       wg.removePeer.mockImplementation(async () => { order.push('removePeer'); });
 
-      await service.teardownTenantRemoteAccess('tenant-1');
+      await service.teardownRemotePeers([PEER as any]);
 
       expect(tunnelRegistry.closeByPeer).toHaveBeenCalledWith('peer-1', 'REVOKED');
       expect(wg.removePeer).toHaveBeenCalledWith('pubkey-abc');
@@ -516,11 +515,10 @@ describe('RoutersService', () => {
     });
 
     it('idempotent : peer déjà absent (removePeer échoue) → pas d’exception, échec journalisé', async () => {
-      const { service, prisma, wg, eventLog } = makeService();
-      prisma.remotePeer.findMany.mockResolvedValue([PEER]);
+      const { service, wg, eventLog } = makeService();
       wg.removePeer.mockRejectedValue(new Error('peer not found'));
 
-      await expect(service.teardownTenantRemoteAccess('tenant-1')).resolves.toBeUndefined();
+      await expect(service.teardownRemotePeers([PEER as any])).resolves.toBeUndefined();
       expect(eventLog.warning).toHaveBeenCalled();
     });
   });

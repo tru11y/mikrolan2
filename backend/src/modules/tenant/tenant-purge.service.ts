@@ -119,11 +119,9 @@ export class TenantPurgeService {
     // ce fichier est la seule trace restante du compte.
     const exportPath = await this.rgpdExport.exportTenant(tenantId);
 
-    // Hors transaction : couper WireGuard est best-effort (réseau), un échec ne
-    // doit pas empêcher la purge en base. Reste AVANT la transaction :
-    // `teardownTenantRemoteAccess` relit les peers en base, qui n'existent plus
-    // après le commit.
-    await this.routers.teardownTenantRemoteAccess(tenantId);
+    // Relevés AVANT la transaction (elle supprime ces lignes) ; le tunnel n'est
+    // coupé qu'après le commit : une purge en échec laisse les routeurs joignables.
+    const peers = await this.routers.listTenantRemotePeers(tenantId);
 
     // ⚠️ Toute table/`where` modifié ci-dessous doit l'être aussi dans
     // `previewPurge` (l'aperçu dry-run compte exactement les mêmes lignes).
@@ -216,6 +214,7 @@ export class TenantPurgeService {
 
     // Après le commit uniquement, et best-effort : un échec ici est journalisé
     // sans faire échouer une purge déjà effective en base.
+    await this.routers.teardownRemotePeers(peers);
     await this.removeTenantFiles(tenantId, files);
     try {
       // Retire de clients.conf les NAS des routeurs purgés (no-op si RADIUS désactivé).
