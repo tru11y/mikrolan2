@@ -109,6 +109,8 @@ function slugify(name: string): string {
 export interface RouterRemovalRadiusPlan {
   needsSync: boolean;
   activeLinkIds: string[];
+  /** use-radius à couper sur l'appareil (membre REMOTE d'un lien RADIUS actif). */
+  disableOnDevice: boolean;
 }
 
 @Injectable()
@@ -390,12 +392,12 @@ export class RouterLinkService {
   }
 
   /**
-   * À appeler AVANT la suppression d'un routeur, tant que son tunnel existe :
-   * coupe use-radius sur l'appareil (sinon son hotspot reste pointé vers un
-   * serveur RADIUS devenu injoignable) et retourne ce qu'il faudra resynchroniser
-   * une fois la suppression validée (cf. syncAfterRouterRemoval).
+   * À appeler AVANT la suppression d'un routeur (ses appartenances disparaissent
+   * avec lui) : relève, sans rien modifier, ce qu'il faudra démonter une fois la
+   * suppression validée — use-radius sur l'appareil, puis clients.conf et la
+   * distribuabilité (cf. syncAfterRouterRemoval).
    */
-  async detachRouterBeforeRemoval(routerId: string): Promise<RouterRemovalRadiusPlan> {
+  async planRouterRemoval(routerId: string): Promise<RouterRemovalRadiusPlan> {
     const memberships = await this.prisma.routerLinkMember.findMany({
       where: { routerId, link: { authMode: RouterLinkAuthMode.RADIUS } },
       select: {
@@ -405,12 +407,10 @@ export class RouterLinkService {
       },
     });
     const active = memberships.filter((m) => m.link.status === RouterLinkStatus.ACTIVE);
-    if (active.length && active[0].router.mode === ManagementMode.REMOTE) {
-      await this.disableRadiusOnDevice(routerId, active[0].linkId, 'removeRouter');
-    }
     return {
       needsSync: memberships.length > 0,
       activeLinkIds: active.map((m) => m.linkId),
+      disableOnDevice: active.length > 0 && active[0].router.mode === ManagementMode.REMOTE,
     };
   }
 

@@ -8,7 +8,7 @@ import { resolve, sep } from 'node:path';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { EventLogService, describeFailure } from '../events/event-log.service';
-import { AuditAction, ManagementMode, Prisma, RemotePeer, RemoteTunnelCloseReason } from '@prisma/client';
+import { AuditAction, ManagementMode, Prisma, RemotePeer, RemotePeerStatus, RemoteTunnelCloseReason } from '@prisma/client';
 import { TunnelSessionRegistry } from '../remote-access/tunnel/tunnel-session.registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -19,6 +19,11 @@ import { ClientEventDto, CreateRouterDto, UpdateRouterDto } from './dto/router.s
 import { TicketTemplateDto } from './dto/ticket-template.schemas';
 import { RouterLinkService, type RouterRemovalRadiusPlan } from '../radius/router-link.service';
 import { VAULT_DIR } from '../vouchers/ticket-vault.service';
+import { withRouterOsApi } from '../../common/routeros/routeros-api.client';
+import { disableHotspotRadius, profileNameForServer, HS_SERVER } from '../../common/routeros/hotspot.ops';
+
+const ROUTEROS_API_PORT = 8728;
+const DEVICE_TIMEOUT_MS = 8_000;
 import { RouterGatewayService } from '../router-gateway/router-gateway.service';
 
 // credEncrypted n'est jamais renvoyé : `toPublic` le remplace par `hasCredentials`.
@@ -107,6 +112,15 @@ export class RoutersService {
     const credEncrypted = dto.credentials
       ? this.crypto.encrypt(JSON.stringify(dto.credentials))
       : null;
+
+    // Un ancien routeur soft-deleted de même identité est invisible pour le
+    // tenant mais occupe toujours la contrainte d'unicité (tenantId, identity) :
+    // on le purge pour que le nouveau puisse être créé.
+    const stale = await this.prisma.router.findFirst({
+      where: { identity: dto.identity, tenantId, deletedAt: { not: null } },
+      select: { id: true },
+    });
+    if (stale) await this.hardCleanup(stale.id);
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -319,63 +333,106 @@ export class RoutersService {
 
   /**
    * Full hard delete: every DB row tied to this router, then its live-cache
-   * entry, its WG peer + DNAT, its archived ticket PDFs and its RADIUS NAS entry. Shared by remove() and
-   * removeForAdmin().
+   * entry, its hotspot RADIUS delegation, its WG peer + DNAT, its archived
+   * ticket PDFs and its RADIUS NAS entry. Shared by remove(), removeForAdmin()
+   * and create() (stale soft-deleted cleanup).
    *
    * La base est validée AVANT tout effet système : si la transaction échoue, le
-   * routeur garde son tunnel et reste entièrement fonctionnel. Après le commit,
-   * les nettoyages sont best-effort (le reconciler WireGuard élague un peer resté
-   * sur l'interface). Seule exception : use-radius est coupé sur l'appareil
-   * avant, car il faut encore le tunnel et les identifiants pour le joindre.
+   * routeur garde son tunnel, son RADIUS, et reste entièrement fonctionnel. Tout
+   * ce qu'il faut pour joindre l'appareil ensuite (peer, identifiants) est donc
+   * relevé avant. Après le commit, les nettoyages sont best-effort (le
+   * reconciler WireGuard élague un peer resté sur l'interface).
    */
   private async hardCleanup(routerId: string): Promise<void> {
     const peer = await this.prisma.remotePeer.findFirst({
       where: { routerId },
     });
-    const radiusPlan = await this.detachRadius(routerId);
-
-    const vaultPaths = await this.prisma.$transaction(async (tx) => {
-      // FK RESTRICT : ces enfants référencent routerId et bloqueraient le
-      // delete du routeur ou de son peer s'ils subsistaient.
-      await tx.routerLinkMember.deleteMany({ where: { routerId } });
-      await tx.ticketVerifierAssignment.deleteMany({ where: { routerId } });
-      // Un voucher de lien émis ici peut avoir ouvert des sessions sur un AUTRE
-      // routeur du lien : elles référencent le voucher (FK RESTRICT) et doivent
-      // partir avec lui.
-      await tx.session.deleteMany({
-        where: { OR: [{ routerId }, { voucher: { routerId } }] },
-      });
-      await tx.voucher.deleteMany({ where: { routerId } });
-      // FK RESTRICT : les PDF archivés référencent leur lot.
-      const vaults = await tx.ticketVault.findMany({
-        where: { batch: { routerId } },
-        select: { storagePath: true },
-      });
-      await tx.ticketVault.deleteMany({ where: { batch: { routerId } } });
-      await tx.voucherBatch.deleteMany({ where: { routerId } });
-      await tx.plan.deleteMany({ where: { routerId } });
-      await tx.notification.deleteMany({ where: { routerId } });
-      await tx.routerTelemetry.deleteMany({ where: { routerId } });
-      // FK RESTRICT : purger les sessions tunnel avant de supprimer le peer.
-      if (peer) await tx.remoteTunnelSession.deleteMany({ where: { peerId: peer.id } });
-      if (peer) await tx.remotePeer.delete({ where: { id: peer.id } });
-      await tx.router.delete({ where: { id: routerId } });
-      return vaults.map((v) => v.storagePath);
+    const router = await this.prisma.router.findFirst({
+      where: { id: routerId },
+      select: { credEncrypted: true },
     });
+    const radiusPlan = await this.planRadiusRemoval(routerId);
+
+    const vaultPaths = await this.prisma.$transaction(
+      async (tx) => {
+        // Verrous de ligne sur les parents : une insertion concurrente d'enfant
+        // (session RADIUS, session tunnel, télémétrie, PDF archivé…) prend un
+        // FOR KEY SHARE sur son parent et attend donc ce COMMIT, au lieu de
+        // s'intercaler entre deux deleteMany et de faire échouer la suppression
+        // sur une FK RESTRICT.
+        await tx.$queryRaw`SELECT 1 FROM "Router" WHERE "id" = ${routerId} FOR UPDATE`;
+        if (peer) await tx.$queryRaw`SELECT 1 FROM "RemotePeer" WHERE "id" = ${peer.id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT count(*) FROM (SELECT 1 FROM "Voucher" WHERE "routerId" = ${routerId} FOR UPDATE) locked`;
+        await tx.$queryRaw`SELECT count(*) FROM (SELECT 1 FROM "VoucherBatch" WHERE "routerId" = ${routerId} FOR UPDATE) locked`;
+
+        // FK RESTRICT : ces enfants référencent routerId et bloqueraient le
+        // delete du routeur ou de son peer s'ils subsistaient.
+        await tx.routerLinkMember.deleteMany({ where: { routerId } });
+        await tx.ticketVerifierAssignment.deleteMany({ where: { routerId } });
+        // Un voucher de lien émis ici peut avoir ouvert des sessions sur un AUTRE
+        // routeur du lien : elles référencent le voucher (FK RESTRICT) et doivent
+        // partir avec lui.
+        await tx.session.deleteMany({
+          where: { OR: [{ routerId }, { voucher: { routerId } }] },
+        });
+        await tx.voucher.deleteMany({ where: { routerId } });
+        // FK RESTRICT : les PDF archivés référencent leur lot.
+        const vaults = await tx.ticketVault.findMany({
+          where: { batch: { routerId } },
+          select: { storagePath: true },
+        });
+        await tx.ticketVault.deleteMany({ where: { batch: { routerId } } });
+        await tx.voucherBatch.deleteMany({ where: { routerId } });
+        await tx.plan.deleteMany({ where: { routerId } });
+        await tx.notification.deleteMany({ where: { routerId } });
+        await tx.routerTelemetry.deleteMany({ where: { routerId } });
+        // FK RESTRICT : purger les sessions tunnel avant de supprimer le peer.
+        if (peer) await tx.remoteTunnelSession.deleteMany({ where: { peerId: peer.id } });
+        if (peer) await tx.remotePeer.delete({ where: { id: peer.id } });
+        await tx.router.delete({ where: { id: routerId } });
+        return vaults.map((v) => v.storagePath);
+      },
+      // Attente des verrous + gros volumes de tickets : le défaut (5 s) est trop court.
+      { maxWait: 10_000, timeout: 60_000 },
+    );
 
     this.gateway.forget(routerId);
+    if (radiusPlan.disableOnDevice && peer?.status === RemotePeerStatus.ACTIVE && router?.credEncrypted) {
+      await this.disableHotspotRadiusOnDevice(routerId, peer.wgIp, router.credEncrypted);
+    }
     if (peer) await this.teardownPeerWireguard(peer);
     await this.removeVaultFiles(routerId, vaultPaths);
-    if (radiusPlan) await this.syncRadius(routerId, radiusPlan);
+    await this.syncRadius(routerId, radiusPlan);
   }
 
-  private async detachRadius(routerId: string): Promise<RouterRemovalRadiusPlan | null> {
+  private async planRadiusRemoval(routerId: string): Promise<RouterRemovalRadiusPlan> {
     try {
-      return await this.routerLinks.detachRouterBeforeRemoval(routerId);
+      return await this.routerLinks.planRouterRemoval(routerId);
     } catch (err) {
-      this.logger.warn(`RADIUS detach failed for router ${routerId} (proceeding): ${err instanceof Error ? err.message : err}`);
+      this.logger.warn(`RADIUS removal plan failed for router ${routerId} (proceeding): ${err instanceof Error ? err.message : err}`);
       // Dans le doute, on resynchronise clients.conf après la suppression.
-      return { needsSync: true, activeLinkIds: [] };
+      return { needsSync: true, activeLinkIds: [], disableOnDevice: false };
+    }
+  }
+
+  /**
+   * Coupe use-radius sur l'appareil via le tunnel encore monté, pour que son
+   * hotspot ne reste pas pointé vers un serveur RADIUS qui ne le connaît plus.
+   * Les lignes du routeur n'existent plus : on parle à l'appareil directement
+   * avec le peer et les identifiants relevés avant. Best-effort.
+   */
+  private async disableHotspotRadiusOnDevice(routerId: string, wgIp: string, credEncrypted: string): Promise<void> {
+    try {
+      const creds = JSON.parse(this.crypto.decrypt(credEncrypted)) as { username: string; password: string };
+      await withRouterOsApi(
+        { host: wgIp, port: ROUTEROS_API_PORT, username: creds.username, password: creds.password, timeoutMs: DEVICE_TIMEOUT_MS },
+        async (c) => {
+          const profile = await profileNameForServer(c, HS_SERVER);
+          await disableHotspotRadius(c, profile);
+        },
+      );
+    } catch (err) {
+      this.logger.warn(`Hotspot RADIUS disable failed on removed router ${routerId}: ${err instanceof Error ? err.message : err}`);
     }
   }
 

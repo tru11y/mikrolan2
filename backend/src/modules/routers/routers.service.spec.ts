@@ -16,6 +16,11 @@ jest.mock('node:fs/promises', () => ({
   rm: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('../../common/routeros/routeros-api.client', () => ({
+  ...jest.requireActual('../../common/routeros/routeros-api.client'),
+  withRouterOsApi: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('../../common/context/tenant-context', () => ({
   getTenantContext: jest.fn(() => ({
     tenantId: 'tenant-1',
@@ -83,7 +88,7 @@ function makeService() {
   const eventLog = makeEventLogStub();
   const tunnelRegistry = { closeByPeer: jest.fn() } as any;
   const routerLinks = {
-    detachRouterBeforeRemoval: jest.fn().mockResolvedValue({ needsSync: false, activeLinkIds: [] }),
+    planRouterRemoval: jest.fn().mockResolvedValue({ needsSync: false, activeLinkIds: [], disableOnDevice: false }),
     syncAfterRouterRemoval: jest.fn().mockResolvedValue(undefined),
   } as any;
   const gateway = { forget: jest.fn() } as any;
@@ -127,6 +132,12 @@ const ROUTER = {
   createdAt: new Date(),
   updatedAt: new Date(),
 };
+
+const routerOsApi = jest.requireMock('../../common/routeros/routeros-api.client') as { withRouterOsApi: jest.Mock };
+
+beforeEach(() => {
+  routerOsApi.withRouterOsApi.mockReset().mockResolvedValue(undefined);
+});
 
 describe('RoutersService', () => {
   describe('findAll', () => {
@@ -189,6 +200,40 @@ describe('RoutersService', () => {
           mode: ManagementMode.LOCAL,
         }),
       ).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('non-régression : purge un ancien routeur soft-deleted de même identité avant de créer', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue({ id: 'stale-1' });
+      prisma.router.create.mockResolvedValue({ ...ROUTER, credEncrypted: null });
+      const deleted: unknown[] = [];
+      const createTx = prisma.$transaction.getMockImplementation();
+      prisma.$transaction
+        .mockImplementationOnce(async (fn: any) =>
+          fn({
+            $queryRaw: jest.fn(),
+            routerLinkMember: { deleteMany: jest.fn() },
+            ticketVerifierAssignment: { deleteMany: jest.fn() },
+            session: { deleteMany: jest.fn() },
+            voucher: { deleteMany: jest.fn() },
+            ticketVault: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
+            voucherBatch: { deleteMany: jest.fn() },
+            plan: { deleteMany: jest.fn() },
+            notification: { deleteMany: jest.fn() },
+            routerTelemetry: { deleteMany: jest.fn() },
+            router: { delete: jest.fn(async (args: unknown) => { deleted.push(args); }) },
+          }),
+        )
+        .mockImplementation(createTx);
+
+      await service.create({ identity: 'MikroTik-01', localAddress: '192.168.88.1', mode: ManagementMode.LOCAL });
+
+      expect(prisma.router.findFirst).toHaveBeenCalledWith({
+        where: { identity: 'MikroTik-01', tenantId: 'tenant-1', deletedAt: { not: null } },
+        select: { id: true },
+      });
+      expect(deleted).toEqual([{ where: { id: 'stale-1' } }]);
+      expect(prisma.router.create).toHaveBeenCalled();
     });
 
     it('enforces router limit', async () => {
@@ -333,6 +378,7 @@ describe('RoutersService', () => {
           calls.push(name);
         });
       return {
+        $queryRaw: step('lock'),
         routerLinkMember: { deleteMany: step('routerLinkMember') },
         ticketVerifierAssignment: { deleteMany: step('ticketVerifierAssignment') },
         session: { deleteMany: step('session') },
@@ -441,13 +487,17 @@ describe('RoutersService', () => {
       expect(gateway.forget).not.toHaveBeenCalled();
     });
 
-    it('non-régression : démonte le RADIUS (appareil avant, clients.conf après le commit)', async () => {
-      const { service, prisma, routerLinks } = makeService();
-      prisma.router.findFirst.mockResolvedValue(ROUTER);
-      const plan = { needsSync: true, activeLinkIds: ['link-1'] };
+    it('non-régression : démonte le RADIUS après le commit (appareil, tunnel, puis clients.conf)', async () => {
+      const { service, prisma, routerLinks, wg, crypto } = makeService();
+      prisma.router.findFirst.mockResolvedValue({ ...ROUTER, credEncrypted: 'enc' });
+      prisma.remotePeer.findFirst.mockResolvedValue({ ...PEER, status: 'ACTIVE' });
+      crypto.decrypt.mockReturnValue(JSON.stringify({ username: 'admin', password: 'pw' }));
+      const plan = { needsSync: true, activeLinkIds: ['link-1'], disableOnDevice: true };
       const order: string[] = [];
-      routerLinks.detachRouterBeforeRemoval.mockImplementation(async () => { order.push('detach'); return plan; });
+      routerLinks.planRouterRemoval.mockImplementation(async () => { order.push('plan'); return plan; });
       routerLinks.syncAfterRouterRemoval.mockImplementation(async () => { order.push('sync'); });
+      routerOsApi.withRouterOsApi.mockImplementation(async () => { order.push('device'); });
+      wg.removePeer.mockImplementation(async () => { order.push('removePeer'); });
       prisma.$transaction.mockImplementation(async (fn: any) => {
         const result = await fn(makeTx([]));
         order.push('commit');
@@ -456,20 +506,68 @@ describe('RoutersService', () => {
 
       await service.remove('r1');
 
-      expect(routerLinks.detachRouterBeforeRemoval).toHaveBeenCalledWith('r1');
+      expect(routerLinks.planRouterRemoval).toHaveBeenCalledWith('r1');
+      expect(routerOsApi.withRouterOsApi).toHaveBeenCalledWith(
+        expect.objectContaining({ host: PEER.wgIp, port: 8728, username: 'admin', password: 'pw' }),
+        expect.any(Function),
+      );
       expect(routerLinks.syncAfterRouterRemoval).toHaveBeenCalledWith(plan);
-      expect(order).toEqual(['detach', 'commit', 'sync']);
+      // L'appareil est joint par le tunnel : forcément avant de retirer le peer.
+      expect(order).toEqual(['plan', 'commit', 'device', 'removePeer', 'sync']);
     });
 
-    it('un échec du démontage RADIUS ne bloque pas la suppression et force un resync', async () => {
+    it('non-régression : transaction en échec → use-radius jamais coupé sur l’appareil', async () => {
+      const { service, prisma, routerLinks } = makeService();
+      prisma.router.findFirst.mockResolvedValue({ ...ROUTER, credEncrypted: 'enc' });
+      prisma.remotePeer.findFirst.mockResolvedValue({ ...PEER, status: 'ACTIVE' });
+      routerLinks.planRouterRemoval.mockResolvedValue({ needsSync: true, activeLinkIds: ['link-1'], disableOnDevice: true });
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(makeTx([], { failOn: 'voucher' })));
+
+      await expect(service.remove('r1')).rejects.toThrow('FK violation');
+
+      expect(routerOsApi.withRouterOsApi).not.toHaveBeenCalled();
+    });
+
+    it('appareil injoignable : la suppression aboutit quand même', async () => {
+      const { service, prisma, routerLinks, crypto } = makeService();
+      prisma.router.findFirst.mockResolvedValue({ ...ROUTER, credEncrypted: 'enc' });
+      prisma.remotePeer.findFirst.mockResolvedValue({ ...PEER, status: 'ACTIVE' });
+      crypto.decrypt.mockReturnValue(JSON.stringify({ username: 'admin', password: 'pw' }));
+      routerLinks.planRouterRemoval.mockResolvedValue({ needsSync: true, activeLinkIds: ['link-1'], disableOnDevice: true });
+      routerOsApi.withRouterOsApi.mockRejectedValue(new Error('timeout'));
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(makeTx([])));
+
+      await expect(service.remove('r1')).resolves.toEqual({ deleted: true });
+      expect(routerLinks.syncAfterRouterRemoval).toHaveBeenCalled();
+    });
+
+    it('non-régression : verrouille les lignes parentes avant toute suppression (insertions concurrentes)', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue(ROUTER);
+      prisma.remotePeer.findFirst.mockResolvedValue(PEER);
+      const txCalls: string[] = [];
+      const tx = makeTx(txCalls);
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(tx));
+
+      await service.remove('r1');
+
+      // Router, RemotePeer, Voucher, VoucherBatch.
+      expect(txCalls.slice(0, 4)).toEqual(['lock', 'lock', 'lock', 'lock']);
+      const sql = (tx.$queryRaw.mock.calls as unknown[][]).map((c) => (c[0] as string[]).join('?'));
+      expect(sql[0]).toContain('"Router"');
+      expect(sql.every((q) => q.includes('FOR UPDATE'))).toBe(true);
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { maxWait: 10_000, timeout: 60_000 });
+    });
+
+    it('un échec du plan RADIUS ne bloque pas la suppression et force un resync', async () => {
       const { service, prisma, routerLinks } = makeService();
       prisma.router.findFirst.mockResolvedValue(ROUTER);
-      routerLinks.detachRouterBeforeRemoval.mockRejectedValue(new Error('db down'));
+      routerLinks.planRouterRemoval.mockRejectedValue(new Error('db down'));
       routerLinks.syncAfterRouterRemoval.mockRejectedValue(new Error('spool failed'));
       prisma.$transaction.mockImplementation(async (fn: any) => fn(makeTx([])));
 
       await expect(service.remove('r1')).resolves.toEqual({ deleted: true });
-      expect(routerLinks.syncAfterRouterRemoval).toHaveBeenCalledWith({ needsSync: true, activeLinkIds: [] });
+      expect(routerLinks.syncAfterRouterRemoval).toHaveBeenCalledWith({ needsSync: true, activeLinkIds: [], disableOnDevice: false });
     });
 
     it('ne supprime jamais un fichier hors du coffre', async () => {

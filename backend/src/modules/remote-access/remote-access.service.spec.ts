@@ -290,6 +290,16 @@ describe('RemoteAccessService.provision', () => {
     expect(wg.addPeer).not.toHaveBeenCalled();
   });
 
+  it('non-régression : attente du verrou expirée (P2028) → 503 métier, aucun `wg set`', async () => {
+    const { service, prisma, wg } = setup();
+    prisma.$transaction.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('tx timeout', { code: 'P2028', clientVersion: '5' }),
+    );
+
+    await expect(service.provision('r1', 'u1')).rejects.toMatchObject({ status: HttpStatus.SERVICE_UNAVAILABLE });
+    expect(wg.addPeer).not.toHaveBeenCalled();
+  });
+
   it('échec de `wg set` sur un peer neuf → la réservation est supprimée', async () => {
     const { service, prisma, wg } = setup();
     prisma.remotePeer.findFirst.mockResolvedValue(null);
