@@ -743,3 +743,151 @@ export async function removeHotspotActiveByUser(
   }
   return ids.length;
 }
+
+// ─── Page de connexion (login.html) ─────────────────────────────────────────
+
+/** Dossier que mikrolan possède sur le routeur : les pages d'origine ne sont jamais modifiées. */
+export const LOGIN_PAGE_DIR = 'mikrolan-login';
+const LOGIN_PAGE_GARDEN_COMMENT = 'mikrolan-pay';
+const DEFAULT_HTML_DIR = 'hotspot';
+
+export interface DeployLoginPageOpts {
+  serverName: string;
+  /** Adresse HTTPS où le routeur télécharge la page rendue. */
+  url: string;
+  /** Taille attendue du fichier, pour refuser un téléchargement tronqué. */
+  expectedBytes: number;
+  /** Hôtes que l'acheteur non connecté doit pouvoir joindre pour payer. */
+  walledGardenHosts: string[];
+}
+
+export interface DeployedLoginPage {
+  directory: string;
+  /** Dossier en service avant nous ; `null` si le routeur pointait déjà sur le nôtre. */
+  previousDirectory: string | null;
+}
+
+/**
+ * Notre dossier, à côté de celui en service : un routeur à mémoire flash range
+ * ses pages sous `flash/`, et un fichier écrit ailleurs disparaît au redémarrage.
+ */
+export function loginPageDirectoryFor(currentDirectory: string): string {
+  const slash = currentDirectory.lastIndexOf('/');
+  return slash < 0 ? LOGIN_PAGE_DIR : `${currentDirectory.slice(0, slash)}/${LOGIN_PAGE_DIR}`;
+}
+
+/** Dossier d'usine correspondant, quand l'ancien réglage n'est plus connu. */
+export function defaultHtmlDirectoryFor(loginPageDirectory: string): string {
+  const slash = loginPageDirectory.lastIndexOf('/');
+  return slash < 0 ? DEFAULT_HTML_DIR : `${loginPageDirectory.slice(0, slash)}/${DEFAULT_HTML_DIR}`;
+}
+
+async function hotspotProfile(
+  c: RouterOsApiClient,
+  serverName: string,
+): Promise<{ id: string; htmlDirectory: string }> {
+  const profileName = await profileNameForServer(c, serverName);
+  const profiles = await c.command([
+    '/ip/hotspot/profile/print',
+    '=.proplist=.id,name,html-directory',
+  ]);
+  const profile = profiles.find((p) => p.name === profileName);
+  const id = idOf(profile);
+  if (!id) throw new Error(`Hotspot profile "${profileName}" not found`);
+  return { id, htmlDirectory: profile?.['html-directory'] || DEFAULT_HTML_DIR };
+}
+
+function setHtmlDirectory(c: RouterOsApiClient, profileId: string, directory: string) {
+  return c.command([
+    '/ip/hotspot/profile/set',
+    `=.id=${profileId}`,
+    ...attrs({ 'html-directory': directory }),
+  ]);
+}
+
+async function removeLoginPageGarden(c: RouterOsApiClient): Promise<void> {
+  const rows = await c.command([
+    '/ip/hotspot/walled-garden/ip/print',
+    '=.proplist=.id,comment',
+  ]);
+  for (const row of rows) {
+    const id = idOf(row);
+    if (id && row.comment === LOGIN_PAGE_GARDEN_COMMENT) {
+      await c.command(['/ip/hotspot/walled-garden/ip/remove', `=.id=${id}`]);
+    }
+  }
+}
+
+/** Rend la liste d'hôtes ouverts identique à `hosts` (ajouts et retraits). */
+async function syncLoginPageGarden(c: RouterOsApiClient, hosts: string[]): Promise<void> {
+  const rows = await c.command([
+    '/ip/hotspot/walled-garden/ip/print',
+    '=.proplist=.id,dst-host,comment',
+  ]);
+  const ours = rows.filter((r) => r.comment === LOGIN_PAGE_GARDEN_COMMENT);
+  for (const row of ours) {
+    const id = idOf(row);
+    if (id && !hosts.includes(row['dst-host'] ?? '')) {
+      await c.command(['/ip/hotspot/walled-garden/ip/remove', `=.id=${id}`]);
+    }
+  }
+  for (const host of hosts) {
+    if (ours.some((r) => r['dst-host'] === host)) continue;
+    await c.command([
+      '/ip/hotspot/walled-garden/ip/add',
+      ...attrs({ 'dst-host': host, action: 'accept', comment: LOGIN_PAGE_GARDEN_COMMENT }),
+    ]);
+  }
+}
+
+/**
+ * Met en service la page de connexion : le profil hotspot bascule sur notre
+ * dossier, puis le routeur y télécharge `login.html`. Si le fichier n'arrive
+ * pas entier, le profil revient aussitôt à son dossier précédent : un hotspot
+ * ne reste jamais sur une page absente ou tronquée.
+ */
+export async function deployLoginPage(
+  c: RouterOsApiClient,
+  o: DeployLoginPageOpts,
+): Promise<DeployedLoginPage> {
+  const profile = await hotspotProfile(c, o.serverName);
+  const alreadyOurs = profile.htmlDirectory.split('/').pop() === LOGIN_PAGE_DIR;
+  const directory = alreadyOurs
+    ? profile.htmlDirectory
+    : loginPageDirectoryFor(profile.htmlDirectory);
+  const path = `${directory}/login.html`;
+
+  // Bascule d'abord : RouterOS crée alors le dossier avec ses pages d'usine,
+  // que seule `login.html` vient ensuite remplacer.
+  if (!alreadyOurs) await setHtmlDirectory(c, profile.id, directory);
+  try {
+    await c.command([
+      '/tool/fetch',
+      // Pas de magasin d'autorités sur un routeur : le certificat ne peut pas
+      // être vérifié, d'où le contrôle de taille après téléchargement.
+      ...attrs({ url: o.url, mode: 'https', 'dst-path': path, 'check-certificate': 'no' }),
+    ]);
+    const files = await c.command(['/file/print', '=.proplist=name,size', `?name=${path}`]);
+    if (Number.parseInt(files[0]?.size ?? '', 10) !== o.expectedBytes) {
+      throw new Error(`Login page not written to "${path}"`);
+    }
+  } catch (e) {
+    if (!alreadyOurs) await setHtmlDirectory(c, profile.id, profile.htmlDirectory);
+    throw e;
+  }
+
+  await syncLoginPageGarden(c, o.walledGardenHosts);
+  return { directory, previousDirectory: alreadyOurs ? null : profile.htmlDirectory };
+}
+
+/** Remet le profil hotspot sur son dossier d'avant et referme les hôtes de paiement. */
+export async function restoreLoginPage(
+  c: RouterOsApiClient,
+  o: { serverName: string; previousDirectory: string },
+): Promise<void> {
+  const profile = await hotspotProfile(c, o.serverName);
+  if (profile.htmlDirectory !== o.previousDirectory) {
+    await setHtmlDirectory(c, profile.id, o.previousDirectory);
+  }
+  await removeLoginPageGarden(c);
+}
