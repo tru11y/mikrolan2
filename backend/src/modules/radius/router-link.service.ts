@@ -106,6 +106,11 @@ function slugify(name: string): string {
   );
 }
 
+export interface RouterRemovalRadiusPlan {
+  needsSync: boolean;
+  activeLinkIds: string[];
+}
+
 @Injectable()
 export class RouterLinkService {
   private readonly logger = new Logger(RouterLinkService.name);
@@ -337,20 +342,7 @@ export class RouterLinkService {
         select: { mode: true },
       });
       if (router?.mode === ManagementMode.REMOTE) {
-        try {
-          await this.remote.run(routerId, async (c) => {
-            const profile = await profileNameForServer(c, HS_SERVER);
-            await disableHotspotRadius(c, profile);
-          });
-        } catch (err) {
-          this.logger.warn({
-            errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
-            linkId: id,
-            routerId,
-            stage: 'removeMember',
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
+        await this.disableRadiusOnDevice(routerId, id, 'removeMember');
       }
     }
 
@@ -373,6 +365,67 @@ export class RouterLinkService {
     }
 
     return this.getLink(tenantId, id);
+  }
+
+  /** Coupe use-radius sur le routeur. Best-effort : échec loggé, jamais propagé. */
+  private async disableRadiusOnDevice(
+    routerId: string,
+    linkId: string,
+    stage: string,
+  ): Promise<void> {
+    try {
+      await this.remote.run(routerId, async (c) => {
+        const profile = await profileNameForServer(c, HS_SERVER);
+        await disableHotspotRadius(c, profile);
+      });
+    } catch (err) {
+      this.logger.warn({
+        errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+        linkId,
+        routerId,
+        stage,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  /**
+   * À appeler AVANT la suppression d'un routeur, tant que son tunnel existe :
+   * coupe use-radius sur l'appareil (sinon son hotspot reste pointé vers un
+   * serveur RADIUS devenu injoignable) et retourne ce qu'il faudra resynchroniser
+   * une fois la suppression validée (cf. syncAfterRouterRemoval).
+   */
+  async detachRouterBeforeRemoval(routerId: string): Promise<RouterRemovalRadiusPlan> {
+    const memberships = await this.prisma.routerLinkMember.findMany({
+      where: { routerId, link: { authMode: RouterLinkAuthMode.RADIUS } },
+      select: {
+        linkId: true,
+        link: { select: { status: true } },
+        router: { select: { mode: true } },
+      },
+    });
+    const active = memberships.filter((m) => m.link.status === RouterLinkStatus.ACTIVE);
+    if (active.length && active[0].router.mode === ManagementMode.REMOTE) {
+      await this.disableRadiusOnDevice(routerId, active[0].linkId, 'removeRouter');
+    }
+    return {
+      needsSync: memberships.length > 0,
+      activeLinkIds: active.map((m) => m.linkId),
+    };
+  }
+
+  /**
+   * À appeler APRÈS la suppression validée en base : retire le NAS de
+   * clients.conf (sinon son bloc, IP + secret, survit et s'appliquerait au
+   * prochain routeur réutilisant cette wgIp) puis recalcule la distribuabilité
+   * des vouchers des membres restants.
+   */
+  async syncAfterRouterRemoval(plan: RouterRemovalRadiusPlan): Promise<void> {
+    if (!plan.needsSync) return;
+    const pushed = await this.syncRadiusClients(plan.activeLinkIds[0] ?? 'router-removal', 'deactivate');
+    for (const linkId of plan.activeLinkIds) {
+      await this.reconcileDistributable(linkId, pushed);
+    }
   }
 
   /** Bascule DIRECT↔RADIUS. →RADIUS re-valide les membres ; →DIRECT rollback. */
