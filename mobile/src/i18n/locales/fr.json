@@ -190,6 +190,11 @@
     "confirmPassword": "Confirmez avec votre mot de passe",
     "deleteConfirm": "Supprimer définitivement mon compte",
     "deleteSetPasswordFirst": "Définissez d'abord un mot de passe ci-dessus pour confirmer la suppression.",
+    "deleteReauthHint": "Pour confirmer, reconnectez-vous avec le compte utilisé pour vous inscrire.",
+    "deleteWithGoogle": "Confirmer avec Google",
+    "deleteWithApple": "Confirmer avec Apple",
+    "deleteConfirmTitle": "Supprimer définitivement votre compte ?",
+    "deleteConfirmMessage": "Cette action est irréversible. Après la reconnexion, votre compte et votre accès à MikroLan seront supprimés.",
     "darkMode": "Mode sombre",
     "darkModeOn": "Thème sombre activé",
     "darkModeOff": "Thème clair activé"

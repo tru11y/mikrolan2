@@ -1,7 +1,9 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent, swallow } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
-import { Linking, Modal, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
+import { Linking, Modal, Platform, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
+import * as Crypto from 'expo-crypto';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from '@react-navigation/native';
@@ -39,6 +41,8 @@ import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 
 import { COUNTRIES } from '@/src/lib/countries';
+
+type DeleteProof = Parameters<typeof api.auth.deleteAccount>[0];
 
 function SettingRow({
   icon,
@@ -113,7 +117,7 @@ export default function AccountScreen() {
   const navHeight = useBottomNavHeight();
   const router = useRouter();
   const qc = useQueryClient();
-  const { me, isPro, logout, refreshProfile } = useAuth();
+  const { me, isPro, logout, refreshProfile, googleAuthAvailable, reauthenticateWithGoogle } = useAuth();
   const tiersQuery = useQuery({ queryKey: ['tiers'], queryFn: loadTiers, enabled: isPro });
   const planName =
     tiersQuery.data?.find((tier) => tier.key === me?.entitlement.tierKey)?.name ?? t('account.planFallback');
@@ -222,13 +226,43 @@ export default function AccountScreen() {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
   const [deleteEmailUnverified, setDeleteEmailUnverified] = useState(false);
+  const [confirmDeleteWith, setConfirmDeleteWith] = useState<'google' | 'apple' | null>(null);
+  const appleReauthAvailable = Platform.OS === 'ios';
 
-  async function confirmDeleteAccount() {
+  async function reauthWithApple(): Promise<DeleteProof | null> {
+    // Le serveur exige le nonce pour la suppression : un jeton Apple seul ne suffit pas.
+    const nonce = Crypto.randomUUID();
+    try {
+      const credential = await AppleAuthentication.signInAsync({ requestedScopes: [], nonce });
+      return credential.identityToken
+        ? { appleIdentityToken: credential.identityToken, appleNonce: nonce }
+        : null;
+    } catch (e) {
+      if ((e as { code?: string })?.code === 'ERR_REQUEST_CANCELED') return null;
+      throw e;
+    }
+  }
+
+  async function reauthWithGoogle(): Promise<DeleteProof | null> {
+    const idToken = await reauthenticateWithGoogle();
+    return idToken ? { googleIdToken: idToken } : null;
+  }
+
+  function deleteWithProvider() {
+    const provider = confirmDeleteWith;
+    setConfirmDeleteWith(null);
+    void deleteAccountWith(provider === 'apple' ? reauthWithApple : reauthWithGoogle);
+  }
+
+  async function deleteAccountWith(getProof: () => Promise<DeleteProof | null>) {
     setDeleteBusy(true);
     setDeleteMsg(null);
     setDeleteEmailUnverified(false);
     try {
-      await api.auth.deleteAccount({ password: deletePassword });
+      const proof = await getProof();
+      // Ré-authentification annulée : rien à supprimer.
+      if (!proof) return;
+      await api.auth.deleteAccount(proof);
       await logout();
     } catch (e) {
       if (describeError(e).errorCode === 'EMAIL_NOT_VERIFIED') {
@@ -749,7 +783,33 @@ export default function AccountScreen() {
               {me?.user.hasPassword ? (
                 <>
                   <Field label={t('account.confirmPassword')} value={deletePassword} onChangeText={setDeletePassword} secureTextEntry />
-                  <Button title={t('account.deleteConfirm')} variant="danger" onPress={confirmDeleteAccount} loading={deleteBusy} disabled={deletePassword.length < 1} />
+                  <Button
+                    title={t('account.deleteConfirm')}
+                    variant="danger"
+                    onPress={() => void deleteAccountWith(async () => ({ password: deletePassword }))}
+                    loading={deleteBusy}
+                    disabled={deletePassword.length < 1}
+                  />
+                </>
+              ) : googleAuthAvailable || appleReauthAvailable ? (
+                <>
+                  <Text style={{ color: theme.textMuted, fontSize: 12 }}>{t('account.deleteReauthHint')}</Text>
+                  {googleAuthAvailable ? (
+                    <Button
+                      title={t('account.deleteWithGoogle')}
+                      variant="danger"
+                      onPress={() => setConfirmDeleteWith('google')}
+                      loading={deleteBusy}
+                    />
+                  ) : null}
+                  {appleReauthAvailable ? (
+                    <Button
+                      title={t('account.deleteWithApple')}
+                      variant="danger"
+                      onPress={() => setConfirmDeleteWith('apple')}
+                      loading={deleteBusy}
+                    />
+                  ) : null}
                 </>
               ) : (
                 <Banner tone="danger">{t('account.deleteSetPasswordFirst')}</Banner>
@@ -785,6 +845,17 @@ export default function AccountScreen() {
         busy={loggingOutAll}
         onConfirm={logoutAllSessions}
         onCancel={() => setConfirmLogoutAll(false)}
+      />
+      <ConfirmDialog
+        visible={confirmDeleteWith !== null}
+        icon="trash-outline"
+        title={t('account.deleteConfirmTitle')}
+        message={t('account.deleteConfirmMessage')}
+        confirmLabel={confirmDeleteWith === 'apple' ? t('account.deleteWithApple') : t('account.deleteWithGoogle')}
+        cancelLabel={t('common.cancel')}
+        focusCancel
+        onConfirm={deleteWithProvider}
+        onCancel={() => setConfirmDeleteWith(null)}
       />
     </View>
   );
