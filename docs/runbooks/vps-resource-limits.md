@@ -23,7 +23,7 @@ Installation : `sudo backend/deploy/systemd/install.sh` (idempotent — crée us
 | `--max-old-space-size=512` (Node) | Plafonne le heap V8 en dessous de `MemoryHigh` pour que la GC agisse avant systemd. |
 | `NoNewPrivileges=true` | Empêche l'escalade via setuid. |
 | `PrivateTmp=true` | /tmp isolé par unit. |
-| `ProtectSystem=strict` + `ReadWritePaths=` | FS en lecture seule hors `/opt/mikrolan2`, `/opt/mikrolan2-releases`, `/var/log/mikrolan`. |
+| `ProtectSystem=strict` + `ReadWritePaths=` | FS en lecture seule hors `/opt/mikrolan2`, `/opt/mikrolan2-releases`, `/var/log/mikrolan`, `/var/lib/mikrolan/exports` (exports RGPD, requis pour supprimer un compte). Un drop-in qui ajoute un chemin doit être trié après `release.conf` (ex. `zz-*.conf`), qui réinitialise la liste. |
 | `ProtectHome=true` | /home inaccessible au service. |
 
 ---
