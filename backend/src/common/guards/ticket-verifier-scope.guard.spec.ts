@@ -92,6 +92,29 @@ describe('TicketVerifierScopeGuard', () => {
     });
   });
 
+  it('resolves the RADIUS membership deterministically (oldest link, createdAt asc)', async () => {
+    // Fix #trou1 : un routeur membre de plusieurs liens RADIUS actifs doit se voir
+    // injecter le MÊME lien que la génération de voucher (voucher.service `asc`),
+    // sinon les tickets du lien de génération seraient « inconnus » à la vérif.
+    const findFirst = jest.fn().mockResolvedValue({ linkId: 'L-oldest' });
+    const prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue(activeUser) },
+      ticketVerifierAssignment: {
+        findUnique: jest.fn().mockResolvedValue(activeAssignment),
+      },
+      routerLinkMember: { findFirst },
+    };
+    const guard = new TicketVerifierScopeGuard(prisma as never);
+    const req: Req = {
+      user: { role: UserRole.TICKET_VERIFIER, tenantId: 't1', userId: 'u1' },
+    };
+    await expect(guard.canActivate(ctxFor(req))).resolves.toBe(true);
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { createdAt: 'asc' } }),
+    );
+    expect((req.verifierScope as { linkId: string }).linkId).toBe('L-oldest');
+  });
+
   it('refuses a non-verifier role (cannot reach verifier endpoints)', async () => {
     const guard = makeGuard({});
     await expect(

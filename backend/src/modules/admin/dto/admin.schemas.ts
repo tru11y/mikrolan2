@@ -77,6 +77,14 @@ export const setUserStatusSchema = z.object({
 });
 export type SetUserStatusDto = z.infer<typeof setUserStatusSchema>;
 
+// Changement d'e-mail forcé par le support : dernier recours quand le client est
+// totalement bloqué (ancienne boîte morte + mot de passe oublié). Tracé en audit.
+export const adminChangeEmailSchema = z.object({
+  newEmail: z.string().email().max(160),
+  reason: z.string().trim().min(1).max(500),
+});
+export type AdminChangeEmailDto = z.infer<typeof adminChangeEmailSchema>;
+
 export const listTenantRoutersQuerySchema = z.object({ cursor, limit });
 export type ListTenantRoutersQueryDto = z.infer<typeof listTenantRoutersQuerySchema>;
 
@@ -141,6 +149,12 @@ export const rebootConfirmSchema = z.object({
   confirmToken: z.string().uuid(),
 });
 export type RebootConfirmDto = z.infer<typeof rebootConfirmSchema>;
+
+// Historique de revenu : fenêtre bornée à 60 mois pour éviter une requête/boucle non bornée.
+export const revenueHistoryQuerySchema = z.object({
+  months: z.coerce.number().int().min(1).max(60).default(12),
+});
+export type RevenueHistoryQueryDto = z.infer<typeof revenueHistoryQuerySchema>;
 
 // ── WireGuard (vue d'exploitation) ──────────────────────
 

@@ -3,24 +3,24 @@
     "name": "MikroLan",
     "slug": "mikrolan",
     "scheme": "mikrolan",
-    "version": "1.2.13",
+    "version": "1.2.21",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
-    "icon": "./assets/images/icon.png",
-    "backgroundColor": "#0B1B2B",
+    "icon": "./assets/images/logo.png",
+    "backgroundColor": "#0B0B12",
     "splash": {
-      "image": "./assets/images/splash.png",
+      "image": "./assets/images/logo.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0B1B2B"
+      "backgroundColor": "#0B0B12"
     },
     "android": {
       "package": "com.mikrolan.app",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 61,
+      "versionCode": 69,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#0B1B2B"
+        "foregroundImage": "./assets/images/logo.png",
+        "backgroundColor": "#0B0B12"
       }
     },
     "ios": {
@@ -39,7 +39,7 @@
         "expo-notifications",
         {
           "icon": "./assets/images/logo.png",
-          "color": "#0B1B2B"
+          "color": "#0B0B12"
         }
       ],
       "expo-web-browser",

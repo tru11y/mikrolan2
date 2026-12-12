@@ -1,11 +1,19 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { UserRole, UserStatus, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { AuthService } from './auth.service';
 import { LEGACY_LEGAL_VERSION, LEGAL_VERSIONS } from '../legal/legal.versions';
 import appleSignin from 'apple-signin-auth';
+import { OAuth2Client } from 'google-auth-library';
+import { HttpStatus } from '@nestjs/common';
+import { BusinessException } from '../../common/exceptions/business.exception';
+import { ErrorCode } from '../../common/error-codes';
 
 jest.mock('apple-signin-auth', () => ({ __esModule: true, default: { verifyIdToken: jest.fn() } }));
+jest.mock('google-auth-library', () => {
+  const verifyIdToken = jest.fn();
+  return { OAuth2Client: jest.fn(() => ({ verifyIdToken })) };
+});
 
 // ─── Mocks ───────────────────────────────────────────────
 const mockPrisma = {
@@ -24,7 +32,22 @@ const mockPrisma = {
   subscription: { findUnique: jest.fn() },
   refreshToken: { updateMany: jest.fn().mockResolvedValue({}) },
   invoice: { updateMany: jest.fn().mockResolvedValue({}) },
-  $transaction: jest.fn((fn: (tx: any) => Promise<unknown>): Promise<unknown> => fn(mockPrisma)),
+  emailVerificationCode: {
+    count: jest.fn().mockResolvedValue(0),
+    create: jest.fn().mockResolvedValue({}),
+    findFirst: jest.fn(),
+    update: jest.fn().mockResolvedValue({}),
+  },
+  emailChangeCode: {
+    count: jest.fn().mockResolvedValue(0),
+    create: jest.fn().mockResolvedValue({}),
+    findMany: jest.fn().mockResolvedValue([]),
+    update: jest.fn().mockResolvedValue({}),
+    updateMany: jest.fn().mockResolvedValue({}),
+  },
+  $transaction: jest.fn((arg: any): Promise<unknown> =>
+    typeof arg === 'function' ? arg(mockPrisma) : Promise.resolve(arg),
+  ),
 };
 
 const mockTokens = {
@@ -64,6 +87,9 @@ const mockConfig = {
 const mockMail = {
   sendWelcome: jest.fn().mockResolvedValue(undefined),
   sendPasswordReset: jest.fn().mockResolvedValue(undefined),
+  sendEmailVerification: jest.fn().mockResolvedValue(undefined),
+  sendEmailChange: jest.fn().mockResolvedValue(undefined),
+  sendEmailChangeNotice: jest.fn().mockResolvedValue(undefined),
   sendRouterOffline: jest.fn().mockResolvedValue(undefined),
   sendInvoice: jest.fn().mockResolvedValue(undefined),
 };
@@ -72,6 +98,10 @@ const mockLoginThrottle = {
   isLocked: jest.fn().mockResolvedValue(false),
   recordFailure: jest.fn().mockResolvedValue(undefined),
   reset: jest.fn().mockResolvedValue(undefined),
+};
+
+const mockTenantPurge = {
+  purgeTenant: jest.fn().mockResolvedValue(undefined),
 };
 
 function buildService() {
@@ -83,17 +113,13 @@ function buildService() {
     mockMail as any,
     { assertLogin: jest.fn() } as any,
     mockLoginThrottle as any,
+    mockTenantPurge as any,
   );
 }
 
 // ─── Shared fixtures ─────────────────────────────────────
 const PASSWORD = 'P@ssw0rd123!';
 const LEGAL = { termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy };
-let PASSWORD_HASH: string;
-
-beforeAll(async () => {
-  PASSWORD_HASH = await argon2.hash(PASSWORD, { type: argon2.argon2id });
-});
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -184,6 +210,25 @@ describe('AuthService', () => {
       expect(mockPrisma.user.create).not.toHaveBeenCalled();
     });
 
+    it('issues an email verification code after creating the account', async () => {
+      const service = buildService();
+      mockPrisma.tenant.create.mockResolvedValue({ id: 't1' });
+      mockPrisma.user.create.mockResolvedValue({ id: 'u1', tenantId: 't1', role: UserRole.OWNER });
+
+      await service.signup({ tenantName: 'Café', email: 'Owner@Test.com', password: PASSWORD, ...LEGAL });
+
+      expect(mockPrisma.emailVerificationCode.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ email: 'owner@test.com', codeHash: expect.any(String) }),
+        }),
+      );
+      expect(mockMail.sendEmailVerification).toHaveBeenCalledWith(
+        'owner@test.com',
+        expect.stringMatching(/^\d{6}$/),
+        expect.any(Number),
+      );
+    });
+
     it('throws ConflictException on duplicate email (P2002)', async () => {
       const service = buildService();
       const p2002 = Object.assign(new Error(), { code: 'P2002' });
@@ -224,6 +269,28 @@ describe('AuthService', () => {
         tenantId: 't1',
         role: UserRole.OWNER,
       });
+    });
+
+    it('backfills a verification code on login when the account is unverified', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ ...activeUser, emailVerifiedAt: null });
+      mockPrisma.emailVerificationCode.count.mockResolvedValue(0);
+
+      await service.login({ email: 'A@b.com', password: PASSWORD });
+      await new Promise((r) => setImmediate(r)); // laisse le best-effort fire-and-forget se résoudre
+
+      expect(mockPrisma.emailVerificationCode.create).toHaveBeenCalled();
+      expect(mockMail.sendEmailVerification).toHaveBeenCalled();
+    });
+
+    it('does not emit a code on login when the account is already verified', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ ...activeUser, emailVerifiedAt: new Date() });
+
+      await service.login({ email: 'A@b.com', password: PASSWORD });
+      await new Promise((r) => setImmediate(r));
+
+      expect(mockPrisma.emailVerificationCode.create).not.toHaveBeenCalled();
     });
 
     it('rejects wrong password with uniform error', async () => {
@@ -454,7 +521,7 @@ describe('AuthService', () => {
       user.passwordHash = await argon2.hash(PASSWORD, { type: argon2.argon2id });
     });
 
-    it('stamps deletedAt, revokes tokens, soft-deletes the tenant and fails pending invoices when no other user remains', async () => {
+    it('purges the entire tenant definitively when no other user remains', async () => {
       const service = buildService();
       mockPrisma.user.findFirst.mockResolvedValue(user);
       mockPrisma.user.count.mockResolvedValue(0);
@@ -464,6 +531,19 @@ describe('AuthService', () => {
       expect(mockPrisma.user.count).toHaveBeenCalledWith({
         where: { tenantId: 't1', id: { not: 'u1' }, status: { not: UserStatus.DELETED } },
       });
+      expect(mockTenantPurge.purgeTenant).toHaveBeenCalledWith('t1');
+      // Dernier utilisateur : purge totale, pas de soft-delete.
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+      expect(mockPrisma.tenant.update).not.toHaveBeenCalled();
+    });
+
+    it('soft-deletes only this user (no tenant purge) when other users remain, suspended ones included', async () => {
+      const service = buildService();
+      mockPrisma.user.findFirst.mockResolvedValue({ ...user, role: UserRole.ADMIN });
+      mockPrisma.user.count.mockResolvedValue(2);
+
+      await service.deleteAccount('u1', { password: PASSWORD });
+
       expect(mockPrisma.user.update).toHaveBeenCalledWith({
         where: { id: 'u1' },
         data: { status: UserStatus.DELETED, deletedAt: expect.any(Date) },
@@ -472,26 +552,8 @@ describe('AuthService', () => {
         where: { userId: 'u1', revoked: false },
         data: { revoked: true },
       });
-      expect(mockPrisma.tenant.update).toHaveBeenCalledWith({
-        where: { id: 't1' },
-        data: { status: 'DELETED', deletedAt: expect.any(Date) },
-      });
-      expect(mockPrisma.invoice.updateMany).toHaveBeenCalledWith({
-        where: { tenantId: 't1', status: 'PENDING' },
-        data: { status: 'FAILED' },
-      });
-    });
-
-    it('keeps the tenant (and its invoices) when other users remain, suspended ones included', async () => {
-      const service = buildService();
-      mockPrisma.user.findFirst.mockResolvedValue({ ...user, role: UserRole.ADMIN });
-      mockPrisma.user.count.mockResolvedValue(2);
-
-      await service.deleteAccount('u1', { password: PASSWORD });
-
-      expect(mockPrisma.user.update).toHaveBeenCalled();
+      expect(mockTenantPurge.purgeTenant).not.toHaveBeenCalled();
       expect(mockPrisma.tenant.update).not.toHaveBeenCalled();
-      expect(mockPrisma.invoice.updateMany).not.toHaveBeenCalled();
     });
 
     it('refuses to delete an OWNER while other users remain (409), nothing written', async () => {
@@ -528,7 +590,7 @@ describe('AuthService', () => {
           dto.appleIdentityToken,
           expect.objectContaining({ nonce: expect.stringMatching(/^[0-9a-f]{64}$/) }),
         );
-        expect(mockPrisma.user.update).toHaveBeenCalled();
+        expect(mockTenantPurge.purgeTenant).toHaveBeenCalledWith('t1');
       });
 
       it('rejects a token belonging to another Apple account (401), nothing deleted', async () => {
@@ -566,6 +628,341 @@ describe('AuthService', () => {
       await expect(service.deleteAccount('u1', { password: 'wrong-password' })).rejects.toMatchObject({
         status: 401,
       });
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('verifyEmail', () => {
+    const VALID_CODE = '123456';
+    const codeHash = createHash('sha256').update(VALID_CODE).digest('hex');
+
+    it('marks emailVerifiedAt on a valid code and burns the code', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ emailVerifiedAt: null });
+      mockPrisma.emailVerificationCode.findFirst.mockResolvedValue({ id: 'c1', codeHash, attempts: 0 });
+
+      const result = await service.verifyEmail({ email: 'A@b.com', code: VALID_CODE });
+
+      expect(result).toEqual({ verified: true });
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { email: 'a@b.com' },
+        data: { emailVerifiedAt: expect.any(Date) },
+      });
+      expect(mockPrisma.emailVerificationCode.update).toHaveBeenCalledWith({
+        where: { id: 'c1' },
+        data: { used: true },
+      });
+    });
+
+    it('is idempotent: an already-verified account re-submitting a VALID code still succeeds', async () => {
+      const service = buildService();
+      mockPrisma.emailVerificationCode.findFirst.mockResolvedValue({ id: 'c1', codeHash, attempts: 0 });
+
+      const result = await service.verifyEmail({ email: 'a@b.com', code: VALID_CODE });
+
+      expect(result).toEqual({ verified: true });
+    });
+
+    it('closes the enumeration oracle: no success before the code is checked', async () => {
+      // Avant le fix, un compte existant & vérifié renvoyait 200 sans code valide
+      // (oracle). Désormais, sans code valide, la réponse est un 401 générique,
+      // indistinguable d'un compte inexistant.
+      const service = buildService();
+      mockPrisma.emailVerificationCode.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.verifyEmail({ email: 'a@b.com', code: '000000' }),
+      ).rejects.toMatchObject({ status: 401 });
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('increments attempts on a wrong code and rejects (401)', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ emailVerifiedAt: null });
+      mockPrisma.emailVerificationCode.findFirst.mockResolvedValue({ id: 'c1', codeHash, attempts: 0 });
+
+      await expect(service.verifyEmail({ email: 'a@b.com', code: '000000' })).rejects.toMatchObject({ status: 401 });
+      expect(mockPrisma.emailVerificationCode.update).toHaveBeenCalledWith({
+        where: { id: 'c1' },
+        data: { attempts: { increment: 1 } },
+      });
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('burns the code after the last allowed guess', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ emailVerifiedAt: null });
+      mockPrisma.emailVerificationCode.findFirst.mockResolvedValue({ id: 'c1', codeHash, attempts: 4 });
+
+      await expect(service.verifyEmail({ email: 'a@b.com', code: '000000' })).rejects.toMatchObject({ status: 401 });
+      expect(mockPrisma.emailVerificationCode.update).toHaveBeenCalledWith({
+        where: { id: 'c1' },
+        data: { attempts: { increment: 1 }, used: true },
+      });
+    });
+
+    it('rejects when no unexpired code exists (401)', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ emailVerifiedAt: null });
+      mockPrisma.emailVerificationCode.findFirst.mockResolvedValue(null);
+
+      await expect(service.verifyEmail({ email: 'a@b.com', code: VALID_CODE })).rejects.toMatchObject({ status: 401 });
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('OAuth TOTP per-account throttle (brute-force hardening)', () => {
+    const googleVerify = (new (OAuth2Client as unknown as jest.Mock)()).verifyIdToken as jest.Mock;
+    const mfaUser = {
+      id: 'u1',
+      tenantId: 't1',
+      role: UserRole.OWNER,
+      email: 'mfa@b.com',
+      status: UserStatus.ACTIVE,
+      googleId: 'g-sub-1',
+      totpEnabledAt: new Date(),
+      totpSecretEnc: 'enc',
+    };
+
+    function buildGoogleService(mfaThrows: boolean) {
+      const mfa = {
+        assertLogin: jest.fn(() => {
+          if (mfaThrows) {
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_MFA_INVALID, 'Code invalide.');
+          }
+        }),
+      };
+      const cfg = { get: (k: string) => (k === 'GOOGLE_CLIENT_ID' ? 'gid' : undefined) };
+      return new AuthService(
+        mockPrisma as any,
+        mockTokens as any,
+        mockSubscriptions as any,
+        cfg as any,
+        mockMail as any,
+        mfa as any,
+        mockLoginThrottle as any,
+        mockTenantPurge as any,
+      );
+    }
+
+    beforeEach(() => {
+      googleVerify.mockReset();
+      googleVerify.mockResolvedValue({
+        getPayload: () => ({ sub: 'g-sub-1', email: 'mfa@b.com', email_verified: true }),
+      });
+      mockPrisma.user.findUnique.mockResolvedValue(mfaUser);
+    });
+
+    it('records a per-account failure on each wrong TOTP via /auth/google', async () => {
+      const service = buildGoogleService(true);
+
+      await expect(service.googleLogin('tok', undefined, '000000')).rejects.toMatchObject({ status: 401 });
+      expect(mockLoginThrottle.recordFailure).toHaveBeenCalledWith('mfa@b.com');
+      expect(mockLoginThrottle.reset).not.toHaveBeenCalled();
+    });
+
+    it('rejects a locked account before verifying TOTP (lockout after N failures)', async () => {
+      const service = buildGoogleService(true);
+      mockLoginThrottle.isLocked.mockResolvedValueOnce(true);
+
+      await expect(service.googleLogin('tok', undefined, '123456')).rejects.toMatchObject({ status: 401 });
+      // Verrouillé : on ne touche même pas au secret TOTP.
+      expect(mockLoginThrottle.recordFailure).not.toHaveBeenCalled();
+    });
+
+    it('resets the per-account throttle on a successful OAuth login', async () => {
+      const service = buildGoogleService(false);
+
+      await service.googleLogin('tok', undefined, '123456');
+      expect(mockLoginThrottle.reset).toHaveBeenCalledWith('mfa@b.com');
+    });
+  });
+
+  describe('resendEmailVerification', () => {
+    it('issues a code for an active, unverified account', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ status: UserStatus.ACTIVE, emailVerifiedAt: null });
+
+      await service.resendEmailVerification({ email: 'A@b.com' });
+
+      expect(mockPrisma.emailVerificationCode.create).toHaveBeenCalled();
+      expect(mockMail.sendEmailVerification).toHaveBeenCalled();
+    });
+
+    it('does nothing for an already-verified account', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue({ status: UserStatus.ACTIVE, emailVerifiedAt: new Date() });
+
+      await service.resendEmailVerification({ email: 'a@b.com' });
+
+      expect(mockPrisma.emailVerificationCode.create).not.toHaveBeenCalled();
+      expect(mockMail.sendEmailVerification).not.toHaveBeenCalled();
+    });
+
+    it('does nothing (no error, no enumeration) for an unknown account', async () => {
+      const service = buildService();
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(service.resendEmailVerification({ email: 'nope@x.com' })).resolves.toBeUndefined();
+      expect(mockPrisma.emailVerificationCode.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('me email verification flag', () => {
+    const base = {
+      id: 'u1', email: 'a@b.com', name: 'A', country: null, role: UserRole.OWNER,
+      status: UserStatus.ACTIVE, notificationsEnabled: true, hasPassword: true, googleId: null,
+    };
+    const tenant = { id: 't1', name: 'T', slug: 't-abc', status: 'ACTIVE' };
+
+    it('reports emailVerified=false when emailVerifiedAt is null', async () => {
+      const service = buildService();
+      mockPrisma.user.findFirst.mockResolvedValue({ ...base, emailVerifiedAt: null });
+      mockPrisma.tenant.findUnique.mockResolvedValue(tenant);
+      mockPrisma.subscription.findUnique.mockResolvedValue(null);
+
+      const result = await service.me('u1', 't1');
+      expect(result.user).toMatchObject({ emailVerified: false });
+      expect((result.user as Record<string, unknown>).emailVerifiedAt).toBeUndefined();
+    });
+
+    it('reports emailVerified=true when emailVerifiedAt is set', async () => {
+      const service = buildService();
+      mockPrisma.user.findFirst.mockResolvedValue({ ...base, emailVerifiedAt: new Date() });
+      mockPrisma.tenant.findUnique.mockResolvedValue(tenant);
+      mockPrisma.subscription.findUnique.mockResolvedValue(null);
+
+      const result = await service.me('u1', 't1');
+      expect(result.user).toMatchObject({ emailVerified: true });
+    });
+  });
+
+  describe('requestEmailChange', () => {
+    const base = {
+      id: 'u1',
+      email: 'old@mikrolan.net',
+      hasPassword: true,
+      totpEnabledAt: null,
+      totpSecretEnc: null,
+    };
+
+    it('rejette un compte OAuth sans mot de passe', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, hasPassword: false });
+      const service = buildService();
+      await expect(
+        service.requestEmailChange('u1', { newEmail: 'new@mikrolan.net', password: 'x' }),
+      ).rejects.toMatchObject({ errorCode: ErrorCode.AUTH_UNSUPPORTED_METHOD });
+      expect(mockPrisma.emailChangeCode.create).not.toHaveBeenCalled();
+    });
+
+    it('rejette un mot de passe incorrect', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, passwordHash: await argon2.hash(PASSWORD) });
+      const service = buildService();
+      await expect(
+        service.requestEmailChange('u1', { newEmail: 'new@mikrolan.net', password: 'wrong' }),
+      ).rejects.toMatchObject({ errorCode: ErrorCode.AUTH_WRONG_PASSWORD });
+    });
+
+    it('rejette une adresse déjà utilisée', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, passwordHash: await argon2.hash(PASSWORD) });
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'other' });
+      const service = buildService();
+      await expect(
+        service.requestEmailChange('u1', { newEmail: 'taken@mikrolan.net', password: PASSWORD }),
+      ).rejects.toMatchObject({ errorCode: ErrorCode.AUTH_EMAIL_TAKEN });
+    });
+
+    it('émet un code vers la NOUVELLE adresse (pas l\'ancienne)', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, passwordHash: await argon2.hash(PASSWORD) });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null);
+      const service = buildService();
+      const res = await service.requestEmailChange('u1', { newEmail: 'New@mikrolan.net', password: PASSWORD });
+      expect(res).toEqual({ sent: true });
+      expect(mockPrisma.emailChangeCode.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ userId: 'u1', newEmail: 'new@mikrolan.net' }) }),
+      );
+      expect(mockMail.sendEmailChange).toHaveBeenCalledWith('new@mikrolan.net', expect.any(String), expect.any(Number));
+    });
+
+    it('plafonne silencieusement au-delà de 5 demandes/h sans émettre de code', async () => {
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ ...base, passwordHash: await argon2.hash(PASSWORD) });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.emailChangeCode.count.mockResolvedValueOnce(5);
+      const service = buildService();
+      const res = await service.requestEmailChange('u1', { newEmail: 'new@mikrolan.net', password: PASSWORD });
+      expect(res).toEqual({ sent: true });
+      expect(mockPrisma.emailChangeCode.create).not.toHaveBeenCalled();
+      expect(mockMail.sendEmailChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('confirmEmailChange', () => {
+    const code = '123456';
+    const codeHash = createHash('sha256').update(code).digest('hex');
+
+    it('rejette (générique) un code absent ou expiré', async () => {
+      mockPrisma.emailChangeCode.findMany.mockResolvedValueOnce([]);
+      const service = buildService();
+      await expect(service.confirmEmailChange('u1', { code })).rejects.toThrow('Code invalide ou expiré.');
+    });
+
+    it('brûle le code après 5 essais ratés', async () => {
+      mockPrisma.emailChangeCode.findMany.mockResolvedValueOnce([{
+        id: 'c1', userId: 'u1', newEmail: 'new@mikrolan.net',
+        codeHash: createHash('sha256').update('999999').digest('hex'), attempts: 4,
+      }]);
+      const service = buildService();
+      await expect(service.confirmEmailChange('u1', { code })).rejects.toThrow('Code invalide');
+      expect(mockPrisma.emailChangeCode.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ userId: 'u1', used: false }),
+          data: expect.objectContaining({ used: true }),
+        }),
+      );
+    });
+
+    it('accepte un code valide d\'une demande antérieure (pas seulement la dernière)', async () => {
+      // Deux demandes en attente ; le code correspond à la plus ancienne.
+      mockPrisma.emailChangeCode.findMany.mockResolvedValueOnce([
+        { id: 'c2', userId: 'u1', newEmail: 'recent@mikrolan.net', codeHash: createHash('sha256').update('000000').digest('hex'), attempts: 0 },
+        { id: 'c1', userId: 'u1', newEmail: 'old-req@mikrolan.net', codeHash, attempts: 0 },
+      ]);
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ email: 'old@mikrolan.net' });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null);
+      const service = buildService();
+      const res = await service.confirmEmailChange('u1', { code });
+      expect(res).toEqual({ changed: true, email: 'old-req@mikrolan.net' });
+      expect(mockPrisma.emailChangeCode.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'c1' }, data: { used: true } }),
+      );
+    });
+
+    it('permute l\'adresse, marque vérifié et révoque les sessions', async () => {
+      mockPrisma.emailChangeCode.findMany.mockResolvedValueOnce([{
+        id: 'c1', userId: 'u1', newEmail: 'new@mikrolan.net', codeHash, attempts: 0,
+      }]);
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ email: 'old@mikrolan.net' });
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null); // pas de conflit de course
+      const service = buildService();
+      const res = await service.confirmEmailChange('u1', { code });
+      expect(res).toEqual({ changed: true, email: 'new@mikrolan.net' });
+      expect(mockPrisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ email: 'new@mikrolan.net', emailVerifiedAt: expect.any(Date) }) }),
+      );
+      expect(mockPrisma.refreshToken.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: 'u1', revoked: false }, data: { revoked: true } }),
+      );
+      expect(mockMail.sendEmailChangeNotice).toHaveBeenCalledWith('old@mikrolan.net', expect.any(String));
+    });
+
+    it('rejette si l\'adresse a été prise entre-temps (course)', async () => {
+      mockPrisma.emailChangeCode.findMany.mockResolvedValueOnce([{
+        id: 'c1', userId: 'u1', newEmail: 'new@mikrolan.net', codeHash, attempts: 0,
+      }]);
+      mockPrisma.user.findFirst.mockResolvedValueOnce({ email: 'old@mikrolan.net' });
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'other' });
+      const service = buildService();
+      await expect(service.confirmEmailChange('u1', { code })).rejects.toMatchObject({ errorCode: ErrorCode.AUTH_EMAIL_TAKEN });
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
   });

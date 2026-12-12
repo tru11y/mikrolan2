@@ -1,0 +1,53 @@
+# Rotation des logs fichiers plats de MikroLan.
+# Destination VPS : /etc/logrotate.d/mikrolan
+#
+# L'API (mikrolan-api.service) logge via journald, PAS en fichier : elle est
+# bornee par le drop-in journald-mikrolan.conf, pas ici.
+#
+# Les seuls fichiers plats sont ecrits par les scripts cron/backup/release,
+# a chaque run par un simple `>> fichier` (aucun daemon ne garde le descripteur
+# ouvert). Le mode `create` (defaut) convient donc : logrotate renomme le
+# fichier, le prochain `>>` recree la cible. Pas besoin de copytruncate.
+
+# Journaux backup (postgres dump, exports S3, staleness-check, alertes echec).
+# Ecrits en root par les units systemd mikrolan-*-backup / mikrolan-backup-alert@.
+/var/log/mikrolan-backup.log
+/var/log/mikrolan-restore.log
+{
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 root root
+    dateext
+}
+
+# Journal de deploiement (append-only, ecrit par les scripts release en root).
+/opt/mikrolan2-releases/deploys.log {
+    weekly
+    rotate 12
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 root root
+    dateext
+}
+
+# Zone de logs applicatifs provisionnee par systemd/install.sh (ReadWritePaths
+# de mikrolan-api.service). Vide aujourd'hui (l'API passe par journald) mais
+# couverte d'avance si un composant y ecrit un jour, appartenant a l'utilisateur
+# systeme mikrolan.
+/var/log/mikrolan/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 mikrolan mikrolan
+    dateext
+    su mikrolan mikrolan
+}

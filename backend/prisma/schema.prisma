@@ -226,6 +226,12 @@ model Tenant {
   remoteAccessVersion       String?
   remoteAccessAcceptedById  String?
   timezone                  String?                    @default("Africa/Abidjan")
+  // Suppression planifiée réversible (grace period) : date d'exécution par le
+  // cron de purge, et tenant super-admin qui l'a programmée (pour attribuer
+  // l'audit du cron — la ligne du tenant purgé disparaît). Pas de relation :
+  // on ne garde que l'id, le tenant super-admin survit à la purge.
+  purgeScheduledAt          DateTime?
+  purgeScheduledByTenantId  String?
   users                     User[]
   routers                   Router[]
   subscription              Subscription?
@@ -252,6 +258,8 @@ model Tenant {
   // par curseur : sans cet index, chaque page est un seq scan de la table.
   @@index([createdAt])
   @@index([status])
+  // Le cron de purge balaie les tenants dont l'échéance est atteinte.
+  @@index([purgeScheduledAt])
 }
 
 // ─── USER (email global unique → résout le tenant au login) ─
@@ -279,10 +287,14 @@ model User {
   termsVersion         String?
   privacyAcceptedAt    DateTime?
   privacyVersion       String?
+  // Vérification d'email (double opt-in). Null = non vérifié. Enforcement SOFT :
+  // ne bloque jamais le login, sert à fiabiliser les communications légales/RGPD.
+  emailVerifiedAt      DateTime?
   // Suppression de compte : deletedAt = demande, anonymizedAt = effacement des données personnelles (J+30).
   deletedAt            DateTime?
   anonymizedAt         DateTime?
   refreshTokens        RefreshToken[]
+  emailChangeCodes     EmailChangeCode[]
   supportTickets       SupportTicket[]
   ticketMessages       TicketMessage[]
   auditLogs            AuditLog[]
@@ -331,6 +343,36 @@ model PasswordResetCode {
   createdAt DateTime @default(now())
 
   @@index([email])
+}
+
+model EmailVerificationCode {
+  id        String   @id @default(uuid())
+  email     String
+  codeHash  String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+// Changement d'adresse e-mail : code lié à l'utilisateur (pas à la chaîne email,
+// contrairement à Password/EmailVerification) et à l'adresse candidate. Le code
+// n'est envoyé qu'à la NOUVELLE adresse : prouve que l'utilisateur la contrôle,
+// même si l'ancienne boîte est morte. Ré-auth par mot de passe exigée en amont.
+model EmailChangeCode {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  newEmail  String // adresse candidate, déjà normalisée en minuscules
+  codeHash  String
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
 
 // ─── ROUTER (unique par tenant) ──────────────────────────
@@ -384,6 +426,10 @@ model RouterLink {
   slug      String
   status    RouterLinkStatus   @default(ACTIVE)
   authMode  RouterLinkAuthMode @default(DIRECT)
+  // Quota DATA partagé au niveau du lien (octets), toutes sessions de tous les
+  // vouchers du lien cumulées. Null = illimité (comportement historique). Le
+  // quota effectif d'un voucher = min(quota voucher/plan, ce quota partagé).
+  linkQuotaBytes BigInt?
   routers   RouterLinkMember[]
   vouchers  Voucher[]
   createdAt DateTime           @default(now())
@@ -405,6 +451,13 @@ model RouterLinkMember {
   // Horodatage de confirmation que ce NAS délègue bien au RADIUS
   // (use-radius=yes vérifié sur le profil hotspot). Null = pas encore prêt.
   radiusReadyAt DateTime?
+  // Auto-provisioning des membres PENDING (routeur revenu en ligne) par le cron
+  // de reconciliation : horodatage de la dernière tentative (base du backoff
+  // exponentiel), compteur de tentatives consécutives échouées, et dernier code
+  // d'erreur (jamais de secret). Reset à la réussite.
+  radiusLastAttemptAt DateTime?
+  radiusAttempts      Int       @default(0)
+  radiusLastErrorCode String?
   createdAt DateTime   @default(now())
 
   @@unique([linkId, routerId])
@@ -1002,6 +1055,10 @@ model Voucher {
   @@index([tenantId, status, updatedAt(sort: Desc)])
   @@index([routerId])
   @@index([batchId])
+  // Reconcile RADIUS par membre (cron) : filtre (linkId, routerId) répété pour
+  // chaque membre READY/PENDING. Sans index composite, chaque passe scanne tous
+  // les vouchers du lien.
+  @@index([linkId, routerId])
 }
 
 // ─── SESSION (connexion active reflétée depuis le routeur) ─
@@ -1027,7 +1084,12 @@ model Session {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  @@unique([voucherId, routerId])
+  // Unicité PAR SESSION NAS : avec Plan.sharedUsers>1 plusieurs appareils du même
+  // voucher sur le même routeur ouvrent des sessions distinctes (chacune son
+  // Acct-Session-Id). Sans acctSessionId dans la clé, elles retombaient sur une
+  // seule ligne (max au lieu de somme) → quota jamais atteint. acctSessionId est
+  // toujours renseigné à la création (exigé par l'accounting).
+  @@unique([voucherId, routerId, acctSessionId])
   @@index([tenantId])
   @@index([tenantId, status])
   @@index([routerId])

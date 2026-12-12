@@ -58,6 +58,19 @@ export async function assertObservedRouterIdentity(input: {
     return;
   }
 
+  // Identité générique (« MikroTik » par défaut, RouterOS, vide…) : elle ne prouve rien,
+  // deux MikroTik d'un même tenant peuvent la partager sur la même IP LAN (cf. l.27). Même
+  // si elle « correspond » à l'identité stockée, ce n'est pas une preuve suffisante : on
+  // exige une identité unique avant toute mutation.
+  if (isGenericIdentity(observedRouterIdentity)) {
+    await safeAudit(audit, 'IDENTITY_GENERIC', { operation });
+    throw new BusinessException(
+      HttpStatus.CONFLICT,
+      ErrorCode.ROUTER_IDENTITY_REQUIRED,
+      "Donnez une identité unique à ce routeur (System > Identity) : l'identité par défaut ne permet pas de le distinguer d'un autre MikroTik.",
+    );
+  }
+
   if (observedRouterIdentity.trim() !== expectedIdentity.trim()) {
     await safeAudit(audit, 'IDENTITY_MISMATCH', { operation });
     throw new BusinessException(

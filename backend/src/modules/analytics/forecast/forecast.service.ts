@@ -3,7 +3,7 @@ import { BusinessException } from '../../../common/exceptions/business.exception
 import { ErrorCode } from '../../../common/error-codes';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { getTenantContext } from '../../../common/context/tenant-context';
-import { RevenueService, type ActivationLine } from '../../revenue/revenue.service';
+import { RevenueService } from '../../revenue/revenue.service';
 import { resolveTenantTimezone, startOfLocalDayUtc } from '../../revenue/timezone.util';
 import { localDayOfWeekAndHour } from '../period.util';
 import { AnalyticsService } from '../analytics.service';

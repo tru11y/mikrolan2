@@ -12,6 +12,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
+import { z } from 'zod';
 import { AlwaysAllowed } from '../../common/decorators/always-allowed.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -43,6 +44,8 @@ import {
   setTenantStatusSchema,
   setTicketStatusSchema,
   setUserStatusSchema,
+  adminChangeEmailSchema,
+  type AdminChangeEmailDto,
   updateConfigSchema,
   validateInvoiceSchema,
   type AdminTicketMessageDto,
@@ -65,7 +68,13 @@ import {
   patchSubscriptionSchema,
   rebootConfirmSchema,
   type RebootConfirmDto,
+  revenueHistoryQuerySchema,
+  type RevenueHistoryQueryDto,
 } from './dto/admin.schemas';
+
+/** Grace period : fenêtre de 1 à 90 jours avant purge définitive. */
+const schedulePurgeSchema = z.object({ days: z.number().int().min(1).max(90) });
+type SchedulePurgeDto = z.infer<typeof schedulePurgeSchema>;
 
 /**
  * Back-office plateforme.
@@ -111,6 +120,43 @@ export class AdminController {
     return this.admin.setTenantStatus(id, actor, dto);
   }
 
+  /** Aperçu (dry-run) de la purge : lignes qui seraient supprimées par table, avant confirmation. */
+  @Get('tenants/:id/purge-preview')
+  previewPurgeTenant(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.previewPurgeTenant(id);
+  }
+
+  /** Suppression définitive (hard delete) d'un compte client et de toutes ses données. */
+  @Delete('tenants/:id')
+  @HttpCode(200)
+  purgeTenant(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.admin.purgeTenant(id, actor);
+  }
+
+  /** Programme une suppression définitive réversible (grace period). */
+  @Post('tenants/:id/schedule-purge')
+  @HttpCode(200)
+  scheduleTenantPurge(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(schedulePurgeSchema)) dto: SchedulePurgeDto,
+  ) {
+    return this.admin.scheduleTenantPurge(id, actor, dto.days);
+  }
+
+  /** Annule une suppression planifiée (réintégration du compte). */
+  @Delete('tenants/:id/schedule-purge')
+  @HttpCode(200)
+  cancelScheduledPurge(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.admin.cancelScheduledPurge(id, actor);
+  }
+
   @Patch('tenants/:id/subscription')
   @HttpCode(200)
   patchSubscription(
@@ -138,6 +184,17 @@ export class AdminController {
     @Body(new ZodValidationPipe(setUserStatusSchema)) dto: SetUserStatusDto,
   ) {
     return this.admin.setUserStatus(id, actor, dto);
+  }
+
+  /** Changement d'e-mail forcé (support) — dernier recours, client bloqué. */
+  @Post('users/:id/change-email')
+  @HttpCode(200)
+  adminChangeUserEmail(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(adminChangeEmailSchema)) dto: AdminChangeEmailDto,
+  ) {
+    return this.admin.adminChangeUserEmail(id, actor, dto);
   }
 
   // ── Demandes d'activation ──────────────────────────────
@@ -202,6 +259,16 @@ export class AdminController {
     @Query(new ZodValidationPipe(listTenantRoutersQuerySchema)) query: ListTenantRoutersQueryDto,
   ) {
     return this.admin.listTenantRouters(id, query);
+  }
+
+  /** Suppression définitive d'un routeur d'un compte client par le SUPER_ADMIN. */
+  @Delete('tenants/:tenantId/routers/:routerId')
+  @HttpCode(200)
+  removeTenantRouter(
+    @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @Param('routerId', ParseUUIDPipe) routerId: string,
+  ) {
+    return this.admin.removeRouter(tenantId, routerId);
   }
 
   // ── Validation / rejet de facture ─────────────────────
@@ -357,8 +424,10 @@ export class AdminController {
   // ── Revenue history (P0-05) ────────────────────────────
 
   @Get('revenue-history')
-  revenueHistory(@Query('months') months?: string) {
-    return this.admin.revenueHistory(parseInt(months || '12', 10) || 12);
+  revenueHistory(
+    @Query(new ZodValidationPipe(revenueHistoryQuerySchema)) query: RevenueHistoryQueryDto,
+  ) {
+    return this.admin.revenueHistory(query.months);
   }
 
   // ── Billing audit (P0-07) ─────────────────────────────

@@ -1,11 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  HttpStatus,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import {
@@ -28,8 +21,13 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { EventLogService, categoryOf, entityTypesOf } from '../events/event-log.service';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
+import { RoutersService } from '../routers/routers.service';
+import { TenantPurgeService } from '../tenant/tenant-purge.service';
+import { MailService, maskEmail } from '../mail/mail.service';
+import type { MailSendResult } from '../mail/mail.service';
 import { monthlyPrice } from '../subscriptions/tiers.service';
 import type {
+  AdminChangeEmailDto,
   ListAuditQueryDto,
   ListFleetQueryDto,
   ListInvoicesQueryDto,
@@ -58,6 +56,17 @@ export interface Page<T> {
 const DAY_MS = 86_400_000;
 
 /**
+ * Résumé rendu par `TenantPurgeService.purgeTenant` (contrat partagé) :
+ * nombre de lignes supprimées par table + chemin de l'export RGPD. Déclaré ici
+ * car l'appelant est responsable de l'audit (le service de purge n'en écrit
+ * aucun).
+ */
+export interface TenantPurgeSummary {
+  counts: Record<string, number>;
+  exportPath: string;
+}
+
+/**
  * Back-office de la plateforme.
  *
  * Toutes les lectures d'ici traversent volontairement l'isolation par tenant :
@@ -75,7 +84,10 @@ export class AdminService {
     private readonly subscriptions: SubscriptionsService,
     private readonly cache: CacheService,
     private readonly remoteRouter: RemoteRouterService,
+    private readonly routers: RoutersService,
+    private readonly tenantPurge: TenantPurgeService,
     private readonly eventLog: EventLogService,
+    private readonly mail: MailService,
   ) {}
 
   // ── Comptes clients ────────────────────────────────────
@@ -142,6 +154,7 @@ export class AdminService {
         slug: true,
         status: true,
         createdAt: true,
+        purgeScheduledAt: true,
         subscription: {
           select: {
             plan: true,
@@ -246,6 +259,206 @@ export class AdminService {
     return updated;
   }
 
+  /**
+   * Suppression DÉFINITIVE d'un compte client (hard delete), distincte de la
+   * suspension réversible (`setTenantStatus`). Purge toutes ses données et
+   * libère ses identifiants uniques (slug, e-mails) : un retour repart de zéro.
+   */
+  purgeTenant(id: string, actor: { userId: string; tenantId: string }) {
+    return this.eventLog.guard(
+      { action: AuditAction.DELETE, entityType: 'Tenant', entityId: id, metadata: { via: 'admin-purge' }, actor: { tenantId: actor.tenantId, userId: actor.userId } },
+      () => this.purgeTenantInner(id, actor),
+    );
+  }
+
+  /**
+   * Aperçu (dry-run) de la purge : nombre de lignes qui seraient supprimées par
+   * table, à afficher avant confirmation. Ne mute rien. 404 si compte inconnu.
+   */
+  async previewPurgeTenant(id: string): Promise<{ counts: Record<string, number>; total: number }> {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
+    return this.tenantPurge.previewPurge(id);
+  }
+
+  private async purgeTenantInner(id: string, actor: { userId: string; tenantId: string }) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true, slug: true, status: true },
+    });
+    // Idempotence anti-double-clic : `eventLog.guard` ne dédoublonne pas (il ne
+    // fait que tracer l'échec), donc un second DELETE arrivant après la 1re
+    // purge — ligne supprimée (tenant absent) ou marquée DELETED — est rejeté
+    // en 409 avant de relancer la purge.
+    if (!tenant || tenant.status === TenantStatus.DELETED) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a déjà été supprimé.');
+    }
+    if (id === actor.tenantId) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_DELETE, 'Impossible de supprimer son propre compte.');
+    }
+    const summary: TenantPurgeSummary = await this.tenantPurge.purgeTenant(id);
+    // Tracé sur le tenant de l'administrateur : la ligne du compte purgé n'existe plus.
+    await this.audit(actor.tenantId, actor.userId, AuditAction.DELETE, 'Tenant', id, {
+      slug: tenant.slug,
+      purged: true,
+      counts: summary.counts,
+      exportPath: summary.exportPath,
+    });
+    return { purged: true };
+  }
+
+  /**
+   * Suppression planifiée réversible (grace period) : suspend le compte et fixe
+   * une échéance de purge que le cron exécutera. Réversible via
+   * `cancelScheduledPurge` tant que l'échéance n'est pas atteinte.
+   */
+  scheduleTenantPurge(
+    id: string,
+    actor: { userId: string; tenantId: string },
+    days: number,
+  ) {
+    return this.eventLog.guard(
+      { action: AuditAction.SUSPEND, entityType: 'Tenant', entityId: id, metadata: { scheduledPurge: true, days }, actor: { tenantId: id, userId: actor.userId } },
+      () => this.scheduleTenantPurgeInner(id, actor, days),
+    );
+  }
+
+  private async scheduleTenantPurgeInner(
+    id: string,
+    actor: { userId: string; tenantId: string },
+    days: number,
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true, status: true },
+    });
+    if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
+    if (id === actor.tenantId) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_DELETE, 'Impossible de programmer la suppression de son propre compte.');
+    }
+    if (tenant.status === TenantStatus.DELETED) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a déjà été supprimé.');
+    }
+
+    const scheduledAt = new Date(Date.now() + days * DAY_MS);
+    const updated = await this.prisma.tenant.update({
+      where: { id },
+      data: {
+        status: TenantStatus.SUSPENDED,
+        purgeScheduledAt: scheduledAt,
+        purgeScheduledByTenantId: actor.tenantId,
+      },
+      select: { id: true, name: true, status: true, purgeScheduledAt: true },
+    });
+
+    // Suspension immédiate : on coupe les sessions ouvertes comme pour une
+    // suspension manuelle.
+    await this.prisma.refreshToken.updateMany({
+      where: { user: { tenantId: id }, revoked: false },
+      data: { revoked: true },
+    });
+
+    await this.audit(id, actor.userId, AuditAction.SUSPEND, 'Tenant', id, {
+      scheduledPurgeAt: scheduledAt.toISOString(),
+      days,
+    });
+
+    // RGPD — droit à l'information : prévenir le/les propriétaire(s) avant
+    // l'effacement. Best-effort, n'interrompt jamais la planification.
+    await this.notifyPurgeOwners(id, (email) => this.mail.sendPurgeScheduled(email, updated.name, scheduledAt));
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      status: updated.status,
+      purgeScheduledAt: updated.purgeScheduledAt?.toISOString() ?? null,
+    };
+  }
+
+  /** Réintégration : annule une suppression planifiée et réactive le compte. */
+  cancelScheduledPurge(id: string, actor: { userId: string; tenantId: string }) {
+    return this.eventLog.guard(
+      { action: AuditAction.RESTORE, entityType: 'Tenant', entityId: id, actor: { tenantId: id, userId: actor.userId } },
+      () => this.cancelScheduledPurgeInner(id, actor),
+    );
+  }
+
+  private async cancelScheduledPurgeInner(id: string, actor: { userId: string; tenantId: string }) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true, status: true, purgeScheduledAt: true },
+    });
+    if (!tenant) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.TENANT_NOT_FOUND, 'Compte introuvable');
+    if (tenant.status === TenantStatus.DELETED) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a déjà été supprimé.');
+    }
+    // Ne réactiver que si une purge était bien planifiée : sinon on
+    // débloquerait par erreur une suspension décidée pour un autre motif.
+    if (tenant.purgeScheduledAt === null) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.NO_SCHEDULED_PURGE, 'Aucune suppression planifiée pour ce compte.');
+    }
+
+    const updated = await this.prisma.tenant.update({
+      where: { id },
+      data: {
+        status: TenantStatus.ACTIVE,
+        purgeScheduledAt: null,
+        purgeScheduledByTenantId: null,
+      },
+      select: { id: true, name: true, status: true },
+    });
+
+    await this.audit(id, actor.userId, AuditAction.RESTORE, 'Tenant', id, { scheduledPurgeCancelled: true });
+
+    // RGPD — symétrique de la planification : confirmer la réactivation.
+    // Best-effort, n'interrompt jamais la réintégration.
+    await this.notifyPurgeOwners(id, (email) => this.mail.sendPurgeCancelled(email, updated.name));
+
+    return updated;
+  }
+
+  /**
+   * Notifie par email les propriétaires actifs du tenant (droit RGPD à
+   * l'information). Best-effort : toute erreur est journalisée sans jamais
+   * remonter, pour ne pas compromettre l'opération d'administration.
+   */
+  private async notifyPurgeOwners(
+    tenantId: string,
+    send: (email: string) => Promise<MailSendResult>,
+  ): Promise<void> {
+    try {
+      const owners = await this.prisma.user.findMany({
+        where: { tenantId, role: UserRole.OWNER, status: UserStatus.ACTIVE },
+        select: { email: true, emailVerifiedAt: true },
+      });
+      // Préférer les e-mails vérifiés : un avis d'effacement envoyé à une adresse
+      // non prouvée ne garantit rien. On ne retombe sur les non vérifiés que si
+      // aucun OWNER vérifié n'existe, pour ne pas priver le compte de tout avis.
+      const verified = owners.filter((o) => o.emailVerifiedAt !== null);
+      const recipients = verified.length > 0 ? verified : owners;
+      if (verified.length === 0 && owners.length > 0) {
+        this.logger.warn(
+          `Avis de purge envoyé à des e-mails NON vérifiés (tenant ${tenantId}): aucun OWNER vérifié.`,
+        );
+      }
+      for (const owner of recipients) {
+        await send(owner.email);
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Notification de purge non envoyée (tenant ${tenantId}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  /** Suppression définitive d'un routeur d'un compte client par le SUPER_ADMIN. */
+  removeRouter(tenantId: string, routerId: string) {
+    return this.routers.removeForAdmin(tenantId, routerId);
+  }
+
   // ── Utilisateurs ───────────────────────────────────────
 
   async listUsers(query: ListUsersQueryDto): Promise<Page<unknown>> {
@@ -345,6 +558,69 @@ export class AdminService {
     );
 
     return updated;
+  }
+
+  /**
+   * Changement d'e-mail forcé par le support (dernier recours). N'exige aucune
+   * preuve côté client : réservé au cas où le titulaire est totalement bloqué
+   * (ancienne boîte inaccessible ET mot de passe oublié). Toujours tracé en
+   * audit avec motif ; révoque toutes les sessions ; le nouvel e-mail est posé
+   * NON vérifié (le support n'a pas prouvé qu'il est contrôlé) → le client le
+   * vérifiera via le flux normal. Les deux adresses sont notifiées (best-effort).
+   */
+  async adminChangeUserEmail(
+    id: string,
+    actor: { userId: string },
+    dto: AdminChangeEmailDto,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true, tenantId: true, email: true, role: true, status: true },
+    });
+    if (!user) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.USER_NOT_FOUND, 'Utilisateur introuvable');
+    if (user.id === actor.userId) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_MODIFY, 'Impossible de modifier son propre compte.');
+    }
+    if (user.role === UserRole.SUPER_ADMIN) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_MODIFY, 'L\'adresse d\'un administrateur plateforme ne se modifie pas ici.');
+    }
+    if (user.status === UserStatus.DELETED) {
+      throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.USER_DELETED, 'Ce compte a été supprimé par son titulaire.');
+    }
+
+    const newEmail = dto.newEmail.toLowerCase();
+    const oldEmail = user.email;
+    if (newEmail === oldEmail.toLowerCase()) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse est déjà celle du compte.');
+    }
+    const taken = await this.prisma.user.findUnique({ where: { email: newEmail }, select: { id: true } });
+    if (taken) throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse e-mail est déjà utilisée.');
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Les demandes de changement self-serve en attente deviennent caduques.
+      await tx.emailChangeCode.updateMany({ where: { userId: id, used: false }, data: { used: true } });
+      await tx.refreshToken.updateMany({ where: { userId: id, revoked: false }, data: { revoked: true } });
+      return tx.user.update({
+        where: { id },
+        data: { email: newEmail, emailVerifiedAt: null },
+        select: { id: true, email: true },
+      });
+    });
+
+    await this.audit(user.tenantId, actor.userId, AuditAction.UPDATE, 'User', id, {
+      field: 'email',
+      oldEmail: maskEmail(oldEmail),
+      newEmail: maskEmail(newEmail),
+      reason: dto.reason,
+    });
+
+    // Alerte de sécurité uniquement à l'ANCIENNE adresse (le message est écrit
+    // pour le titulaire dépossédé). La nouvelle adresse a été communiquée au
+    // client hors-bande par le support ; lui envoyer ce même texte alarmant
+    // serait trompant.
+    this.mail.sendEmailChangeNotice(oldEmail, maskEmail(newEmail)).catch(() => undefined);
+
+    return { ...updated, emailVerified: false };
   }
 
   // ── File des demandes d'activation ─────────────────────

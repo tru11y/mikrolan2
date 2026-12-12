@@ -175,8 +175,57 @@ Variantes de cible : `--type=time` (horodatage), `--type=xid` (transaction), `--
 (restore point créé via `pg_create_restore_point`), `--type=immediate` (fin de la base de
 base, sans rejeu WAL). Toujours `--delta` pour ne réécrire que les blocs différents.
 
-## Vérification périodique
+## Vérification périodique — drill de restauration (`restore-drill.sh`)
 
-Une sauvegarde non testée n'est pas une sauvegarde (cf. `../README.md`). Au moins une fois
-par trimestre, restaurer dans un **conteneur jetable** (jamais la prod) et contrôler
-`pgbackrest --stanza=mikrolan info` (dernières full/diff + plage WAL continue, sans trou).
+Une sauvegarde non testée n'est pas une sauvegarde (cf. `../README.md`). Un backup pgBackRest
+qui s'archive sans qu'on ait jamais rejoué une restauration de bout en bout est un pari :
+`restore-drill.sh` lève ce pari. Il restaure la dernière sauvegarde (base de base + rejeu WAL)
+à un point-in-time dans un conteneur Postgres **jetable**, démarre l'instance et vérifie
+l'intégrité. Il est **reproductible** (idempotent, noms/chemins uniques, nettoyage en sortie)
+et **sûr** : garde-fou refusant le conteneur/pg1-path de prod, dépôt pgBackRest lu en lecture
+seule, et `archive_mode=off` forcé sur l'instance restaurée pour qu'aucun WAL parasite ne soit
+poussé dans le dépôt partagé.
+
+### Prérequis
+
+- Tourner **sur le VPS** (ou toute machine ayant accès au dépôt S3), où `/etc/pgbackrest/pgbackrest.conf`
+  est renseigné (clés S3 + passphrase), ou passer ces secrets par
+  `PGBACKREST_REPO1_S3_KEY` / `_S3_KEY_SECRET` / `_CIPHER_PASS` (jamais committés).
+- Docker, et une image contenant `pgbackrest` + Postgres : par défaut le script lit l'image du
+  conteneur de prod `mikrolan2-pg` (lecture seule) ; sinon forcer `DRILL_IMAGE=...`.
+- Le dump contient des données personnelles : lancer sur une machine de confiance.
+
+### Commande
+
+```bash
+cd backend/deploy/backup/pitr
+# a) restaurer jusqu'au dernier WAL archivé (test de restaurabilité « au plus récent ») :
+sudo ./restore-drill.sh
+# b) restaurer à un instant T précis (ex. avant un incident) :
+sudo ./restore-drill.sh '2026-11-20 14:35:00+00'
+# Journaliser le résultat (pour alerting/historique) :
+sudo DRILL_LOG=/var/log/mikrolan-restore.log ./restore-drill.sh
+```
+
+### Interprétation du résultat
+
+- **Succès** → sortie `0`, dernière ligne `RESTORE-DRILL OK ...` : la restauration a abouti,
+  le recovery est sorti du mode `recovery` (promotion), les tables clés (`Tenant`, `User`,
+  `Subscription`, `Invoice` — surchargeable via `DRILL_KEY_TABLES`) sont peuplées, et le LSN de
+  rejeu WAL + l'horodatage de dernière activité sont journalisés. C'est la preuve que le backup
+  est restaurable **le jour J**.
+- **Échec** → code de sortie parlant : `2` précondition (docker/config), `3` garde-fou prod
+  déclenché, `4` échec `pgbackrest restore` (clés S3/passphrase, dépôt corrompu, cible hors
+  rétention), `5` Postgres ne démarre pas (WAL manquant/corrompu), `6` recovery bloqué (cible
+  PITR inatteignable), `7` intégrité : schéma vide ou tables clés vides. Tout code ≠ 0 signale
+  une sauvegarde **non fiable** → investiguer avant de considérer le PITR comme opérationnel.
+
+Contrôler aussi `pgbackrest --stanza=mikrolan info` (dernières full/diff + plage WAL continue,
+sans trou).
+
+### Fréquence recommandée
+
+Au moins **une fois par trimestre**, et systématiquement après tout changement de la config
+PITR (`pgbackrest.conf`, archivage WAL, image du conteneur) ou de la rétention. Pour
+automatiser, câbler le script sur un timer systemd avec `DRILL_LOG=` et un `OnFailure=`
+remontant vers l'astreinte (même schéma que les services de backup de ce dossier).

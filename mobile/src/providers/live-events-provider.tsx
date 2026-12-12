@@ -17,6 +17,7 @@ import { openSse, type SseConnection } from '@/src/lib/sse';
 import { useAuth } from '@/src/providers/auth-provider';
 import { markSeen } from '@/src/providers/push-notifications-provider';
 import { useToast } from '@/src/components/ui';
+import { isHeartbeat } from '@/src/lib/liveEvents';
 
 /**
  * Fil des évènements de l'exploitation, en direct.
@@ -92,7 +93,7 @@ export function LiveEventsProvider({ children }: PropsWithChildren) {
 
   const handleEvent = useCallback(
     (event: LiveEvent) => {
-      if (event.type === 'HEARTBEAT') return;
+      if (isHeartbeat(event.type)) return;
       setLastEventAt(new Date());
 
       const tone = ANNOUNCED[event.type];

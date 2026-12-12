@@ -18,6 +18,7 @@ import { useBackToDashboard } from '@/src/hooks/use-back-to-dashboard';
 import { useTheme } from '@/src/providers/theme-provider';
 import { useThemeMode } from '@/src/providers/theme-provider';
 import { api, extractErrorMessage } from '@/src/lib/api';
+import { describeError } from '@/src/lib/errors';
 import { loadTiers } from '@/src/config/tiers';
 import {
   Banner,
@@ -220,15 +221,21 @@ export default function AccountScreen() {
   const [deletePassword, setDeletePassword] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const [deleteEmailUnverified, setDeleteEmailUnverified] = useState(false);
 
   async function confirmDeleteAccount() {
     setDeleteBusy(true);
     setDeleteMsg(null);
+    setDeleteEmailUnverified(false);
     try {
       await api.auth.deleteAccount({ password: deletePassword });
       await logout();
     } catch (e) {
-      setDeleteMsg({ tone: 'danger', text: extractErrorMessage(e) });
+      if (describeError(e).errorCode === 'EMAIL_NOT_VERIFIED') {
+        setDeleteEmailUnverified(true);
+      } else {
+        setDeleteMsg({ tone: 'danger', text: extractErrorMessage(e) });
+      }
     } finally {
       setDeleteBusy(false);
     }
@@ -253,6 +260,56 @@ export default function AccountScreen() {
       setPasswordMsg({ tone: 'danger', text: extractErrorMessage(e) });
     } finally {
       setPasswordBusy(false);
+    }
+  }
+
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [emailStep, setEmailStep] = useState<'request' | 'confirm'>('request');
+  const [newEmail, setNewEmail] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
+  const [emailTotp, setEmailTotp] = useState('');
+  const [needTotp, setNeedTotp] = useState(false);
+  const [emailCode, setEmailCode] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailMsg, setEmailMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+
+  async function requestEmailChange() {
+    setEmailBusy(true);
+    setEmailMsg(null);
+    try {
+      await api.auth.requestEmailChange(
+        newEmail.trim().toLowerCase(),
+        emailPassword,
+        emailTotp.trim() || undefined,
+      );
+      setEmailStep('confirm');
+    } catch (e) {
+      // MFA active : le serveur réclame (AUTH_MFA_REQUIRED, 1er essai sans code)
+      // ou rejette (AUTH_MFA_INVALID) le code 2FA → on révèle le champ.
+      const { errorCode } = describeError(e);
+      if (errorCode === 'AUTH_MFA_REQUIRED' || errorCode === 'AUTH_MFA_INVALID') {
+        setNeedTotp(true);
+        setEmailMsg({ tone: 'danger', text: t('account.emailMfaNeeded') });
+      } else {
+        setEmailMsg({ tone: 'danger', text: extractErrorMessage(e) });
+      }
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
+  async function confirmEmailChange() {
+    setEmailBusy(true);
+    setEmailMsg(null);
+    try {
+      await api.auth.confirmEmailChange(emailCode.trim());
+      setEmailMsg({ tone: 'success', text: t('account.emailChanged') });
+      // Le changement d'identité révoque toutes les sessions côté serveur.
+      setTimeout(() => void logout(), 1400);
+    } catch (e) {
+      setEmailMsg({ tone: 'danger', text: extractErrorMessage(e) });
+    } finally {
+      setEmailBusy(false);
     }
   }
 
@@ -474,6 +531,84 @@ export default function AccountScreen() {
               />
             </View>
           ) : null}
+          {me?.user.hasPassword ? (
+            <>
+              <SectionSep />
+              <SettingRow
+                icon="mail-outline"
+                iconColor={theme.primary}
+                title={t('account.changeEmail')}
+                subtitle={me?.user.email}
+                onPress={() => setEditingEmail((v) => !v)}
+              />
+              {editingEmail ? (
+                <View style={{ gap: 10, padding: 14, paddingTop: 0 }}>
+                  {emailMsg ? <Banner tone={emailMsg.tone}>{emailMsg.text}</Banner> : null}
+                  {emailStep === 'request' ? (
+                    <>
+                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                        {t('account.changeEmailHint')}
+                      </Text>
+                      <Field
+                        label={t('account.newEmail')}
+                        value={newEmail}
+                        onChangeText={setNewEmail}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        placeholder={t('login.emailPlaceholder')}
+                      />
+                      <Field
+                        label={t('account.currentPassword')}
+                        value={emailPassword}
+                        onChangeText={setEmailPassword}
+                        secureTextEntry
+                      />
+                      {needTotp ? (
+                        <Field
+                          label={t('account.mfaCode')}
+                          value={emailTotp}
+                          onChangeText={(v) => setEmailTotp(v.replace(/\D/g, '').slice(0, 6))}
+                          keyboardType="number-pad"
+                          placeholder="000000"
+                        />
+                      ) : null}
+                      <Button
+                        title={t('account.sendCode')}
+                        variant="ghost"
+                        onPress={requestEmailChange}
+                        loading={emailBusy}
+                        disabled={
+                          !/^\S+@\S+\.\S+$/.test(newEmail.trim()) ||
+                          emailPassword.length < 1 ||
+                          (needTotp && emailTotp.length !== 6)
+                        }
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                        {t('account.changeEmailCodeSent', { email: newEmail.trim().toLowerCase() })}
+                      </Text>
+                      <Field
+                        label={t('forgotPassword.codeLabel')}
+                        value={emailCode}
+                        onChangeText={(v) => setEmailCode(v.replace(/\D/g, '').slice(0, 6))}
+                        keyboardType="number-pad"
+                        placeholder="000000"
+                      />
+                      <Button
+                        title={t('account.confirmEmailChange')}
+                        onPress={confirmEmailChange}
+                        loading={emailBusy}
+                        disabled={emailCode.length !== 6}
+                      />
+                    </>
+                  )}
+                </View>
+              ) : null}
+            </>
+          ) : null}
           <SectionSep />
           <SettingRow
             icon="log-out-outline"
@@ -595,6 +730,22 @@ export default function AccountScreen() {
           {editingDelete ? (
             <View style={{ gap: 10, padding: 14, paddingTop: 0 }}>
               {deleteMsg ? <Banner tone={deleteMsg.tone}>{deleteMsg.text}</Banner> : null}
+              {deleteEmailUnverified ? (
+                <Banner tone="warning">
+                  <Text style={{ color: theme.warning, marginBottom: 8 }}>
+                    {t('emailVerification.required')}
+                  </Text>
+                  <Button
+                    title={t('emailVerification.action')}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/verify-email',
+                        params: { email: me?.user.email ?? '' },
+                      })
+                    }
+                  />
+                </Banner>
+              ) : null}
               {me?.user.hasPassword ? (
                 <>
                   <Field label={t('account.confirmPassword')} value={deletePassword} onChangeText={setDeletePassword} secureTextEntry />

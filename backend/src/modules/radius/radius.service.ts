@@ -16,6 +16,7 @@ import { computeExpiresAt, isProvisioned } from '../vouchers/voucher.service';
 import { firstSightActivation } from '../sessions/first-sight';
 import { ErrorCode } from '../../common/error-codes';
 import { RadiusCoaService } from './radius-coa.service';
+import { RadiusActiveDisconnectService } from './radius-active-disconnect.service';
 import { assembleOctets, isNasLevelStatus, mikrotikRateLimit } from './radius.util';
 import type {
   AccountingDto,
@@ -45,10 +46,12 @@ type LoadedVoucher = {
     dataLimitMb: number | null;
     uploadKbps: number | null;
     downloadKbps: number | null;
+    sharedUsers: number;
   };
   link: {
     authMode: RouterLinkAuthMode;
-    routers: { routerId: string }[];
+    linkQuotaBytes: bigint | null;
+    routers: { routerId: string; radiusReadyAt: Date | null }[];
   } | null;
 };
 
@@ -62,6 +65,7 @@ export class RadiusService {
     private readonly notifications: NotificationsService,
     private readonly config: ConfigService,
     private readonly coa: RadiusCoaService,
+    private readonly activeDisconnect: RadiusActiveDisconnectService,
     private readonly eventLog: EventLogService,
   ) {}
 
@@ -125,12 +129,14 @@ export class RadiusService {
             dataLimitMb: true,
             uploadKbps: true,
             downloadKbps: true,
+            sharedUsers: true,
           },
         },
         link: {
           select: {
             authMode: true,
-            routers: { select: { routerId: true } },
+            linkQuotaBytes: true,
+            routers: { select: { routerId: true, radiusReadyAt: true } },
           },
         },
       },
@@ -164,10 +170,44 @@ export class RadiusService {
   }
 
   /**
-   * Quota en octets. NOTE (écart spec) : `RouterLink.linkQuotaBytes` n'existe pas
-   * dans le schéma PR1 — le quota provient donc de `Plan.dataLimitMb`. Null =
-   * illimité. L'ajout d'un quota au niveau lien reste un changement d'une ligne ici.
+   * Conso partagée d'un lien : somme bytesIn+bytesOut de TOUTES les sessions de
+   * TOUS les vouchers rattachés au lien (quota partagé au niveau lien). Agrégat
+   * SQL unique (pas de N+1), scopé tenant par le middleware Prisma (contexte
+   * tenant ouvert par runInTenant).
    */
+  private async linkUsedBytes(linkId: string): Promise<bigint> {
+    const agg = await this.prisma.session.aggregate({
+      where: { voucher: { linkId } },
+      _sum: { bytesIn: true, bytesOut: true },
+    });
+    return (agg._sum.bytesIn ?? 0n) + (agg._sum.bytesOut ?? 0n);
+  }
+
+  /**
+   * Nombre de connexions simultanées autorisées pour un voucher (Plan.sharedUsers).
+   * Le champ est obligatoire et >= 1 au schéma ; fallback défensif à 1 si une
+   * donnée legacy/invalide se présente, pour un comportement sûr (jamais 0/illimité).
+   */
+  private simultaneousUseLimit(voucher: LoadedVoucher): number {
+    const n = voucher.plan.sharedUsers;
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
+  }
+
+  /**
+   * Compte central des Sessions ACTIVE du voucher sur les AUTRES routeurs que le
+   * NAS demandeur (tous NAS confondus pour un parc multi-routeurs). On exclut
+   * `nas.routerId` : les sessions actives sur le même routeur sont le partage
+   * légitime (sharedUsers) et ne doivent pas s'auto-bloquer. NB : avec la clé de
+   * session par Acct-Unique-Session-Id, plusieurs sessions ACTIVE peuvent coexister
+   * sur un autre routeur ; des sessions orphelines (Stop jamais reçu) sont nettoyées
+   * par le cron closeStaleSessions.
+   */
+  private async activeSessionsElsewhere(voucherId: string, routerId: string): Promise<number> {
+    return this.prisma.session.count({
+      where: { voucherId, status: SessionStatus.ACTIVE, routerId: { not: routerId } },
+    });
+  }
+
   private quotaBytes(voucher: LoadedVoucher): bigint | null {
     return voucher.plan.dataLimitMb !== null
       ? BigInt(voucher.plan.dataLimitMb) * 1024n * 1024n
@@ -197,7 +237,20 @@ export class RadiusService {
       await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_CROSS_TENANT, 'CROSS_TENANT');
       return reject('Code refusé');
     }
-    if (
+    // Provisionnement DÉCOUPLÉ de la vente : l'authz ne lit plus le flag
+    // `radiusDistributable` (qui décide seulement sur quel routeur un ticket est
+    // VENDABLE). Un voucher RADIUS est acceptable dès que le NAS demandeur est un
+    // membre READY du lien — ce qui autorise le roaming et empêche qu'ajouter un
+    // routeur casse les tickets déjà vendus. DIRECT : inchangé (mikrotikId).
+    const isRadiusVoucher =
+      voucher.linkId !== null && voucher.link?.authMode === RouterLinkAuthMode.RADIUS;
+    if (isRadiusVoucher) {
+      const member = voucher.link!.routers.find((m) => m.routerId === nas.routerId);
+      if (!member || member.radiusReadyAt === null) {
+        await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_VOUCHER_REJECTED, 'NOT_PROVISIONED');
+        return reject('Code non provisionné');
+      }
+    } else if (
       !isProvisioned({
         mikrotikId: voucher.mikrotikId,
         radiusDistributable: voucher.radiusDistributable,
@@ -223,9 +276,33 @@ export class RadiusService {
       return reject('Code expiré');
     }
 
+    // Limite de connexions simultanées (Plan.sharedUsers), comptage CENTRAL via
+    // la table Session. Le filet NAS (reply:Port-Limit) borne en plus chaque
+    // routeur localement. Race résiduelle acceptée pour V1 : deux Access-Request
+    // quasi simultanés sur deux NAS différents peuvent passer avant que l'un ait
+    // émis son accounting Start (pas de lock distribué) — borne dépassée d'une
+    // unité au pire, corrigée au prochain authorize. Suffisant pour V1.
+    const sharedUsers = this.simultaneousUseLimit(voucher);
+    const activeElsewhere = await this.activeSessionsElsewhere(voucher.id, nas.routerId);
+    if (activeElsewhere >= sharedUsers) {
+      await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_SIMULTANEOUS_USE, 'SIMULTANEOUS_USE');
+      return reject('Limite de connexions simultanées atteinte');
+    }
+
+    // Quota effectif = min(reste voucher/plan, reste lien partagé). Chaque reste
+    // vaut null (= illimité) si son quota n'est pas défini : un lien sans
+    // `linkQuotaBytes` ne change donc rien au comportement historique.
     const quota = this.quotaBytes(voucher);
     const used = await this.usedBytes(voucher.id);
-    const remainingBytes = quota !== null ? quota - used : null;
+    const voucherRemaining = quota !== null ? quota - used : null;
+
+    let linkRemaining: bigint | null = null;
+    if (voucher.linkId !== null && voucher.link?.linkQuotaBytes != null) {
+      const linkUsed = await this.linkUsedBytes(voucher.linkId);
+      linkRemaining = voucher.link.linkQuotaBytes - linkUsed;
+    }
+
+    const remainingBytes = minBytes(voucherRemaining, linkRemaining);
     if (remainingBytes !== null && remainingBytes <= 0n) {
       await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_QUOTA_EXHAUSTED, 'QUOTA');
       return reject('Quota épuisé');
@@ -241,6 +318,7 @@ export class RadiusService {
       'reply:Session-Timeout': remainingSeconds,
       ...(remainingBytes !== null ? { 'reply:Mikrotik-Total-Limit': remainingBytes.toString() } : {}),
       ...(rateLimit ? { 'reply:Mikrotik-Rate-Limit': rateLimit } : {}),
+      'reply:Port-Limit': sharedUsers,
       'reply:Acct-Interim-Interval': this.interimInterval(),
     };
   }
@@ -269,8 +347,15 @@ export class RadiusService {
     }
 
     const code = dto['User-Name'];
-    if (!code || !dto['Acct-Unique-Session-Id']) {
-      this.logger.warn(`accounting ${status} sans User-Name/Acct-Unique-Session-Id — ignoré`);
+    // Identifiant de session EXIGÉ = `Acct-Session-Id` (envoyé par le hotspot
+    // RouterOS sur Start/Interim/Stop), PAS `Acct-Unique-Session-Id` : ce dernier
+    // est synthétisé par la policy FreeRADIUS `acct_unique`, qui n'est pas exécutée
+    // dans notre chaîne rlm_rest → il arrive vide → l'accounting était rejeté ici
+    // et `acctSessionId` n'était jamais persisté (0 session avec acctSessionId en
+    // prod → CoA sans identifiant de session → Disconnect-NAK). L'idempotence de
+    // l'upsert repose sur (voucherId, routerId), pas sur cet identifiant.
+    if (!code || !dto['Acct-Session-Id']) {
+      this.logger.warn(`accounting ${status} sans User-Name/Acct-Session-Id — ignoré`);
       return;
     }
 
@@ -325,9 +410,13 @@ export class RadiusService {
   }
 
   /**
-   * Upsert idempotent par (voucherId, routerId). Compteurs ABSOLUS : on garde
-   * `max(reçu, stocké)` pour ne jamais reculer (réordonnancement, rejeu du même
-   * Acct-Unique-Session-Id).
+   * Upsert idempotent par (voucherId, routerId, acctSessionId). Une ligne PAR
+   * session NAS : avec Plan.sharedUsers>1, deux appareils du même voucher sur le
+   * même routeur (Acct-Session-Id distincts) donnent deux lignes, et `usedBytes`
+   * SOMME leurs octets (quota partagé atteint correctement). Compteurs ABSOLUS :
+   * on garde `max(reçu, stocké)` pour ne jamais reculer (réordonnancement, rejeu
+   * du même Acct-Session-Id). `acctSessionId` est toujours présent ici (exigé en
+   * amont par `accountingInTenant`).
    */
   private async upsertSession(
     dto: AccountingDto,
@@ -339,8 +428,10 @@ export class RadiusService {
     now: Date,
     terminatedAt?: Date,
   ): Promise<void> {
+    const acctSessionId = dto['Acct-Session-Id']!;
+    const key = { voucherId_routerId_acctSessionId: { voucherId, routerId: nas.routerId, acctSessionId } };
     const existing = await this.prisma.session.findUnique({
-      where: { voucherId_routerId: { voucherId, routerId: nas.routerId } },
+      where: key,
       select: { bytesIn: true, bytesOut: true },
     });
     const bytesIn = existing && existing.bytesIn > inBytes ? existing.bytesIn : inBytes;
@@ -348,7 +439,7 @@ export class RadiusService {
 
     const common = {
       nasIdentifier: dto['NAS-Identifier'] ?? null,
-      acctSessionId: dto['Acct-Session-Id'] ?? null,
+      acctSessionId,
       ipAddress: dto['Framed-IP-Address'] ?? null,
       macAddress: dto['Calling-Station-Id'] ?? null,
       bytesIn,
@@ -358,19 +449,40 @@ export class RadiusService {
       terminatedAt: terminatedAt ?? null,
     };
     await this.prisma.session.upsert({
-      where: { voucherId_routerId: { voucherId, routerId: nas.routerId } },
+      where: key,
       create: { tenantId: nas.tenantId, voucherId, routerId: nas.routerId, ...common },
       update: common,
     });
   }
 
-  /** Quota partagé dépassé → CoA (déconnexion sur tous les NAS du voucher). */
+  /**
+   * Quota dépassé → coupure. Quota voucher/plan épuisé : coupe ce voucher sur
+   * tous ses routeurs. Quota partagé du lien épuisé : coupe TOUS les vouchers du
+   * lien (la conso est mutualisée, tout le monde est au-dessus de la limite).
+   *
+   * Mécanisme PRINCIPAL = coupure via l'API RouterOS (`/ip/hotspot/active/remove`,
+   * RadiusActiveDisconnectService) : le CoA RADIUS est une impasse pour le
+   * hotspot MikroTik (Disconnect-NAK / Error-Cause 406, testé 2× en prod). Le
+   * CoA existant reste appelé en FALLBACK best-effort (au pire un NAK, il ne
+   * nuit pas), toujours gaté par RADIUS_COA_ENABLED. La coupure API passe en
+   * premier et ne dépend PAS de ce flag.
+   */
   private async enforceQuota(voucher: LoadedVoucher): Promise<void> {
     const quota = this.quotaBytes(voucher);
-    if (quota === null) return;
-    const used = await this.usedBytes(voucher.id);
-    if (used >= quota) {
-      await this.coa.disconnectVoucherEverywhere(voucher.id);
+    if (quota !== null) {
+      const used = await this.usedBytes(voucher.id);
+      if (used >= quota) {
+        await this.activeDisconnect.disconnectVoucherEverywhere(voucher.id);
+        await this.coa.disconnectVoucherEverywhere(voucher.id);
+        return;
+      }
+    }
+    if (voucher.linkId !== null && voucher.link?.linkQuotaBytes != null) {
+      const linkUsed = await this.linkUsedBytes(voucher.linkId);
+      if (linkUsed >= voucher.link.linkQuotaBytes) {
+        await this.activeDisconnect.disconnectLinkEverywhere(voucher.linkId);
+        await this.coa.disconnectLinkEverywhere(voucher.linkId);
+      }
     }
   }
 
@@ -396,4 +508,11 @@ export class RadiusService {
 
 function reject(message: string): AuthorizeResponse {
   return { 'control:Auth-Type': 'Reject', 'reply:Reply-Message': message };
+}
+
+/** Plus petit reste de quota parmi deux bornes ; null = illimité (ignoré). */
+function minBytes(a: bigint | null, b: bigint | null): bigint | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return a < b ? a : b;
 }

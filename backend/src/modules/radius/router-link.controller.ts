@@ -18,10 +18,14 @@ import { RouterLinkService } from './router-link.service';
 import {
   addMembersSchema,
   createRouterLinkSchema,
+  renameRouterLinkSchema,
   setAuthModeSchema,
+  setLinkQuotaSchema,
   type AddMembersDto,
   type CreateRouterLinkDto,
+  type RenameRouterLinkDto,
   type SetAuthModeDto,
+  type SetLinkQuotaDto,
 } from './dto/router-link.schemas';
 
 /**
@@ -55,6 +59,32 @@ export class RouterLinkController {
     return this.links.getLink(user.tenantId, id);
   }
 
+  @Get(':id/usage')
+  usage(
+    @CurrentUser() user: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.links.getUsage(user.tenantId, id);
+  }
+
+  @Patch(':id/quota')
+  setQuota(
+    @CurrentUser() user: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(setLinkQuotaSchema)) dto: SetLinkQuotaDto,
+  ) {
+    return this.links.setQuota(user.tenantId, user.userId, id, dto.linkQuotaMb);
+  }
+
+  @Patch(':id')
+  rename(
+    @CurrentUser() user: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(renameRouterLinkSchema)) dto: RenameRouterLinkDto,
+  ) {
+    return this.links.renameLink(user.tenantId, user.userId, id, dto.name);
+  }
+
   @Post(':id/members')
   @HttpCode(200)
   addMembers(
@@ -63,6 +93,14 @@ export class RouterLinkController {
     @Body(new ZodValidationPipe(addMembersSchema)) dto: AddMembersDto,
   ) {
     return this.links.addMembers(user.tenantId, user.userId, id, dto.routerIds);
+  }
+
+  @Delete(':id')
+  remove(
+    @CurrentUser() user: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.links.archive(user.tenantId, user.userId, id);
   }
 
   @Delete(':id/members/:routerId')

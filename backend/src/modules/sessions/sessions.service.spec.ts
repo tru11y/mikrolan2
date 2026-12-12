@@ -1,5 +1,6 @@
-import { ManagementMode, VoucherStatus, SessionStatus } from '@prisma/client';
+import { ManagementMode, VoucherStatus } from '@prisma/client';
 import { SessionsService } from './sessions.service';
+import { syncLanSessionsSchema } from './dto/session.schemas';
 
 const mockPrisma: Record<string, any> = {
   router: { findFirst: jest.fn(), findMany: jest.fn() },
@@ -171,5 +172,30 @@ describe('SessionsService — snapshot du prix à l\'activation (audit/51, audit
         }),
       }),
     );
+  });
+});
+
+describe('syncLanSessionsSchema — validation des compteurs d\'octets', () => {
+  const row = (over: Record<string, unknown>) => ({
+    active: [
+      { id: 'rt1', user: 'ABC123', ipAddress: '10.0.0.5', macAddress: 'AA:BB', uptime: '1m', ...over },
+    ],
+  });
+
+  it('rejette bytesIn non numérique (400 à la frontière Zod)', () => {
+    expect(syncLanSessionsSchema.safeParse(row({ bytesIn: 'abc', bytesOut: '0' })).success).toBe(false);
+  });
+
+  it('rejette bytesOut non numérique', () => {
+    expect(syncLanSessionsSchema.safeParse(row({ bytesIn: '0', bytesOut: 'xx' })).success).toBe(false);
+  });
+
+  it('accepte des compteurs entiers non signés', () => {
+    const parsed = syncLanSessionsSchema.safeParse(row({ bytesIn: '123', bytesOut: '456' }));
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.active[0].bytesIn).toBe('123');
+      expect(parsed.data.active[0].bytesOut).toBe('456');
+    }
   });
 });

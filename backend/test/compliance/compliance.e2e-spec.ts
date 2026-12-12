@@ -119,8 +119,10 @@ describe('Compliance (e2e)', () => {
   });
 
   describe('suppression de compte', () => {
-    it('deleteAccount : compte et tenant marqués supprimés, connexion impossible', async () => {
+    it('deleteAccount (dernier utilisateur) : compte et tenant entièrement purgés, connexion impossible', async () => {
       const u = await signupUser(app);
+      const before = await prisma.user.findUniqueOrThrow({ where: { email: u.email.toLowerCase() } });
+      const tenantId = before.tenantId;
 
       await request(app.getHttpServer())
         .delete('/api/auth/me')
@@ -128,13 +130,9 @@ describe('Compliance (e2e)', () => {
         .send({ password: u.password })
         .expect(200);
 
-      const user = await prisma.user.findUniqueOrThrow({ where: { email: u.email.toLowerCase() } });
-      expect(user.status).toBe(UserStatus.DELETED);
-      expect(user.deletedAt).toBeInstanceOf(Date);
-      expect(user.anonymizedAt).toBeNull();
-      const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: user.tenantId } });
-      expect(tenant.status).toBe(TenantStatus.DELETED);
-      expect(tenant.deletedAt).toBeInstanceOf(Date);
+      // Purge définitive : les lignes utilisateur ET tenant disparaissent (pas de soft-delete).
+      expect(await prisma.user.findUnique({ where: { id: before.id } })).toBeNull();
+      expect(await prisma.tenant.findUnique({ where: { id: tenantId } })).toBeNull();
 
       await request(app.getHttpServer())
         .post('/api/auth/login')
@@ -142,21 +140,25 @@ describe('Compliance (e2e)', () => {
         .expect(401);
     });
 
-    it('avant J+30 : rien n’est anonymisé ; à J+31 : données personnelles, tokens et secrets routeur effacés', async () => {
+    it('rétention J+30 (compte soft-deleted) : avant J+30 rien ; à J+31 données personnelles, tokens et secrets routeur effacés', async () => {
       const u = await signupUser(app);
       const user = await prisma.user.findUniqueOrThrow({ where: { email: u.email.toLowerCase() } });
+      // Compte en attente d'anonymisation : soft-delete + tenant marqué supprimé
+      // (cas d'un compte DELETED qui n'a pas été purgé immédiatement).
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { status: UserStatus.DELETED, deletedAt: new Date() },
+      });
+      await prisma.tenant.update({
+        where: { id: user.tenantId },
+        data: { status: TenantStatus.DELETED, deletedAt: new Date() },
+      });
       await prisma.router.create({
         data: { tenantId: user.tenantId, identity: `del-${Date.now()}`, alias: 'Boutique', credEncrypted: 'enc', localAddress: '192.168.88.1:80' },
       });
       await prisma.passwordResetCode.create({
         data: { email: user.email, codeHash: 'h', expiresAt: new Date(Date.now() + 600_000) },
       });
-
-      await request(app.getHttpServer())
-        .delete('/api/auth/me')
-        .set(bearer(u.accessToken))
-        .send({ password: u.password })
-        .expect(200);
       expect(await prisma.refreshToken.count({ where: { userId: user.id } })).toBeGreaterThan(0);
 
       expect(await retention.anonymizeDeletedUsers(new Date(Date.now() + 29 * DAY_MS))).toBe(0);
@@ -280,7 +282,7 @@ describe('Compliance (e2e)', () => {
       expect((await prisma.router.findUniqueOrThrow({ where: { id: routerId } })).credEncrypted).toBeNull();
     });
 
-    it('tenant supprimé : ses pairs actifs sont coupés par le cron', async () => {
+    it('suppression de compte (dernier utilisateur) : routeurs et pairs purgés immédiatement', async () => {
       const u = await signupUser(app);
       const user = await prisma.user.findUniqueOrThrow({ where: { email: u.email.toLowerCase() } });
       const router = await prisma.router.create({
@@ -306,10 +308,15 @@ describe('Compliance (e2e)', () => {
         .send({ password: u.password })
         .expect(200);
 
+      // La purge coupe l'accès distant et supprime les lignes : pair, routeur et tenant disparaissent.
+      expect(await prisma.remotePeer.findUnique({ where: { routerId: router.id } })).toBeNull();
+      expect(await prisma.router.findUnique({ where: { id: router.id } })).toBeNull();
+      expect(await prisma.tenant.findUnique({ where: { id: user.tenantId } })).toBeNull();
+
+      // Le cron de révocation des tenants supprimés n'a plus rien à couper pour ce compte.
       const { PeerRevocationService } = await import('../../src/modules/compliance/peer-revocation.service');
-      expect(await app.get(PeerRevocationService).revokeAllForDeletedTenants()).toBeGreaterThanOrEqual(1);
-      const peer = await prisma.remotePeer.findUniqueOrThrow({ where: { routerId: router.id } });
-      expect(peer.status).toBe(RemotePeerStatus.REVOKED);
+      await app.get(PeerRevocationService).revokeAllForDeletedTenants();
+      expect(await prisma.remotePeer.findFirst({ where: { routerId: router.id } })).toBeNull();
     });
   });
 

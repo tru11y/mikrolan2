@@ -3,7 +3,7 @@ import {
   FastifyAdapter,
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
-import { ThrottlerGuard, ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
+import { ThrottlerStorage, ThrottlerStorageService } from '@nestjs/throttler';
 import { getQueueToken } from '@nestjs/bullmq';
 import multipart from '@fastify/multipart';
 import { AppModule } from '../../src/app.module';
@@ -31,6 +31,9 @@ export async function createTestApp(opts: { realThrottle?: boolean } = {}): Prom
     .useValue({
       sendWelcome: jest.fn().mockResolvedValue(undefined),
       sendPasswordReset: jest.fn().mockResolvedValue(undefined),
+      sendEmailVerification: jest.fn().mockResolvedValue(undefined),
+      sendPurgeScheduled: jest.fn().mockResolvedValue(undefined),
+      sendPurgeCancelled: jest.fn().mockResolvedValue(undefined),
     })
     .overrideProvider(ThrottlerStorage)
     .useValue(

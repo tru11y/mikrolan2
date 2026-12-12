@@ -1,6 +1,5 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import { BadRequestException } from '@nestjs/common';
-import { PaymentMethod, PaymentStatus, BillingPeriod } from '@prisma/client';
+import { PaymentMethod, PaymentStatus } from '@prisma/client';
 import { SubscriptionsService } from './subscriptions.service';
 
 jest.mock('node:fs/promises', () => ({

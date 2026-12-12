@@ -71,6 +71,20 @@ export class MailService {
     return this.send(to, 'Réinitialisation de mot de passe', resetHtml(code, expiresMinutes));
   }
 
+  async sendEmailVerification(to: string, code: string, expiresMinutes: number): Promise<MailSendResult> {
+    return this.send(to, 'Vérifiez votre adresse e-mail MikroLan', emailVerificationHtml(code, expiresMinutes));
+  }
+
+  /** Code envoyé à la NOUVELLE adresse pour prouver qu'elle est contrôlée. */
+  async sendEmailChange(to: string, code: string, expiresMinutes: number): Promise<MailSendResult> {
+    return this.send(to, 'Confirmez votre nouvelle adresse e-mail MikroLan', emailChangeHtml(code, expiresMinutes));
+  }
+
+  /** Alerte de sécurité envoyée à l'ANCIENNE adresse après un changement effectif. */
+  async sendEmailChangeNotice(to: string, newEmailMasked: string): Promise<MailSendResult> {
+    return this.send(to, 'Votre adresse e-mail MikroLan a été modifiée', emailChangeNoticeHtml(newEmailMasked));
+  }
+
   async sendRouterOffline(to: string, routerName: string): Promise<MailSendResult> {
     return this.send(to, `Routeur ${routerName} hors ligne`, routerOfflineHtml(routerName));
   }
@@ -79,9 +93,16 @@ export class MailService {
     return this.send(to, `Facture MikroLan — ${period}`, invoiceHtml(invoiceId, amount, period));
   }
 
+  async sendPurgeScheduled(to: string, tenantName: string, scheduledAt: Date): Promise<MailSendResult> {
+    return this.send(to, 'Suppression programmée de votre compte MikroLan', purgeScheduledHtml(tenantName, scheduledAt));
+  }
+
+  async sendPurgeCancelled(to: string, tenantName: string): Promise<MailSendResult> {
+    return this.send(to, 'Suppression annulée — votre compte MikroLan est réactivé', purgeCancelledHtml(tenantName));
+  }
+
   async sendAlert(to: string, title: string, detail: string): Promise<MailSendResult> {
-    const safe = detail.replace(/[<>&]/g, '');
-    return this.send(to, `[MikroLan ALERTE] ${title}`, `<p><b>${title}</b></p><p>${safe}</p>`);
+    return this.send(to, `[MikroLan ALERTE] ${title}`, `<p><b>${esc(title)}</b></p><p>${esc(detail)}</p>`);
   }
 
   /** Un seul essai, timeout 10 s : un retry SMTP pourrait dupliquer un message déjà accepté. */
@@ -126,6 +147,35 @@ function resetHtml(code: string, minutes: number): string {
   `;
 }
 
+function emailVerificationHtml(code: string, minutes: number): string {
+  return `
+    <h2>Vérifiez votre adresse e-mail</h2>
+    <p>Bienvenue sur MikroLan ! Pour finaliser la vérification de votre adresse, saisissez ce code :</p>
+    <h1 style="letter-spacing:4px;font-family:monospace">${esc(code)}</h1>
+    <p>Ce code expire dans ${minutes} minutes.</p>
+    <p>Si vous n'êtes pas à l'origine de cette inscription, ignorez cet email.</p>
+  `;
+}
+
+function emailChangeHtml(code: string, minutes: number): string {
+  return `
+    <h2>Confirmez votre nouvelle adresse e-mail</h2>
+    <p>Une demande de changement d'adresse e-mail a été faite sur votre compte MikroLan. Pour la confirmer, saisissez ce code :</p>
+    <h1 style="letter-spacing:4px;font-family:monospace">${esc(code)}</h1>
+    <p>Ce code expire dans ${minutes} minutes.</p>
+    <p>Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre adresse actuelle reste inchangée.</p>
+  `;
+}
+
+function emailChangeNoticeHtml(newEmailMasked: string): string {
+  return `
+    <h2>Votre adresse e-mail a été modifiée</h2>
+    <p>L'adresse e-mail de votre compte MikroLan vient d'être remplacée par <strong>${esc(newEmailMasked)}</strong>.</p>
+    <p>Toutes vos sessions ont été déconnectées par sécurité.</p>
+    <p>Si vous n'êtes pas à l'origine de ce changement, contactez immédiatement le support.</p>
+  `;
+}
+
 function routerOfflineHtml(name: string): string {
   return `
     <h2>Routeur hors ligne</h2>
@@ -140,6 +190,28 @@ function invoiceHtml(id: string, amount: number, period: string): string {
     <p>Facture <strong>#${esc(id)}</strong> pour la période <strong>${esc(period)}</strong>.</p>
     <p>Montant : <strong>${amount.toLocaleString('fr-FR')} XOF</strong></p>
     <p>Consultez le détail dans votre espace MikroLan.</p>
+  `;
+}
+
+function purgeScheduledHtml(tenantName: string, scheduledAt: Date): string {
+  const when = scheduledAt.toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' });
+  return `
+    <h2>Suppression programmée de votre compte</h2>
+    <p>Bonjour,</p>
+    <p>Votre compte MikroLan <strong>${esc(tenantName)}</strong> a été suspendu et sa suppression a été programmée.</p>
+    <p>À la date du <strong>${esc(when)}</strong>, l'ensemble de vos données sera <strong>définitivement et irréversiblement supprimé</strong>.</p>
+    <p>Si vous souhaitez conserver votre compte, contactez le support avant cette date pour annuler la suppression.</p>
+    <p>— L'équipe MikroLan</p>
+  `;
+}
+
+function purgeCancelledHtml(tenantName: string): string {
+  return `
+    <h2>Suppression annulée</h2>
+    <p>Bonjour,</p>
+    <p>La suppression programmée de votre compte MikroLan <strong>${esc(tenantName)}</strong> a été annulée.</p>
+    <p>Votre compte est de nouveau <strong>actif</strong> et toutes vos données sont conservées.</p>
+    <p>— L'équipe MikroLan</p>
   `;
 }
 

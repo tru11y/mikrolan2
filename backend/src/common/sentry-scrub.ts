@@ -5,6 +5,17 @@
 const SENSITIVE_KEY = /pass(word)?|pwd|secret|token|authorization|cookie|api[-_]?key|credential|otp|mfa|code|cred/i;
 const REDACTED = '[Filtré]';
 
+// Texte libre : masque la valeur qui suit un mot sensible (`token=…`, `password: …`,
+// `api_key -> …`), sans toucher au reste du message.
+const SECRET_IN_TEXT = new RegExp(
+  '((?:pass(?:word)?|pwd|secret|token|authorization|cookie|api[-_]?key|credential|otp|mfa|code|cred)\\s*[:=]\\s*)(\\S+)',
+  'gi',
+);
+
+export function scrubMessage(message: string): string {
+  return message.replace(SECRET_IN_TEXT, (_m, prefix: string) => `${prefix}${REDACTED}`);
+}
+
 export function scrubValue(value: unknown, depth = 0): unknown {
   if (depth > 6) return REDACTED;
   if (Array.isArray(value)) return value.map((v) => scrubValue(v, depth + 1));
@@ -21,6 +32,7 @@ export function scrubValue(value: unknown, depth = 0): unknown {
 
 export function scrubBreadcrumb<T extends { data?: Record<string, unknown>; message?: string }>(breadcrumb: T): T {
   if (breadcrumb.data) breadcrumb.data = scrubValue(breadcrumb.data) as Record<string, unknown>;
+  if (typeof breadcrumb.message === 'string') breadcrumb.message = scrubMessage(breadcrumb.message);
   return breadcrumb;
 }
 
@@ -28,7 +40,7 @@ export interface ScrubbableEvent {
   request?: { data?: unknown; headers?: Record<string, unknown>; cookies?: unknown; query_string?: unknown };
   user?: { ip_address?: string | null; email?: string; username?: string };
   extra?: Record<string, unknown>;
-  breadcrumbs?: { data?: Record<string, unknown> }[];
+  breadcrumbs?: { data?: Record<string, unknown>; message?: string }[];
 }
 
 export function scrubEvent<T extends ScrubbableEvent>(event: T): T {

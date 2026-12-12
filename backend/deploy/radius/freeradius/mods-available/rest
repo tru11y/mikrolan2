@@ -18,6 +18,13 @@ rest {
 	#  Secret partagé avec l'API (X-Radius-Token = RADIUS_INTERNAL_TOKEN).
 	#  Défini dans un fichier 0640 root:freerad, jamais committé en clair.
 	#
+	#  NOTE 3.0.26 : la directive `header = "..."` des sections ci-dessous est
+	#  IGNORÉE par rlm_rest sur cette version (ajoutée plus tard en amont) →
+	#  aucun en-tête X-Radius-Token n'est émis. L'en-tête est en réalité posé par
+	#  l'attribut de contrôle REST-HTTP-Header dans le virtual server
+	#  (sites-available/mikrolan). Les lignes `header=` sont conservées (sans
+	#  effet, inoffensives) pour une éventuelle montée de version de FreeRADIUS.
+	#
 	$INCLUDE ${confdir}/mikrolan-secrets.conf
 
 	connect_uri = "http://127.0.0.1:3002"

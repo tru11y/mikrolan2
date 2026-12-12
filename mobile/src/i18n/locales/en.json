@@ -1,15 +1,59 @@
 {
   "enums": {
-    "mode": { "LOCAL": "Local", "REMOTE": "Remote" },
-    "paymentStatus": { "PENDING": "Pending", "PAID": "Paid", "FAILED": "Failed", "REFUNDED": "Refunded" },
-    "subscriptionStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "PAST_DUE": "Past due", "CANCELED": "Canceled" },
-    "health": { "ONLINE": "Online", "OFFLINE": "Offline", "DEGRADED": "Degraded", "UNKNOWN": "Unknown", "ERROR": "Error" },
-    "staleness": { "OK": "Up to date", "STALE_24H": "No contact for 24h", "NEVER_CONNECTED": "Never connected" },
-    "role": { "SUPER_ADMIN": "Super admin", "ADMIN": "Admin", "MEMBER": "Member", "TICKET_VERIFIER": "Verifier" },
-    "plan": { "FREE": "Free", "PRO": "Pro" },
-    "billingPeriod": { "MONTHLY": "Monthly", "ANNUAL": "Annual" },
-    "accountStatus": { "ACTIVE": "Active", "SUSPENDED": "Suspended", "DELETED": "Deleted" },
-    "voucherStatus": { "GENERATED": "Available", "ACTIVE": "In use", "USED": "Used", "EXPIRED": "Expired", "REVOKED": "Revoked" }
+    "mode": {
+      "LOCAL": "Local",
+      "REMOTE": "Remote"
+    },
+    "paymentStatus": {
+      "PENDING": "Pending",
+      "PAID": "Paid",
+      "FAILED": "Failed",
+      "REFUNDED": "Refunded"
+    },
+    "subscriptionStatus": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended",
+      "PAST_DUE": "Past due",
+      "CANCELED": "Canceled"
+    },
+    "health": {
+      "ONLINE": "Online",
+      "OFFLINE": "Offline",
+      "DEGRADED": "Degraded",
+      "UNKNOWN": "Unknown",
+      "ERROR": "Error"
+    },
+    "staleness": {
+      "OK": "Up to date",
+      "STALE_24H": "No contact for 24h",
+      "NEVER_CONNECTED": "Never connected"
+    },
+    "role": {
+      "SUPER_ADMIN": "Super admin",
+      "ADMIN": "Admin",
+      "MEMBER": "Member",
+      "TICKET_VERIFIER": "Verifier"
+    },
+    "plan": {
+      "FREE": "Free",
+      "PRO": "Pro"
+    },
+    "billingPeriod": {
+      "MONTHLY": "Monthly",
+      "ANNUAL": "Annual"
+    },
+    "accountStatus": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Suspended",
+      "DELETED": "Deleted"
+    },
+    "voucherStatus": {
+      "GENERATED": "Available",
+      "ACTIVE": "In use",
+      "USED": "Used",
+      "EXPIRED": "Expired",
+      "REVOKED": "Revoked"
+    }
   },
   "common": {
     "back": "Back",
@@ -118,6 +162,15 @@
     "newPassword": "New password",
     "passwordChanged": "Password changed. Re-login required…",
     "passwordSet": "Password set. You can now sign in with email.",
+    "changeEmail": "Change email address",
+    "changeEmailHint": "A code will be sent to the new address to confirm you can access it.",
+    "newEmail": "New email address",
+    "mfaCode": "2FA code",
+    "emailMfaNeeded": "Two-factor authentication is on: enter your 2FA code.",
+    "sendCode": "Send code",
+    "changeEmailCodeSent": "Code sent to {{email}}. Enter it to confirm.",
+    "confirmEmailChange": "Confirm new address",
+    "emailChanged": "Email address changed. Please sign in again…",
     "goProTitle": "Go PRO",
     "goProSubtitle": "Multi-router remote management (WireGuard)",
     "changePlanTitle": "Change plan",
@@ -148,6 +201,9 @@
     "minimum": "Minimum required version",
     "published": "Published on",
     "size": "APK size",
+    "sha256": "SHA-256 checksum",
+    "sha256Copy": "Copy SHA-256 checksum",
+    "sha256Copied": "SHA-256 checksum copied.",
     "notes": "What's new",
     "download": "Download APK",
     "refresh": "Refresh",
@@ -266,6 +322,11 @@
     "newBatch": "New batch",
     "lanPushFailed": "Could not send the tickets to the router. Make sure you are on the router's Wi-Fi, then try again.",
     "provisionFailed": "The tickets could not be registered on the router.",
+    "radiusLinkIncompleteOne": "Can't create tickets: the router \"{{router}}\" is not set up for ticket sharing yet. Your tickets are shared across several routers, so creation is blocked until each one is ready. Check the setup of \"{{router}}\", then try again. Contact support if needed.",
+    "radiusLinkIncompleteMany": "Can't create tickets: several routers are not set up for ticket sharing yet ({{routers}}). Your tickets are shared across your routers: they must all be ready. Check their setup, then try again. Contact support if needed.",
+    "radiusLinkIncompleteGeneric": "Can't create tickets: one of your shared routers is not set up for ticket sharing yet. Check your routers' setup, then try again. If the problem persists, contact support.",
+    "radiusLinkPartialWarningOne": "Tickets created and usable here. However, the router \"{{router}}\" is not set up for sharing yet: these tickets won't work on it yet. To make them work everywhere, set up \"{{router}}\" or contact support.",
+    "radiusLinkPartialWarningMany": "Tickets created and usable here. However, some routers are not set up for sharing yet ({{routers}}): these tickets won't work on them yet. To make them work everywhere, set up those routers or contact support.",
     "availableOfTotal": "{{available}} available out of {{total}}",
     "generateTimeout": "The server is taking longer than expected to finish creating the batch. Check the batch status in Files before creating a new batch.",
     "generateInProgress": "Generation is still running on the server. Retry in {{seconds}} s with the same action, or check the batch in Files.",
@@ -441,7 +502,15 @@
     "lastMonth": "Last month",
     "prevMonth": "Previous month",
     "nextMonth": "Next month",
-    "weekDaysShort": ["M", "T", "W", "T", "F", "S", "S"],
+    "weekDaysShort": [
+      "M",
+      "T",
+      "W",
+      "T",
+      "F",
+      "S",
+      "S"
+    ],
     "applyDays_one": "Show {{count}} day",
     "applyDays_other": "Show {{count}} days",
     "pickTwoDates": "Tap two dates",
@@ -612,6 +681,15 @@
     "suspendAccess": "Suspend access",
     "accessRestored": "Access will be immediately restored.",
     "sessionsRevoked": "Open sessions will be revoked. Tickets already sold continue to work on the router.",
+    "changeEmail": "Change email",
+    "changeEmailTitle": "Force email change",
+    "changeEmailDesc": "Current address: {{email}}. Use only if the customer can no longer access their inbox or password.",
+    "changeEmailWarning": "The new address will be marked UNverified and all the customer's sessions will be signed out. This action is logged.",
+    "newEmail": "New email address",
+    "changeEmailReason": "Reason",
+    "changeEmailReasonHint": "e.g. inbox inaccessible, requested by customer to support",
+    "changeEmailConfirm": "Change email",
+    "emailChanged": "Email address updated.",
     "active": "Active",
     "lastLogin": "last login",
     "noFormulas": "No published plans.",
@@ -1330,6 +1408,9 @@
     "removeRouterTitle": "Remove router?",
     "removeRouterMessage": "This router will no longer share the hotspot or quota of this link.",
     "remove": "Remove",
+    "deleteLink": "Delete link",
+    "deleteLinkTitle": "Delete this link?",
+    "deleteLinkMessage": "The link \"{{name}}\" will be deleted and its routers will no longer share tickets. Already-sold tickets remain in history. This cannot be undone.",
     "removeRouterA11y": "Remove router",
     "statusActive": "ACTIVE",
     "statusInactive": "INACTIVE",
@@ -1339,7 +1420,47 @@
     "memberReady": "ready",
     "memberPending": "pending",
     "deactivate": "Deactivate",
-    "activate": "Activate"
+    "activate": "Activate",
+    "heroTitle": "Router links",
+    "statLinks_one": "link",
+    "statLinks_other": "links",
+    "statRouters_one": "linked router",
+    "statRouters_other": "linked routers",
+    "howTitle": "How it works",
+    "step1": "Create a link and give it a name (e.g. your neighborhood).",
+    "step2": "Connect two or more routers to the same link.",
+    "step3": "A single Wi‑Fi ticket then works across all of them.",
+    "emptyTitle": "No link yet",
+    "emptyBody": "Connect several routers so a single Wi‑Fi ticket works across all of them, with a shared quota.",
+    "membersTitle_one": "{{count}} linked router",
+    "membersTitle_other": "{{count}} linked routers",
+    "addRouters": "Add routers",
+    "noRouterToAdd": "All your routers are already in this link.",
+    "loadError": "Could not load router links.",
+    "rename": "Rename",
+    "renameA11y": "Rename link",
+    "renameTitle": "Rename link",
+    "save": "Save",
+    "duplicate": "Duplicate",
+    "duplicateA11y": "Duplicate link",
+    "duplicateSuffix": "{{name}} (copy)",
+    "sharedUsageTitle": "Shared usage",
+    "sharedUsageOf": "{{used}} / {{quota}}",
+    "sharedUsageUnlimited": "{{used}} · unlimited",
+    "usageError": "Usage unavailable.",
+    "activeSessions_one": "{{count}} active session",
+    "activeSessions_other": "{{count}} active sessions",
+    "editQuota": "Quota",
+    "editQuotaA11y": "Edit shared quota",
+    "quotaTitle": "Shared quota",
+    "quotaSheetBody": "Data cap shared across every ticket of this link. Leave empty for an unlimited quota.",
+    "quotaLabel": "Shared quota (MB)",
+    "quotaPlaceholder": "e.g. 10240",
+    "quotaHint": "Empty = unlimited",
+    "unitB": "B",
+    "unitKb": "KB",
+    "unitMb": "MB",
+    "unitGb": "GB"
   },
   "remoteTunnel": {
     "title": "Remote access",
@@ -1466,5 +1587,9 @@
     "createAbsent": "No seller with this email was found: you can try again.",
     "uncertainOther": "The server response was not received. The state was refreshed: check it before retrying.",
     "uncertainReset": "The server response was not received. Check the seller state before retrying: the typed password was cleared."
+  },
+  "emailVerification": {
+    "required": "Verify your email address to perform this action.",
+    "action": "Verify now"
   }
 }

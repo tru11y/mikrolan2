@@ -1,15 +1,59 @@
 {
   "enums": {
-    "mode": { "LOCAL": "Local", "REMOTE": "Accès distant" },
-    "paymentStatus": { "PENDING": "En attente", "PAID": "Payée", "FAILED": "Échouée", "REFUNDED": "Remboursée" },
-    "subscriptionStatus": { "ACTIVE": "Actif", "SUSPENDED": "Suspendu", "PAST_DUE": "Impayé", "CANCELED": "Annulé" },
-    "health": { "ONLINE": "En ligne", "OFFLINE": "Hors ligne", "DEGRADED": "Dégradé", "UNKNOWN": "Inconnu", "ERROR": "Erreur" },
-    "staleness": { "OK": "À jour", "STALE_24H": "Pas de contact depuis 24 h", "NEVER_CONNECTED": "Jamais connecté" },
-    "role": { "SUPER_ADMIN": "Super administrateur", "ADMIN": "Administrateur", "MEMBER": "Membre", "TICKET_VERIFIER": "Vérificateur" },
-    "plan": { "FREE": "Gratuit", "PRO": "Pro" },
-    "billingPeriod": { "MONTHLY": "Mensuel", "ANNUAL": "Annuel" },
-    "accountStatus": { "ACTIVE": "Actif", "SUSPENDED": "Suspendu", "DELETED": "Supprimé" },
-    "voucherStatus": { "GENERATED": "Disponible", "ACTIVE": "En cours", "USED": "Utilisé", "EXPIRED": "Expiré", "REVOKED": "Annulé" }
+    "mode": {
+      "LOCAL": "Local",
+      "REMOTE": "Accès distant"
+    },
+    "paymentStatus": {
+      "PENDING": "En attente",
+      "PAID": "Payée",
+      "FAILED": "Échouée",
+      "REFUNDED": "Remboursée"
+    },
+    "subscriptionStatus": {
+      "ACTIVE": "Actif",
+      "SUSPENDED": "Suspendu",
+      "PAST_DUE": "Impayé",
+      "CANCELED": "Annulé"
+    },
+    "health": {
+      "ONLINE": "En ligne",
+      "OFFLINE": "Hors ligne",
+      "DEGRADED": "Dégradé",
+      "UNKNOWN": "Inconnu",
+      "ERROR": "Erreur"
+    },
+    "staleness": {
+      "OK": "À jour",
+      "STALE_24H": "Pas de contact depuis 24 h",
+      "NEVER_CONNECTED": "Jamais connecté"
+    },
+    "role": {
+      "SUPER_ADMIN": "Super administrateur",
+      "ADMIN": "Administrateur",
+      "MEMBER": "Membre",
+      "TICKET_VERIFIER": "Vérificateur"
+    },
+    "plan": {
+      "FREE": "Gratuit",
+      "PRO": "Pro"
+    },
+    "billingPeriod": {
+      "MONTHLY": "Mensuel",
+      "ANNUAL": "Annuel"
+    },
+    "accountStatus": {
+      "ACTIVE": "Actif",
+      "SUSPENDED": "Suspendu",
+      "DELETED": "Supprimé"
+    },
+    "voucherStatus": {
+      "GENERATED": "Disponible",
+      "ACTIVE": "En cours",
+      "USED": "Utilisé",
+      "EXPIRED": "Expiré",
+      "REVOKED": "Annulé"
+    }
   },
   "common": {
     "back": "Retour",
@@ -118,6 +162,15 @@
     "newPassword": "Nouveau mot de passe",
     "passwordChanged": "Mot de passe changé. Reconnexion requise…",
     "passwordSet": "Mot de passe défini. Vous pouvez maintenant vous connecter par e-mail.",
+    "changeEmail": "Changer l'adresse e-mail",
+    "changeEmailHint": "Un code sera envoyé à la nouvelle adresse pour confirmer que vous y avez accès.",
+    "newEmail": "Nouvelle adresse e-mail",
+    "mfaCode": "Code 2FA",
+    "emailMfaNeeded": "Authentification à deux facteurs active : saisissez votre code 2FA.",
+    "sendCode": "Envoyer le code",
+    "changeEmailCodeSent": "Code envoyé à {{email}}. Saisissez-le pour confirmer.",
+    "confirmEmailChange": "Confirmer la nouvelle adresse",
+    "emailChanged": "Adresse e-mail changée. Reconnexion requise…",
     "goProTitle": "Passer à PRO",
     "goProSubtitle": "Gestion à distance multi-routeurs (WireGuard)",
     "changePlanTitle": "Changer de formule",
@@ -148,6 +201,9 @@
     "minimum": "Version minimale requise",
     "published": "Publiée le",
     "size": "Taille de l'APK",
+    "sha256": "Empreinte SHA-256",
+    "sha256Copy": "Copier l'empreinte SHA-256",
+    "sha256Copied": "Empreinte SHA-256 copiée.",
     "notes": "Nouveautés",
     "download": "Télécharger l'APK",
     "refresh": "Actualiser",
@@ -266,6 +322,11 @@
     "newBatch": "Nouveau lot",
     "lanPushFailed": "Impossible d'envoyer les tickets au routeur. Vérifiez que vous êtes connecté au Wi-Fi du routeur, puis réessayez.",
     "provisionFailed": "Les tickets n'ont pas pu être enregistrés sur le routeur.",
+    "radiusLinkIncompleteOne": "Création impossible : le routeur « {{router}} » n'est pas encore configuré pour le partage de tickets. Vos tickets sont partagés entre plusieurs routeurs, donc la création se bloque tant que l'un d'eux n'est pas prêt. Vérifiez la configuration de « {{router}} », puis réessayez. Si besoin, contactez le support.",
+    "radiusLinkIncompleteMany": "Création impossible : plusieurs routeurs ne sont pas encore configurés pour le partage de tickets ({{routers}}). Vos tickets sont partagés entre vos routeurs : ils doivent tous être prêts. Vérifiez leur configuration, puis réessayez. Si besoin, contactez le support.",
+    "radiusLinkIncompleteGeneric": "Création impossible : un de vos routeurs partagés n'est pas encore configuré pour le partage de tickets. Vérifiez la configuration de vos routeurs, puis réessayez. Si le problème persiste, contactez le support.",
+    "radiusLinkPartialWarningOne": "Tickets créés et utilisables ici. En revanche, le routeur « {{router}} » n'est pas encore configuré pour le partage : ces tickets ne fonctionneront pas encore sur lui. Pour qu'ils marchent partout, configurez « {{router}} » ou contactez le support.",
+    "radiusLinkPartialWarningMany": "Tickets créés et utilisables ici. En revanche, certains routeurs ne sont pas encore configurés pour le partage ({{routers}}) : ces tickets ne fonctionneront pas encore sur eux. Pour qu'ils marchent partout, configurez ces routeurs ou contactez le support.",
     "availableOfTotal": "{{available}} disponible(s) sur {{total}}",
     "generateTimeout": "Le serveur met plus de temps que prévu à terminer la création. Vérifiez l'état du lot dans Fichiers avant de créer un nouveau lot.",
     "generateInProgress": "Génération en cours sur le serveur. Réessayez dans {{seconds}} s avec la même action, ou vérifiez le lot dans Fichiers.",
@@ -441,7 +502,15 @@
     "lastMonth": "Mois dernier",
     "prevMonth": "Mois précédent",
     "nextMonth": "Mois suivant",
-    "weekDaysShort": ["L", "M", "M", "J", "V", "S", "D"],
+    "weekDaysShort": [
+      "L",
+      "M",
+      "M",
+      "J",
+      "V",
+      "S",
+      "D"
+    ],
     "applyDays_one": "Voir {{count}} jour",
     "applyDays_other": "Voir {{count}} jours",
     "pickTwoDates": "Touchez deux dates",
@@ -612,6 +681,15 @@
     "suspendAccess": "Suspendre l'accès",
     "accessRestored": "L'accès sera immédiatement rétabli.",
     "sessionsRevoked": "Les sessions ouvertes seront révoquées. Les tickets déjà vendus continuent de fonctionner sur le routeur.",
+    "changeEmail": "Changer l'e-mail",
+    "changeEmailTitle": "Forcer le changement d'e-mail",
+    "changeEmailDesc": "Adresse actuelle : {{email}}. À n'utiliser que si le client ne peut plus accéder à sa boîte ni à son mot de passe.",
+    "changeEmailWarning": "La nouvelle adresse sera marquée NON vérifiée et toutes les sessions du client seront déconnectées. Action tracée.",
+    "newEmail": "Nouvelle adresse e-mail",
+    "changeEmailReason": "Motif",
+    "changeEmailReasonHint": "Ex. : boîte e-mail inaccessible, demandé par le client au support",
+    "changeEmailConfirm": "Changer l'e-mail",
+    "emailChanged": "Adresse e-mail modifiée.",
     "active": "Actif",
     "lastLogin": "dernière connexion",
     "noFormulas": "Aucune formule publiée.",
@@ -1330,6 +1408,9 @@
     "removeRouterTitle": "Retirer le routeur ?",
     "removeRouterMessage": "Ce routeur ne partagera plus le hotspot ni le quota de ce lien.",
     "remove": "Retirer",
+    "deleteLink": "Supprimer le lien",
+    "deleteLinkTitle": "Supprimer ce lien ?",
+    "deleteLinkMessage": "Le lien « {{name}} » sera supprimé et ses routeurs ne partageront plus les tickets. Les tickets déjà vendus restent dans l'historique. Action définitive.",
     "removeRouterA11y": "Retirer le routeur",
     "statusActive": "ACTIF",
     "statusInactive": "INACTIF",
@@ -1339,7 +1420,47 @@
     "memberReady": "prêt",
     "memberPending": "en attente",
     "deactivate": "Désactiver",
-    "activate": "Activer"
+    "activate": "Activer",
+    "heroTitle": "Liens de routeurs",
+    "statLinks_one": "lien",
+    "statLinks_other": "liens",
+    "statRouters_one": "routeur relié",
+    "statRouters_other": "routeurs reliés",
+    "howTitle": "Comment ça marche",
+    "step1": "Créez un lien et donnez-lui un nom (ex. votre quartier).",
+    "step2": "Reliez deux routeurs ou plus au même lien.",
+    "step3": "Un même ticket Wi‑Fi fonctionne alors sur tous ces routeurs.",
+    "emptyTitle": "Aucun lien pour l'instant",
+    "emptyBody": "Reliez plusieurs routeurs pour qu'un même ticket Wi‑Fi fonctionne sur tous, avec un quota partagé.",
+    "membersTitle_one": "{{count}} routeur relié",
+    "membersTitle_other": "{{count}} routeurs reliés",
+    "addRouters": "Ajouter des routeurs",
+    "noRouterToAdd": "Tous vos routeurs sont déjà dans ce lien.",
+    "loadError": "Impossible de charger les liens de routeurs.",
+    "rename": "Renommer",
+    "renameA11y": "Renommer le lien",
+    "renameTitle": "Renommer le lien",
+    "save": "Enregistrer",
+    "duplicate": "Dupliquer",
+    "duplicateA11y": "Dupliquer le lien",
+    "duplicateSuffix": "{{name}} (copie)",
+    "sharedUsageTitle": "Conso partagée",
+    "sharedUsageOf": "{{used}} / {{quota}}",
+    "sharedUsageUnlimited": "{{used}} · illimité",
+    "usageError": "Conso indisponible.",
+    "activeSessions_one": "{{count}} session active",
+    "activeSessions_other": "{{count}} sessions actives",
+    "editQuota": "Quota",
+    "editQuotaA11y": "Modifier le quota partagé",
+    "quotaTitle": "Quota partagé",
+    "quotaSheetBody": "Plafond de données mutualisé entre tous les tickets de ce lien. Laissez vide pour un quota illimité.",
+    "quotaLabel": "Quota partagé (Mo)",
+    "quotaPlaceholder": "ex. 10240",
+    "quotaHint": "Vide = illimité",
+    "unitB": "o",
+    "unitKb": "Ko",
+    "unitMb": "Mo",
+    "unitGb": "Go"
   },
   "remoteTunnel": {
     "title": "Accès à distance",
@@ -1466,5 +1587,9 @@
     "createAbsent": "Aucun vendeur avec cet e-mail n'a été trouvé : vous pouvez réessayer.",
     "uncertainOther": "La réponse du serveur n'a pas été reçue. L'état a été actualisé : vérifiez-le avant de réessayer.",
     "uncertainReset": "La réponse du serveur n'a pas été reçue. Vérifiez l'état du vendeur avant un nouvel essai : le mot de passe saisi a été effacé."
+  },
+  "emailVerification": {
+    "required": "Vérifiez votre adresse e-mail pour pouvoir effectuer cette action.",
+    "action": "Vérifier maintenant"
   }
 }

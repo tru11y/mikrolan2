@@ -20,9 +20,12 @@ const mockPrisma: Record<string, any> = {
 };
 const mockStorage = {
   headSize: jest.fn(),
+  sha256: jest.fn(),
   presignDownload: jest.fn(),
   presignUpload: jest.fn(),
 };
+
+const HASH = 'a'.repeat(64);
 const eventLog = makeEventLogStub();
 
 const build = () => new AppReleasesService(mockPrisma as any, mockStorage as any, eventLog as any);
@@ -61,6 +64,7 @@ const codeOf = async (p: Promise<unknown>) =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockPrisma.appRelease.findUnique.mockResolvedValue(null);
+  mockStorage.sha256.mockResolvedValue(HASH);
 });
 
 describe('AppReleasesService.create', () => {
@@ -71,7 +75,7 @@ describe('AppReleasesService.create', () => {
     const out = await build().create(dto, actor);
 
     expect(mockPrisma.appRelease.create).toHaveBeenCalledWith({
-      data: { ...dto, createdById: 'admin-1' },
+      data: { ...dto, sha256: HASH, createdById: 'admin-1' },
     });
     expect(out.isActive).toBe(false);
     expect(eventLog.success).toHaveBeenCalledWith(
@@ -103,6 +107,43 @@ describe('AppReleasesService.create', () => {
   it('refuse une taille différente du fichier stocké', async () => {
     mockStorage.headSize.mockResolvedValue(999);
     expect(await codeOf(build().create(dto, actor))).toBe(ErrorCode.RELEASE_FILE_SIZE_MISMATCH);
+  });
+
+  it('stocke le SHA-256 calculé côté serveur', async () => {
+    mockStorage.headSize.mockResolvedValue(1000);
+    mockPrisma.appRelease.create.mockResolvedValue(row({ sha256: HASH }));
+
+    await build().create(dto, actor);
+
+    expect(mockStorage.sha256).toHaveBeenCalledWith(dto.storageKey);
+    expect(mockPrisma.appRelease.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ sha256: HASH }),
+    });
+  });
+
+  it('accepte un sha256 déclaré qui correspond au fichier stocké', async () => {
+    mockStorage.headSize.mockResolvedValue(1000);
+    mockPrisma.appRelease.create.mockResolvedValue(row({ sha256: HASH }));
+
+    const out = await build().create({ ...dto, sha256: HASH }, actor);
+    expect(out.sha256).toBe(HASH);
+  });
+
+  it('refuse un sha256 déclaré différent du fichier stocké', async () => {
+    mockStorage.headSize.mockResolvedValue(1000);
+    mockStorage.sha256.mockResolvedValue(HASH);
+    const wrong = 'b'.repeat(64);
+    expect(await codeOf(build().create({ ...dto, sha256: wrong }, actor))).toBe(
+      ErrorCode.RELEASE_SHA256_MISMATCH,
+    );
+    expect(mockPrisma.appRelease.create).not.toHaveBeenCalled();
+  });
+
+  it('refuse si le fichier a disparu au calcul du hash', async () => {
+    mockStorage.headSize.mockResolvedValue(1000);
+    mockStorage.sha256.mockResolvedValue(null);
+    expect(await codeOf(build().create(dto, actor))).toBe(ErrorCode.RELEASE_FILE_MISSING);
+    expect(mockPrisma.appRelease.create).not.toHaveBeenCalled();
   });
 
   it('renvoie 503 si le stockage est indisponible', async () => {
@@ -305,6 +346,12 @@ describe('AppReleasesService.latest', () => {
     expect(out.effectiveMinVersionCode).toBe(30);
   });
 
+  it('expose le sha256 de la release dans le payload', async () => {
+    mockPrisma.appRelease.findFirst.mockResolvedValue(row({ isActive: true, sha256: HASH }));
+    mockStorage.presignDownload.mockResolvedValue('u');
+    expect((await build().latest()).sha256).toBe(HASH);
+  });
+
   it('propose un nom de fichier lisible (mikrolan-<version>.apk), pas la clé de stockage', async () => {
     mockPrisma.appRelease.findFirst.mockResolvedValue(row({ isActive: true, versionName: '1.1.6', storageKey: 'releases/android/mikrolan-41-8ff38170bf9f.apk' }));
     mockStorage.presignDownload.mockResolvedValue('u');
@@ -327,6 +374,17 @@ describe('AppReleasesService.latest', () => {
   it('404 quand aucune release n’est active', async () => {
     mockPrisma.appRelease.findFirst.mockResolvedValue(null);
     expect(await codeOf(build().latest())).toBe(ErrorCode.RELEASE_NOT_FOUND);
+  });
+});
+
+describe('AppReleasesService.latestForTenant', () => {
+  it('expose le sha256 sans le storageKey', async () => {
+    mockPrisma.appRelease.findFirst.mockResolvedValue(row({ isActive: true, sha256: HASH }));
+    mockStorage.headSize.mockResolvedValue(1000);
+    mockStorage.presignDownload.mockResolvedValue('u');
+    const out = await build().latestForTenant();
+    expect(out.sha256).toBe(HASH);
+    expect(out).not.toHaveProperty('storageKey');
   });
 });
 

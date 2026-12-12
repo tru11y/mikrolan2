@@ -7,8 +7,13 @@ import { z } from 'zod';
  * `headerString` de saspay-webhook pour le même besoin côté en-têtes HTTP).
  */
 export function singleString(v: unknown): unknown {
-  if (Array.isArray(v)) return v.length > 0 ? v[0] : undefined;
-  return v;
+  const s = Array.isArray(v) ? (v.length > 0 ? v[0] : undefined) : v;
+  // rlm_rest envoie TOUJOURS les clés du gabarit `data`, même vides ("") quand
+  // l'attribut RADIUS manque (Calling-Station-Id sans MAC, NAS-Identifier absent).
+  // Sans ça, un champ optionnel vide tombe en `.min(1)` → too_small → 400 → aucune
+  // réponse RADIUS → auth cassée. On traite "" comme absent.
+  if (typeof s === 'string' && s.trim() === '') return undefined;
+  return s;
 }
 
 const optionalString = z.preprocess(singleString, z.string().trim().min(1).optional());
@@ -87,6 +92,9 @@ export interface AuthorizeReply {
   'reply:Session-Timeout'?: number;
   'reply:Mikrotik-Total-Limit'?: string;
   'reply:Mikrotik-Rate-Limit'?: string;
+  // Borne de connexions simultanées appliquée localement par le NAS, en plus du
+  // comptage central (Plan.sharedUsers).
+  'reply:Port-Limit'?: number;
   'reply:Acct-Interim-Interval': number;
 }
 

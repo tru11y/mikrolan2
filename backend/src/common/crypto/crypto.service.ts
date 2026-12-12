@@ -21,6 +21,14 @@ export class CryptoService {
 
   constructor(config: ConfigService<AppConfig, true>) {
     const hexKey: string = config.get('ROUTER_CRED_KEY', { infer: true });
+    // Validé au boot : 64 caractères hex = clé AES-256 de 32 octets exacte.
+    // `Buffer.from(x, 'hex')` tronque silencieusement les caractères non-hex,
+    // donc une clé mal formée doit échouer ici, pas au premier chiffrement.
+    if (!/^[0-9a-fA-F]{64}$/.test(hexKey)) {
+      throw new Error(
+        'ROUTER_CRED_KEY doit être 64 caractères hexadécimaux (clé AES-256 de 32 octets)',
+      );
+    }
     this.key = Buffer.from(hexKey, 'hex');
   }
 
@@ -36,8 +44,15 @@ export class CryptoService {
   }
 
   decrypt(payload: string): string {
-    const [ivB64, tagB64, ctB64] = payload.split('.');
-    if (!ivB64 || !tagB64 || !ctB64) {
+    const parts = payload.split('.');
+    // Exactement 3 segments ; iv et tag non vides. Le ciphertext (3e segment)
+    // PEUT être vide : GCM authentifie un clair vide, et `encrypt('')` produit
+    // un segment vide légitime — ne pas le confondre avec un segment absent.
+    if (parts.length !== 3) {
+      throw new Error('Invalid ciphertext format');
+    }
+    const [ivB64, tagB64, ctB64] = parts;
+    if (!ivB64 || !tagB64) {
       throw new Error('Invalid ciphertext format');
     }
     const decipher = createDecipheriv(

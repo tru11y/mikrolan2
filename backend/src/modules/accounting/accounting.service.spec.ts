@@ -137,44 +137,27 @@ describe('AccountingService', () => {
       expect(item.number).toMatch(/^INV-2026-/);
       expect(item.createdAt).toBe(created.toISOString());
     });
-  });
 
-  describe('generateInvoice', () => {
-    it('creates invoice with correct amount from voucher sum (unchanged, SaaS Invoice path — never uses RevenueService)', async () => {
-      const spy = jest.spyOn(revenue, 'listActivations');
+    it('scopes queries to the ambient tenant and never selects/exposes idempotencyKey', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([]);
+      mockPrisma.invoice.count.mockResolvedValue(0);
 
-      mockPrisma.voucher.findMany.mockResolvedValue([
-        { plan: { priceXof: 500 } },
-        { plan: { priceXof: 1500 } },
-      ]);
+      const result = await service.invoices(1, 20);
 
-      const created = new Date('2026-07-01');
-      mockPrisma.invoice.create.mockResolvedValue({
-        id: 'inv-new',
-        amount: 2000,
-        status: 'PENDING',
-        paidAt: null,
-        createdAt: created,
-        billingPeriod: 'MONTHLY',
-        periodDays: 30,
-        idempotencyKey: 'k',
-      });
-
-      const result = await service.generateInvoice('2026-06-01', '2026-07-01');
-
-      expect(result.subtotalXof).toBe(2000);
-      expect(result.totalXof).toBe(2000);
-      expect(result.status).toBe('DRAFT');
-      expect(result.id).toBe('inv-new');
-      expect(spy).not.toHaveBeenCalled();
-      expect(mockPrisma.invoice.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            tenantId: 't1',
-            amount: 2000,
-          }),
-        }),
+      expect(mockPrisma.invoice.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { tenantId: 't1' } }),
       );
+      expect(mockPrisma.invoice.count).toHaveBeenCalledWith({ where: { tenantId: 't1' } });
+
+      const [[findManyArgs]] = mockPrisma.invoice.findMany.mock.calls;
+      expect(findManyArgs.select).not.toHaveProperty('idempotencyKey');
+      expect(JSON.stringify(result)).not.toContain('idempotencyKey');
+    });
+
+    it('throws when no tenant context is open', async () => {
+      jest.spyOn(tenantCtx, 'getTenantContext').mockReturnValue(undefined);
+      await expect(service.invoices(1, 20)).rejects.toThrow('Contexte tenant manquant');
     });
   });
+
 });

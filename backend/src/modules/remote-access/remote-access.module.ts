@@ -4,6 +4,7 @@ import { RemoteAccessService } from './remote-access.service';
 import { RemoteRouterService } from './remote-router.service';
 import { WireGuardService } from '../../common/wireguard/wireguard.service';
 import { WireGuardReconciler } from './wireguard-reconciler.service';
+import { WireGuardOrphanAlertService } from './wireguard-orphan-alert.service';
 import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 import { RemoteTunnelService } from './tunnel/remote-tunnel.service';
 import { RemoteTunnelGateway } from './tunnel/remote-tunnel.gateway';
@@ -19,6 +20,7 @@ import { TunnelRegistryModule } from './tunnel/tunnel-registry.module';
     RemoteRouterService,
     WireGuardService,
     WireGuardReconciler,
+    WireGuardOrphanAlertService,
     RemoteTunnelService,
     RemoteTunnelGateway,
   ],

@@ -110,6 +110,7 @@ export const PORTAL_JS = String.raw`(function () {
       line.style.fontWeight = '600';
       box.appendChild(line);
       box.appendChild(el('p', 'notes', r.releaseNotes));
+      box.appendChild(el('p', 'hint mono', 'SHA-256 : ' + (r.sha256 || '—')));
       if (r.downloadUrl && /^https:\/\//.test(r.downloadUrl)) {
         var a = el('a', null, 'Télécharger l’APK actif (' + fmtSize(r.fileSize) + ')');
         a.href = r.downloadUrl; a.rel = 'noopener noreferrer';
@@ -144,6 +145,8 @@ export const PORTAL_JS = String.raw`(function () {
     var tr = document.createElement('tr');
     [['v' + r.versionName], [r.versionCode], [r.minVersionCode], [fmtSize(r.fileSize)], [fmtDate(r.createdAt)], [r.createdByEmail || '—']]
       .forEach(function (c) { tr.appendChild(el('td', null, c[0])); });
+
+    tr.appendChild(el('td', 'mono', r.sha256 || '—'));
 
     var st = el('td');
     if (r.isActive) st.appendChild(badge('ok', 'Active'));

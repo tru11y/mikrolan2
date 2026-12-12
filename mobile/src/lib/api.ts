@@ -4,7 +4,7 @@ import axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
 } from 'axios';
-import { isTransientError } from './authRestore';
+import { classifyRefreshError, interceptorRefreshOutcome } from './authRestore';
 import { parseStoredTokens, serializeTokens } from './authTokens';
 import {
   deleteStoredValue,
@@ -61,6 +61,7 @@ export type Me = {
     googleId: string | null;
     termsVersion: string | null;
     privacyVersion: string | null;
+    emailVerified: boolean;
   };
   tenant: {
     id: string;
@@ -855,6 +856,13 @@ export type GenerateResult = {
   totalCount: number;
   push?: VoucherPushParams;
   vouchers: VoucherItem[];
+  // RADIUS partagé non entièrement provisionné : lot créé mais aucun ticket
+  // distribuable. `routers` = identités des routeurs à rallumer.
+  distributionBlock?: { reason: 'RADIUS_LINK_INCOMPLETE'; routers: string[] };
+  // RADIUS partagé partiellement provisionné : le lot EST créé et distribuable
+  // ici, mais d'autres routeurs du lien ne sont pas encore configurés pour le
+  // partage (roaming pas encore possible sur eux). Non bloquant.
+  distributionWarning?: { reason: 'RADIUS_LINK_PARTIAL'; routers: string[] };
 };
 
 export type CreateRouterPayload = {
@@ -1017,11 +1025,9 @@ async function refreshTokens(): Promise<AuthTokens | null | 'transient'> {
     return next;
   } catch (err) {
     // Réseau coupé, délai dépassé ou panne serveur : la session reste valable, on ne déconnecte pas.
-    if (isTransientError(err)) return 'transient';
-    const status = (err as AxiosError)?.response?.status;
-    if (status === 401 || status === 403) {
-      await clearAuthTokens(true);
-    }
+    const action = classifyRefreshError(err);
+    if (action === 'transient') return 'transient';
+    if (action === 'purge') await clearAuthTokens(true);
     return null;
   }
 }
@@ -1056,9 +1062,21 @@ apiClient.interceptors.response.use(
         refreshInFlight = null;
       });
       const refreshed = await refreshInFlight;
-      if (refreshed === 'transient') return Promise.reject(error);
-      if (!refreshed) {
-        if (isInitiator) await clearAuthTokens(true);
+      const outcome = interceptorRefreshOutcome(refreshed, isInitiator);
+      if (outcome !== 'retry' || !refreshed || refreshed === 'transient') {
+        if (outcome === 'purge-and-reject') await clearAuthTokens(true);
+        if (refreshed === 'transient') {
+          // Refresh TRANSITOIRE (serveur injoignable / 5xx, ex. redéploiement) :
+          // ne PAS propager le 401 brut, sinon le bootstrap le prend pour un rejet
+          // d'auth → faux logout. On rejette une erreur marquée transitoire pour
+          // que la session soit conservée + écran Réessayer.
+          return Promise.reject(
+            Object.assign(new Error('refresh_transient'), {
+              isTransient: true as const,
+              cause: error,
+            }),
+          );
+        }
         return Promise.reject(error);
       }
       original.headers = original.headers ?? {};
@@ -1089,9 +1107,18 @@ export type RouterLinkView = {
   slug: string;
   status: RouterLinkStatus;
   authMode: RouterLinkAuthMode;
+  /** Quota DATA partagé du lien, en Mo. Null = illimité. */
+  linkQuotaMb: number | null;
   createdAt: string;
   updatedAt: string;
   routers: RouterLinkMemberView[];
+};
+
+/** Conso partagée d'un lien. BigInt sérialisés en string par l'API. */
+export type RouterLinkUsage = {
+  usedBytes: string;
+  quotaBytes: string | null;
+  activeSessions: number;
 };
 
 export const api = {
@@ -1237,6 +1264,31 @@ export const api = {
         newPassword,
       });
     },
+    async verifyEmail(email: string, code: string): Promise<void> {
+      await apiClient.post('/auth/verify-email', { email, code });
+    },
+    /** Demande de changement d'e-mail : code envoyé à la nouvelle adresse. */
+    async requestEmailChange(
+      newEmail: string,
+      password: string,
+      totpCode?: string,
+    ): Promise<void> {
+      await apiClient.post('/auth/change-email/request', {
+        newEmail,
+        password,
+        ...(totpCode ? { totpCode } : {}),
+      });
+    },
+    async confirmEmailChange(code: string): Promise<{ changed: boolean; email: string }> {
+      const res = await apiClient.post<ApiEnvelope<{ changed: boolean; email: string }>>(
+        '/auth/change-email/confirm',
+        { code },
+      );
+      return unwrap(res);
+    },
+    async resendVerification(email: string): Promise<void> {
+      await apiClient.post('/auth/resend-verification', { email });
+    },
   },
 
   routerLinks: {
@@ -1252,10 +1304,31 @@ export const api = {
       name: string;
       authMode: RouterLinkAuthMode;
       routerIds: string[];
+      linkQuotaMb?: number | null;
     }): Promise<RouterLinkView> {
       const res = await apiClient.post<ApiEnvelope<RouterLinkView>>(
         '/router-links',
         payload,
+      );
+      return unwrap(res);
+    },
+    async usage(id: string): Promise<RouterLinkUsage> {
+      const res = await apiClient.get<ApiEnvelope<RouterLinkUsage>>(
+        `/router-links/${id}/usage`,
+      );
+      return unwrap(res);
+    },
+    async setQuota(id: string, linkQuotaMb: number | null): Promise<RouterLinkView> {
+      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
+        `/router-links/${id}/quota`,
+        { linkQuotaMb },
+      );
+      return unwrap(res);
+    },
+    async rename(id: string, name: string): Promise<RouterLinkView> {
+      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
+        `/router-links/${id}`,
+        { name },
       );
       return unwrap(res);
     },
@@ -1272,6 +1345,9 @@ export const api = {
       );
       return unwrap(res);
     },
+    async remove(id: string): Promise<void> {
+      await apiClient.delete(`/router-links/${id}`);
+    },
     async activate(id: string): Promise<{ total: number; ready: number }> {
       const res = await apiClient.post<ApiEnvelope<{ total: number; ready: number }>>(
         `/router-links/${id}/activate`,
@@ -1280,13 +1356,6 @@ export const api = {
     },
     async deactivate(id: string): Promise<void> {
       await apiClient.post(`/router-links/${id}/deactivate`);
-    },
-    async setAuthMode(id: string, authMode: RouterLinkAuthMode): Promise<RouterLinkView> {
-      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
-        `/router-links/${id}/auth-mode`,
-        { authMode },
-      );
-      return unwrap(res);
     },
   },
 
@@ -1346,12 +1415,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    async remoteSystemResource(id: string): Promise<Record<string, string>> {
-      const res = await apiClient.get<ApiEnvelope<Record<string, string>>>(
-        `/routers/${id}/remote/system-resource`,
-      );
-      return unwrap(res);
-    },
     async provisionRemote(
       id: string,
       servicePorts?: Partial<ServicePorts>,
@@ -1390,12 +1453,6 @@ export const api = {
     /** Ferme la fenêtre d'accès distant (et la session tunnel côté backend). */
     async closeAccess(id: string): Promise<void> {
       await apiClient.post<ApiEnvelope<unknown>>(`/routers/${id}/remote/close-access`);
-    },
-    async revokeRemote(id: string): Promise<{ revoked: boolean }> {
-      const res = await apiClient.post<ApiEnvelope<{ revoked: boolean }>>(
-        `/routers/${id}/remote/revoke`,
-      );
-      return unwrap(res);
     },
     async activateRemote(id: string): Promise<{ activated: boolean }> {
       const res = await apiClient.post<ApiEnvelope<{ activated: boolean }>>(
@@ -1453,12 +1510,6 @@ export const api = {
     async listInterfaces(id: string): Promise<RouterInterface[]> {
       const res = await apiClient.get<ApiEnvelope<RouterInterface[]>>(
         `/routers/${id}/hotspot/interfaces`,
-      );
-      return unwrap(res);
-    },
-    async listHotspotServers(id: string): Promise<HotspotServer[]> {
-      const res = await apiClient.get<ApiEnvelope<HotspotServer[]>>(
-        `/routers/${id}/hotspot/servers`,
       );
       return unwrap(res);
     },
@@ -1608,16 +1659,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    // Recherche unitaire par code — n'est pas soumise au plafond des 500
-    // derniers tickets de `listVouchers`, donc reste correcte pour un ticket
-    // ancien présenté au comptoir.
-    async lookupVoucher(id: string, code: string): Promise<VoucherLookupResult> {
-      const res = await apiClient.get<ApiEnvelope<VoucherLookupResult>>(
-        `/routers/${id}/vouchers/lookup`,
-        { params: { code } },
-      );
-      return unwrap(res);
-    },
     /** Recherche paginée (curseur) par préfixe de code ; ne renvoie jamais le mot de passe. */
     async searchVouchers(
       id: string,
@@ -1667,37 +1708,6 @@ export const api = {
         `/routers/${id}/vouchers/cleanup`,
       );
       return unwrap(res);
-    },
-    async uploadBatchPdf(
-      id: string,
-      batchId: string,
-      pdfUri: string,
-      fileName: string,
-    ): Promise<{ id: string; storagePath: string }> {
-      const form = new FormData();
-      form.append('file', {
-        uri: pdfUri,
-        type: 'application/pdf',
-        name: fileName,
-      } as unknown as Blob);
-      const res = await apiClient.post<ApiEnvelope<{ id: string; storagePath: string }>>(
-        `/routers/${id}/vouchers/batches/${batchId}/vault`,
-        form,
-        { headers: { 'Content-Type': 'multipart/form-data' } },
-      );
-      return unwrap(res);
-    },
-    async listBatchPdfs(
-      id: string,
-      batchId: string,
-    ): Promise<VaultEntry[]> {
-      const res = await apiClient.get<ApiEnvelope<VaultEntry[]>>(
-        `/routers/${id}/vouchers/batches/${batchId}/vault`,
-      );
-      return unwrap(res);
-    },
-    vaultDownloadUrl(vaultId: string): string {
-      return `${getApiBaseUrl()}/routers/vault/${vaultId}`;
     },
     async revokeVoucher(
       id: string,
@@ -2002,6 +2012,17 @@ export const api = {
       >(`/admin/users/${id}/status`, { status, ...(reason ? { reason } : {}) });
       return unwrap(res);
     },
+    /** Changement d'e-mail forcé (support) — dernier recours, motif obligatoire. */
+    async changeUserEmail(
+      id: string,
+      newEmail: string,
+      reason: string,
+    ): Promise<{ id: string; email: string; emailVerified: boolean }> {
+      const res = await apiClient.post<
+        ApiEnvelope<{ id: string; email: string; emailVerified: boolean }>
+      >(`/admin/users/${id}/change-email`, { newEmail, reason });
+      return unwrap(res);
+    },
     async invoices(
       params: { status?: string; cursor?: string; limit?: number } = {},
     ): Promise<Page<AdminInvoice>> {
@@ -2026,6 +2047,51 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<Page<AdminTenantRouter>>>(
         `/admin/tenants/${tenantId}/routers`,
         { params },
+      );
+      return unwrap(res);
+    },
+    /** Suppression DÉFINITIVE d'un compte client et de toutes ses données. */
+    async purgeTenant(id: string): Promise<{ purged: boolean }> {
+      const res = await apiClient.delete<ApiEnvelope<{ purged: boolean }>>(
+        `/admin/tenants/${id}`,
+      );
+      return unwrap(res);
+    },
+    /** Aperçu (dry-run) : lignes qui seraient supprimées par table, avant confirmation. */
+    async previewPurge(
+      id: string,
+    ): Promise<{ counts: Record<string, number>; total: number }> {
+      const res = await apiClient.get<
+        ApiEnvelope<{ counts: Record<string, number>; total: number }>
+      >(`/admin/tenants/${id}/purge-preview`);
+      return unwrap(res);
+    },
+    /** Programme une suppression définitive réversible (grace period J+X). */
+    async schedulePurge(
+      id: string,
+      days: number,
+    ): Promise<{ id: string; name: string; status: TenantStatus; purgeScheduledAt: string | null }> {
+      const res = await apiClient.post<
+        ApiEnvelope<{ id: string; name: string; status: TenantStatus; purgeScheduledAt: string | null }>
+      >(`/admin/tenants/${id}/schedule-purge`, { days });
+      return unwrap(res);
+    },
+    /** Annule une suppression planifiée (réintégration du compte). */
+    async cancelSchedulePurge(
+      id: string,
+    ): Promise<{ id: string; name: string; status: TenantStatus }> {
+      const res = await apiClient.delete<
+        ApiEnvelope<{ id: string; name: string; status: TenantStatus }>
+      >(`/admin/tenants/${id}/schedule-purge`);
+      return unwrap(res);
+    },
+    /** Suppression définitive d'un routeur d'un compte client. */
+    async removeTenantRouter(
+      tenantId: string,
+      routerId: string,
+    ): Promise<{ deleted: boolean }> {
+      const res = await apiClient.delete<ApiEnvelope<{ deleted: boolean }>>(
+        `/admin/tenants/${tenantId}/routers/${routerId}`,
       );
       return unwrap(res);
     },
@@ -2219,38 +2285,6 @@ export const api = {
     },
   },
 
-  accounting: {
-    async revenueByPeriod(months = 12): Promise<RevenueByPeriodItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RevenueByPeriodItem[]>>(
-        '/accounting/revenue/by-period',
-        { params: { months } },
-      );
-      return unwrap(res);
-    },
-    async revenueByRouter(from?: string, to?: string): Promise<RevenueByRouterItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RevenueByRouterItem[]>>(
-        '/accounting/revenue/by-router',
-        { params: { from, to } },
-      );
-      return unwrap(res);
-    },
-    async invoices(
-      page = 1,
-      limit = 20,
-    ): Promise<{ items: InvoiceItem[]; total: number; page: number; limit: number }> {
-      const res = await apiClient.get<
-        ApiEnvelope<{ items: InvoiceItem[]; total: number; page: number; limit: number }>
-      >('/accounting/invoices', { params: { page, limit } });
-      return unwrap(res);
-    },
-    async generateInvoice(periodStart: string, periodEnd: string): Promise<InvoiceItem> {
-      const res = await apiClient.post<ApiEnvelope<InvoiceItem>>(
-        '/accounting/invoices/generate',
-        { periodStart, periodEnd },
-      );
-      return unwrap(res);
-    },
-  },
   analytics: {
     async overview(filters: AnalyticsFilters): Promise<AnalyticsOverview> {
       const res = await apiClient.get<ApiEnvelope<AnalyticsOverview>>('/analytics/overview', {
@@ -2290,28 +2324,6 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<SessionStats>>('/analytics/sessions', {
         params: filters,
       });
-      return unwrap(res);
-    },
-    async forecast(params: { horizonDays?: number; routerId?: string; planId?: string }): Promise<ForecastOverview> {
-      const res = await apiClient.get<ApiEnvelope<ForecastOverview>>('/analytics/forecast', { params });
-      return unwrap(res);
-    },
-    async forecastTraffic(routerId?: string): Promise<ForecastTraffic> {
-      const res = await apiClient.get<ApiEnvelope<ForecastTraffic>>('/analytics/forecast/traffic', {
-        params: { routerId },
-      });
-      return unwrap(res);
-    },
-    async forecastRouters(): Promise<RouterForecastItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RouterForecastItem[]>>('/analytics/forecast/routers');
-      return unwrap(res);
-    },
-    async forecastPlans(): Promise<PlanForecastItem[]> {
-      const res = await apiClient.get<ApiEnvelope<PlanForecastItem[]>>('/analytics/forecast/plans');
-      return unwrap(res);
-    },
-    async insights(): Promise<BusinessInsight[]> {
-      const res = await apiClient.get<ApiEnvelope<BusinessInsight[]>>('/analytics/insights');
       return unwrap(res);
     },
   },
@@ -2447,6 +2459,8 @@ export type AppRelease = {
   minVersionCode: number;
   releaseNotes: string;
   fileSize: number;
+  /** Empreinte SHA-256 de l'APK (hex minuscule), calculée serveur. `null` si non disponible. */
+  sha256: string | null;
   publishedAt: string;
   isActive: boolean;
   isRequired: boolean;
@@ -2612,6 +2626,8 @@ export type AdminTenantDetail = {
   slug: string;
   status: TenantStatus;
   createdAt: string;
+  /** Échéance de suppression planifiée (grace period), null si aucune. */
+  purgeScheduledAt: string | null;
   subscription: {
     plan: SubscriptionPlan;
     status: string;

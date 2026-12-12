@@ -6,8 +6,10 @@ import {
   HttpCode,
   Patch,
   Post,
+  UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { EmailVerifiedGuard } from '../../common/guards/email-verified.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { AlwaysAllowed } from '../../common/decorators/always-allowed.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -19,7 +21,11 @@ import {
   acceptLegalSchema,
   appleOAuthSchema,
   changePasswordSchema,
+  confirmEmailChangeSchema,
+  type ConfirmEmailChangeDto,
   confirmPasswordResetSchema,
+  requestEmailChangeSchema,
+  type RequestEmailChangeDto,
   mfaCodeSchema,
   mfaDisableSchema,
   type MfaCodeDto,
@@ -30,8 +36,12 @@ import {
   refreshSchema,
   registerPushTokenSchema,
   requestPasswordResetSchema,
+  resendVerificationSchema,
+  type ResendVerificationDto,
   setPasswordSchema,
   signupSchema,
+  verifyEmailSchema,
+  type VerifyEmailDto,
   verifyPasswordSchema,
   type VerifyPasswordDto,
   updateNotificationsSchema,
@@ -122,6 +132,28 @@ export class AuthController {
     return this.auth.verifyPassword(user.userId, dto.password);
   }
 
+  /** Demande de changement d'e-mail : code envoyé à la nouvelle adresse. */
+  @Post('change-email/request')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  requestEmailChange(
+    @CurrentUser() user: TenantContext,
+    @Body(new ZodValidationPipe(requestEmailChangeSchema)) dto: RequestEmailChangeDto,
+  ) {
+    return this.auth.requestEmailChange(user.userId, dto);
+  }
+
+  /** Confirmation du changement d'e-mail via le code reçu sur la nouvelle adresse. */
+  @Post('change-email/confirm')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  confirmEmailChange(
+    @CurrentUser() user: TenantContext,
+    @Body(new ZodValidationPipe(confirmEmailChangeSchema)) dto: ConfirmEmailChangeDto,
+  ) {
+    return this.auth.confirmEmailChange(user.userId, dto);
+  }
+
   @Post('set-password')
   @HttpCode(200)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -150,6 +182,26 @@ export class AuthController {
     @Body(new ZodValidationPipe(confirmPasswordResetSchema)) dto: ConfirmPasswordResetDto,
   ) {
     return this.auth.confirmPasswordReset(dto);
+  }
+
+  @Public()
+  @Post('verify-email')
+  @HttpCode(200)
+  // Anti-brute-force du code de vérification : 10 tentatives / 15 min.
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  verifyEmail(@Body(new ZodValidationPipe(verifyEmailSchema)) dto: VerifyEmailDto) {
+    return this.auth.verifyEmail(dto);
+  }
+
+  @Public()
+  @Post('resend-verification')
+  @HttpCode(200)
+  // Anti-abus d'envoi d'e-mails : limite stricte 3 renvois / 15 min.
+  @Throttle({ default: { limit: 3, ttl: 900_000 } })
+  resendVerification(
+    @Body(new ZodValidationPipe(resendVerificationSchema)) dto: ResendVerificationDto,
+  ) {
+    return this.auth.resendEmailVerification(dto);
   }
 
   @Public()
@@ -244,6 +296,7 @@ export class AuthController {
 
   @Delete('me')
   @HttpCode(200)
+  @UseGuards(EmailVerifiedGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   deleteAccount(
     @CurrentUser() user: TenantContext,

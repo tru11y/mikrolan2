@@ -1,9 +1,4 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import {
-  BadRequestException,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
 import { AuditAction, VoucherStatus, SessionStatus, ManagementMode } from '@prisma/client';
 import { VoucherService } from './voucher.service';
 
@@ -44,6 +39,7 @@ function makePrisma() {
       count: jest.fn().mockResolvedValue(0),
     },
     auditLog: { create: jest.fn() },
+    routerLinkMember: { findMany: jest.fn().mockResolvedValue([]) },
     session: { deleteMany: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     voucherBatch: { findFirst: jest.fn(), delete: jest.fn() },
     $transaction: jest.fn((fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
@@ -217,6 +213,22 @@ describe('VoucherService', () => {
       await expect(
         service.lookupByCode('router-1', 'UNKNOWN'),
       ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('reconnait un code émis sur un routeur LIÉ (même lien RADIUS actif)', async () => {
+      const { service, prisma } = makeService();
+      // router-1 est membre d'un lien actif avec router-2 (tickets partagés).
+      prisma.routerLinkMember.findMany
+        .mockResolvedValueOnce([{ linkId: 'link-1' }]) // appartenance de router-1
+        .mockResolvedValueOnce([{ routerId: 'router-1' }, { routerId: 'router-2' }]); // membres du lien
+      prisma.voucher.findFirst.mockResolvedValue(VOUCHER_ROW);
+
+      await service.lookupByCode('router-1', 'ABCD1234');
+
+      // La recherche porte sur TOUS les routeurs du lien, pas le seul router-1.
+      expect(prisma.voucher.findFirst.mock.calls[0][0].where.routerId).toEqual({
+        in: ['router-1', 'router-2'],
+      });
     });
   });
 

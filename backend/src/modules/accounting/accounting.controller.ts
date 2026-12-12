@@ -3,10 +3,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import {
   Controller,
   Get,
-  HttpCode,
-  Post,
   Query,
-  Body,
 } from '@nestjs/common';
 import { AccountingService } from './accounting.service';
 
@@ -39,14 +36,5 @@ export class AccountingController {
       page ? Number(page) : 1,
       limit ? Math.min(Number(limit), 100) : 20,
     );
-  }
-
-  @Post('invoices/generate')
-  @Roles(UserRole.ADMIN)
-  @HttpCode(201)
-  generateInvoice(
-    @Body() body: { periodStart: string; periodEnd: string },
-  ) {
-    return this.accounting.generateInvoice(body.periodStart, body.periodEnd);
   }
 }
