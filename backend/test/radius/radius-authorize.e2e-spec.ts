@@ -253,7 +253,10 @@ async function seedScenario(
         allocatedPort: 31000 + (Date.now() % 20000) + peerSeq,
         serverPublicKey: 'srv',
         endpoint: 'vps:51820',
-        status: RemotePeerStatus.ACTIVE,
+        // resolveNas ne filtre pas le statut. REVOKED et non ACTIVE : la base e2e
+        // est partagée, et un peer ACTIVE sans handshake déclencherait l'alerte
+        // « WireGuard stale » d'une autre suite (ops-health).
+        status: RemotePeerStatus.REVOKED,
       },
     });
     return router;
