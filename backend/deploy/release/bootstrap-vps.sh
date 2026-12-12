@@ -22,6 +22,8 @@ INSTALL_DIR="${INSTALL_DIR:-/usr/local/lib/mikrolan-deploy}"
 DROPIN_DIR="${DROPIN_DIR:-/etc/systemd/system/$SERVICE.service.d}"
 SUDOERS_FILE="${SUDOERS_FILE:-/etc/sudoers.d/mikrolan-deploy}"
 DEPLOY_USER="${DEPLOY_USER:-}"
+# Exports RGPD (TENANT_EXPORT_DIR) : hors de $DATA_ROOT, donc à autoriser explicitement en écriture.
+EXPORT_DIR="${EXPORT_DIR:-/var/lib/mikrolan/exports}"
 
 run() {
   if [ "$apply" = "1" ]; then
@@ -62,7 +64,7 @@ cat > "$dropin" <<EOF
 WorkingDirectory=
 WorkingDirectory=$RELEASES_DIR/current
 ReadWritePaths=
-ReadWritePaths=$DATA_ROOT $RELEASES_DIR
+ReadWritePaths=$DATA_ROOT $RELEASES_DIR -$EXPORT_DIR
 EOF
 run mkdir -p "$DROPIN_DIR"
 run install -o root -g root -m 0644 "$dropin" "$DROPIN_DIR/release.conf"
