@@ -776,6 +776,30 @@ export type VoucherBatch = {
   plan: { name: string; priceXof: number };
 };
 
+export interface RouterImportPreview {
+  totalOnRouter: number;
+  importable: number;
+  alreadyInMikrolan: number;
+  alreadyUsed: number;
+  disabled: number;
+  invalid: number;
+  byPlan: { planId: string; planName: string; profile: string; count: number }[];
+  unmatchedProfiles: { profile: string; count: number; reason: 'NO_PLAN' | 'SEVERAL_PLANS' }[];
+}
+
+/** Ticket lu sur le routeur par le mobile (LAN), candidat à l'import. */
+export interface RouterImportLanItem {
+  mikrotikId: string;
+  name: string;
+  password: string;
+  profile: string;
+}
+
+export interface RouterImportResult extends RouterImportPreview {
+  imported: number;
+  batchIds: string[];
+}
+
 export type BatchDeletionPreview = {
   batchId: string | null;
   total: number;
@@ -1706,6 +1730,39 @@ export const api = {
     async cleanupVouchers(id: string): Promise<BulkDeletionResult> {
       const res = await apiClient.delete<ApiEnvelope<BulkDeletionResult>>(
         `/routers/${id}/vouchers/cleanup`,
+      );
+      return unwrap(res);
+    },
+    // Reprise des tickets déjà présents sur le routeur (lecture seule côté RouterOS).
+    async previewRouterImport(id: string): Promise<RouterImportPreview> {
+      const res = await apiClient.get<ApiEnvelope<RouterImportPreview>>(
+        `/routers/${id}/vouchers/import-preview`,
+      );
+      return unwrap(res);
+    },
+    async importRouterTickets(id: string): Promise<RouterImportResult> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportResult>>(
+        `/routers/${id}/vouchers/import`,
+      );
+      return unwrap(res);
+    },
+    async previewRouterImportLan(
+      id: string,
+      payload: { items: RouterImportLanItem[]; observedRouterIdentity?: string },
+    ): Promise<RouterImportPreview> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportPreview>>(
+        `/routers/${id}/vouchers/import-lan/preview`,
+        payload,
+      );
+      return unwrap(res);
+    },
+    async importRouterTicketsLan(
+      id: string,
+      payload: { items: RouterImportLanItem[]; observedRouterIdentity?: string },
+    ): Promise<RouterImportResult> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportResult>>(
+        `/routers/${id}/vouchers/import-lan`,
+        payload,
       );
       return unwrap(res);
     },
