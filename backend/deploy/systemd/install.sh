@@ -22,6 +22,8 @@ GROUPADD="${GROUPADD:-groupadd}"
 GETENT="${GETENT:-getent}"
 MKDIR="${MKDIR:-mkdir}"
 CHOWN="${CHOWN:-chown}"
+CHMOD="${CHMOD:-chmod}"
+EXPORT_DIR="${EXPORT_DIR:-/var/lib/mikrolan/exports}"
 
 log() { printf '%s [systemd-install] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 die() { log "ERREUR: $*" >&2; exit 1; }
@@ -53,6 +55,14 @@ if [ ! -d "$LOG_DIR" ]; then
   "$MKDIR" -p "$LOG_DIR"
 fi
 "$CHOWN" "$SERVICE_USER:$SERVICE_GROUP" "$LOG_DIR"
+
+# Répertoire des exports RGPD (TENANT_EXPORT_DIR), requis par ReadWritePaths de l'unit.
+if [ ! -d "$EXPORT_DIR" ]; then
+  log "création du répertoire d'exports RGPD : $EXPORT_DIR"
+  "$MKDIR" -p "$EXPORT_DIR"
+fi
+"$CHOWN" "$SERVICE_USER:$SERVICE_GROUP" "$EXPORT_DIR"
+"$CHMOD" 700 "$EXPORT_DIR"
 
 if [ -f "$DEST" ] && cmp -s "$SRC" "$DEST"; then
   log "unit déjà à jour : $DEST"
