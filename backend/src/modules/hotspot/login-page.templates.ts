@@ -1,6 +1,12 @@
+import { createHash } from 'node:crypto';
+
 /**
  * Pages de connexion du hotspot, servies par le routeur lui-même à un client
- * qui n'a pas encore internet : un seul fichier, aucune ressource externe.
+ * qui n'a pas encore internet : rien ne vient d'ailleurs que du routeur.
+ *
+ * La page tient en trois petits fichiers ASCII (HTML, style, script). Chacun
+ * reste sous la taille qu'un routeur sait relire par son API : après l'envoi,
+ * le serveur compare le contenu reçu octet pour octet (voir hotspot.ops.ts).
  *
  * Les `$(...)` sont des variables RouterOS, remplacées par le routeur à chaque
  * affichage. Les cinq modèles partagent la même structure et le même
@@ -154,13 +160,25 @@ return out}`;
 /**
  * Un ticket MikroLan se connecte avec son seul code (identifiant = mot de
  * passe). Le mode « identifiant + mot de passe » reste offert pour les comptes
- * créés à la main sur le routeur avant MikroLan.
+ * créés à la main sur le routeur avant MikroLan. `CHAP` est posé par la page :
+ * les variables RouterOS ne sont remplacées que dans le HTML.
  */
 const PAGE_JS = `var f=document.forms.login,m=document.getElementById('mode'),pw=document.getElementById('pw'),lu=document.getElementById('lu'),withPw=false;
 m.onclick=function(){withPw=!withPw;pw.hidden=!withPw;lu.textContent=withPw?'Identifiant':'Code du ticket';m.textContent=withPw?"J'ai un code de ticket":"J'ai un identifiant et un mot de passe"};
 f.onsubmit=function(){var u=f.username.value.replace(/^\\s+|\\s+$/g,''),p=withPw?f.password.value:u;f.username.value=u;
-$(if chap-id)p=md5('$(chap-id)'+p+'$(chap-challenge)');$(endif)
+if(CHAP)p=md5(CHAP[0]+p+CHAP[1]);
 f.password.value=p;return true};`;
+
+/** Réponse CHAP attendue par le hotspot quand il en propose une, sinon mot de passe en clair. */
+const CHAP_FROM_ROUTER = "$(if chap-id)['$(chap-id)','$(chap-challenge)']$(else)null$(endif)";
+
+/** Au-delà, un routeur RouterOS 6 ne rend plus le contenu d'un fichier par son API. */
+export const LOGIN_PAGE_FILE_MAX_BYTES = 3800;
+
+export interface LoginPageFile {
+  name: string;
+  content: string;
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -171,9 +189,14 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Hors ASCII en entités numériques : le fichier se relit à l'identique quel que soit l'encodage du routeur. */
+function asciiHtml(value: string): string {
+  return escapeHtml(value).replace(/[^\x20-\x7e]/gu, (ch) => `&#${ch.codePointAt(0)};`);
+}
+
 /** Texte libre de l'opérateur : `$` retiré, sinon RouterOS y lirait une variable. */
 function operatorText(value: string): string {
-  return escapeHtml(value.replace(/\$/g, '').trim());
+  return asciiHtml(value.replace(/\$/g, '').trim());
 }
 
 /** Seul un lien HTTPS bien formé devient un bouton : tout le reste est ignoré. */
@@ -186,28 +209,29 @@ function safePayUrl(payUrl: string | null): string | null {
     return null;
   }
   if (url.protocol !== 'https:' || payUrl.includes('$')) return null;
-  return escapeHtml(url.toString());
+  return asciiHtml(url.toString());
 }
 
-/**
- * Rend la page telle qu'un client la verrait sans erreur ni essai gratuit :
- * sert à l'aperçu, hors de tout routeur pour remplacer les variables.
- */
-export function simulateLoginPage(html: string): string {
-  return html
-    .replace(/\$\(if [^)]*\)[\s\S]*?\$\(endif\)/g, '')
-    .replace(/\$\([a-z-]+\)/g, '');
+/** Nom lié au contenu : un navigateur ne ressert jamais l'ancien style d'un autre modèle. */
+function hashedName(content: string, extension: 'css' | 'js'): string {
+  return `ml-${createHash('sha256').update(content).digest('hex').slice(0, 8)}.${extension}`;
 }
 
 export function loginPageLabel(template: LoginPageTemplateId): string {
   return SKINS[template].label;
 }
 
-export function renderLoginPage(options: LoginPageOptions): string {
+function build(options: LoginPageOptions, target: 'router' | 'preview'): LoginPageFile[] {
   const skin = SKINS[options.template];
   const vars = Object.entries(skin.vars)
     .map(([name, value]) => `--${name}:${value}`)
     .join(';');
+  const css = `:root{${vars}}\n${BASE_CSS}\n${skin.extraCss ?? ''}\n`;
+  const js = `${MD5_JS}\n${PAGE_JS}\n`;
+  const cssName = hashedName(css, 'css');
+  const jsName = hashedName(js, 'js');
+  const inline = target === 'preview';
+
   const name = operatorText(options.hotspotName) || 'WiFi';
   const payUrl = safePayUrl(options.payUrl);
   const payCard = payUrl
@@ -215,7 +239,7 @@ export function renderLoginPage(options: LoginPageOptions): string {
 <a class="btn pay" href="${payUrl}">Payer ici</a></div>`
     : '';
 
-  return `<!doctype html>
+  const html = `<!doctype html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
@@ -224,9 +248,7 @@ export function renderLoginPage(options: LoginPageOptions): string {
 <meta http-equiv="expires" content="-1">
 <meta name="theme-color" content="${skin.themeColor}">
 <title>${name}</title>
-<style>:root{${vars}}
-${BASE_CSS}
-${skin.extraCss ?? ''}</style>
+${inline ? `<style>${css}</style>` : `<link rel="stylesheet" href="${cssName}">`}
 </head>
 <body>
 <main>
@@ -249,11 +271,28 @@ $(if error)<div class="err" role="alert">$(error)</div>$(endif)
 ${payCard}
 $(if trial == 'yes')<div class="card"><a class="btn" href="$(link-login-only)?dst=$(link-orig-esc)&amp;username=T-$(mac-esc)">Essai gratuit</a></div>$(endif)
 </main>
-<script>
-${MD5_JS}
-${PAGE_JS}
-</script>
+<script>var CHAP=${inline ? 'null' : CHAP_FROM_ROUTER};</script>
+${inline ? `<script>${js}</script>` : `<script src="${jsName}"></script>`}
 </body>
 </html>
 `;
+  const page = { name: 'login.html', content: html };
+  return inline
+    ? [page]
+    : [{ name: cssName, content: css }, { name: jsName, content: js }, page];
+}
+
+/** Les fichiers à poser sur le routeur ; `login.html` vient en dernier, une fois ses dépendances en place. */
+export function renderLoginPage(options: LoginPageOptions): LoginPageFile[] {
+  return build(options, 'router');
+}
+
+/**
+ * La page en un seul document, telle qu'un client la verrait sans erreur ni
+ * essai gratuit : sert à l'aperçu, hors de tout routeur pour remplacer les variables.
+ */
+export function renderLoginPagePreview(options: LoginPageOptions): string {
+  return build(options, 'preview')[0].content
+    .replace(/\$\(if [^)]*\)[\s\S]*?\$\(endif\)/g, '')
+    .replace(/\$\([a-z-]+\)/g, '');
 }

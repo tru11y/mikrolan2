@@ -21,7 +21,8 @@ import {
   LOGIN_PAGE_TEMPLATES,
   loginPageLabel,
   renderLoginPage,
-  simulateLoginPage,
+  renderLoginPagePreview,
+  type LoginPageFile,
   type LoginPageTemplateId,
 } from './login-page.templates';
 
@@ -56,8 +57,8 @@ const TEMPLATES = LOGIN_PAGE_TEMPLATES.map((id) => ({ id, label: loginPageLabel(
 
 @Injectable()
 export class LoginPageService {
-  /** Pages rendues en attente de téléchargement par leur routeur, par jeton à usage unique. */
-  private readonly pending = new Map<string, { html: string; expiresAt: number }>();
+  /** Fichiers rendus en attente de téléchargement par leur routeur, par jeton éphémère. */
+  private readonly pending = new Map<string, { files: Map<string, string>; expiresAt: number }>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -87,13 +88,11 @@ export class LoginPageService {
     const { tenantId } = this.context();
     const router = await this.findRouter(tenantId, routerId);
     return {
-      html: simulateLoginPage(
-        renderLoginPage({
-          template: query.template,
-          hotspotName: query.title ?? router.tenant.name,
-          payUrl: this.payUrl(router.portalToken),
-        }),
-      ),
+      html: renderLoginPagePreview({
+        template: query.template,
+        hotspotName: query.title ?? router.tenant.name,
+        payUrl: this.payUrl(router.portalToken),
+      }),
     };
   }
 
@@ -113,8 +112,8 @@ export class LoginPageService {
 
     const title = dto.title ?? router.tenant.name;
     const payUrl = this.payUrl(router.portalToken);
-    const html = renderLoginPage({ template: dto.template, hotspotName: title, payUrl });
-    const token = this.hold(html);
+    const files = renderLoginPage({ template: dto.template, hotspotName: title, payUrl });
+    const token = this.hold(files);
     let deployed;
     try {
       deployed = await this.remote.run(
@@ -122,8 +121,10 @@ export class LoginPageService {
         (client) =>
           deployLoginPage(client, {
             serverName: dto.server,
-            url: `${baseUrl}/public/login-pages/${token}/login.html`,
-            expectedBytes: Buffer.byteLength(html, 'utf8'),
+            files: files.map((file) => ({
+              ...file,
+              url: `${baseUrl}/public/login-pages/${token}/${file.name}`,
+            })),
             walledGardenHosts: payUrl ? this.paymentHosts(baseUrl) : [],
           }),
         { timeoutMs: DEPLOY_TIMEOUT_MS },
@@ -192,20 +193,25 @@ export class LoginPageService {
     );
   }
 
-  /** Remet la page à son routeur, une seule fois. */
-  take(token: string): string | null {
+  /** Remet un fichier à son routeur, une seule fois. */
+  take(token: string, name: string): string | null {
     const entry = this.pending.get(token);
-    this.pending.delete(token);
-    return entry && entry.expiresAt > Date.now() ? entry.html : null;
+    if (!entry || entry.expiresAt <= Date.now()) return null;
+    const content = entry.files.get(name);
+    entry.files.delete(name);
+    return content ?? null;
   }
 
-  private hold(html: string): string {
+  private hold(files: LoginPageFile[]): string {
     const now = Date.now();
     for (const [key, entry] of this.pending) {
       if (entry.expiresAt <= now) this.pending.delete(key);
     }
     const token = randomBytes(24).toString('base64url');
-    this.pending.set(token, { html, expiresAt: now + PENDING_TTL_MS });
+    this.pending.set(token, {
+      files: new Map(files.map((file) => [file.name, file.content])),
+      expiresAt: now + PENDING_TTL_MS,
+    });
     return token;
   }
 

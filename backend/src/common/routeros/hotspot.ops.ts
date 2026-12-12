@@ -751,12 +751,22 @@ export const LOGIN_PAGE_DIR = 'mikrolan-login';
 const LOGIN_PAGE_GARDEN_COMMENT = 'mikrolan-pay';
 const DEFAULT_HTML_DIR = 'hotspot';
 
+/** Préfixe des fichiers annexes de la page (style, script), nommés d'après leur contenu. */
+const LOGIN_PAGE_ASSET_PREFIX = 'ml-';
+
+export interface LoginPageUpload {
+  /** Nom du fichier dans le dossier de pages. */
+  name: string;
+  /** Adresse HTTPS où le routeur le télécharge. */
+  url: string;
+  /** Contenu attendu : le fichier reçu doit lui être identique. */
+  content: string;
+}
+
 export interface DeployLoginPageOpts {
   serverName: string;
-  /** Adresse HTTPS où le routeur télécharge la page rendue. */
-  url: string;
-  /** Taille attendue du fichier, pour refuser un téléchargement tronqué. */
-  expectedBytes: number;
+  /** Fichiers de la page, dans l'ordre de pose : `login.html` en dernier. */
+  files: LoginPageUpload[];
   /** Hôtes que l'acheteur non connecté doit pouvoir joindre pour payer. */
   walledGardenHosts: string[];
 }
@@ -841,10 +851,49 @@ async function syncLoginPageGarden(c: RouterOsApiClient, hosts: string[]): Promi
 }
 
 /**
+ * Fait télécharger un fichier par le routeur puis le relit par l'API. Un
+ * routeur n'a pas de magasin d'autorités : le certificat du téléchargement ne
+ * peut pas être vérifié, donc c'est la relecture, sur le canal authentifié de
+ * l'API, qui prouve que le fichier posé est bien le nôtre.
+ */
+async function fetchVerified(
+  c: RouterOsApiClient,
+  directory: string,
+  file: LoginPageUpload,
+): Promise<void> {
+  const path = `${directory}/${file.name}`;
+  await c.command([
+    '/tool/fetch',
+    ...attrs({ url: file.url, mode: 'https', 'dst-path': path, 'check-certificate': 'no' }),
+  ]);
+  const rows = await c.command(['/file/print', '=.proplist=name,contents', `?name=${path}`]);
+  if (rows[0]?.contents !== file.content) {
+    throw new Error(`Login page file "${path}" does not match what was sent`);
+  }
+}
+
+/** Retire les styles et scripts d'anciennes publications, devenus inutiles. */
+async function removeStaleLoginPageAssets(
+  c: RouterOsApiClient,
+  directory: string,
+  keep: string[],
+): Promise<void> {
+  const prefix = `${directory}/${LOGIN_PAGE_ASSET_PREFIX}`;
+  const rows = await c.command(['/file/print', '=.proplist=.id,name']);
+  for (const row of rows) {
+    const id = idOf(row);
+    const name = row.name ?? '';
+    if (id && name.startsWith(prefix) && !keep.includes(name.slice(directory.length + 1))) {
+      await c.command(['/file/remove', `=.id=${id}`]);
+    }
+  }
+}
+
+/**
  * Met en service la page de connexion : le profil hotspot bascule sur notre
- * dossier, puis le routeur y télécharge `login.html`. Si le fichier n'arrive
- * pas entier, le profil revient aussitôt à son dossier précédent : un hotspot
- * ne reste jamais sur une page absente ou tronquée.
+ * dossier, puis le routeur y télécharge chaque fichier. Si l'un d'eux n'arrive
+ * pas identique à l'original, le profil revient aussitôt à son dossier
+ * précédent : un hotspot ne reste jamais sur une page absente ou altérée.
  */
 export async function deployLoginPage(
   c: RouterOsApiClient,
@@ -855,27 +904,22 @@ export async function deployLoginPage(
   const directory = alreadyOurs
     ? profile.htmlDirectory
     : loginPageDirectoryFor(profile.htmlDirectory);
-  const path = `${directory}/login.html`;
 
   // Bascule d'abord : RouterOS crée alors le dossier avec ses pages d'usine,
   // que seule `login.html` vient ensuite remplacer.
   if (!alreadyOurs) await setHtmlDirectory(c, profile.id, directory);
   try {
-    await c.command([
-      '/tool/fetch',
-      // Pas de magasin d'autorités sur un routeur : le certificat ne peut pas
-      // être vérifié, d'où le contrôle de taille après téléchargement.
-      ...attrs({ url: o.url, mode: 'https', 'dst-path': path, 'check-certificate': 'no' }),
-    ]);
-    const files = await c.command(['/file/print', '=.proplist=name,size', `?name=${path}`]);
-    if (Number.parseInt(files[0]?.size ?? '', 10) !== o.expectedBytes) {
-      throw new Error(`Login page not written to "${path}"`);
-    }
+    for (const file of o.files) await fetchVerified(c, directory, file);
   } catch (e) {
     if (!alreadyOurs) await setHtmlDirectory(c, profile.id, profile.htmlDirectory);
     throw e;
   }
 
+  await removeStaleLoginPageAssets(
+    c,
+    directory,
+    o.files.map((f) => f.name),
+  );
   await syncLoginPageGarden(c, o.walledGardenHosts);
   return { directory, previousDirectory: alreadyOurs ? null : profile.htmlDirectory };
 }
