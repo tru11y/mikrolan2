@@ -397,6 +397,9 @@ model Router {
   // Jeton public du portail de vente en ligne (null = portail fermé). Imprévisible :
   // c'est l'URL collée sur la page de login du hotspot.
   portalToken               String?                    @unique
+  // Page de connexion mikrolan en service sur le hotspot (null = page d'origine du routeur).
+  // Garde le dossier d'avant pour y revenir (voir hotspot/login-page.service.ts).
+  loginPage                 Json?
   remotePeer                RemotePeer?
   telemetry                 RouterTelemetry[]
   plans                     Plan[]

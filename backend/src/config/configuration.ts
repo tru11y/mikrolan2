@@ -106,6 +106,17 @@ const envSchema = z.object({
   // Origine HTTPS du portail public (page de paiement + retour après paiement).
   // Vide = vente en ligne indisponible.
   PORTAL_BASE_URL: z.string().default(''),
+  // Hôtes de paiement à ouvrir aux clients non connectés d'un hotspot, en plus
+  // du portail lui-même (séparés par des virgules).
+  PORTAL_WALLED_GARDEN_HOSTS: z
+    .string()
+    .default('')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
 
   // ─── SasPay (mobile money gateway — disabled if SASPAY_ENABLED=false) ──
   // En prod : sk_live_... + webhook secret partagé avec SasPay (dashboard >
