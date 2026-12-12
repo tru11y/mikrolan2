@@ -19,6 +19,7 @@ import { ClientEventDto, CreateRouterDto, UpdateRouterDto } from './dto/router.s
 import { TicketTemplateDto } from './dto/ticket-template.schemas';
 import { RouterLinkService, type RouterRemovalRadiusPlan } from '../radius/router-link.service';
 import { VAULT_DIR } from '../vouchers/ticket-vault.service';
+import { RouterGatewayService } from '../router-gateway/router-gateway.service';
 
 // credEncrypted n'est jamais renvoyé : `toPublic` le remplace par `hasCredentials`.
 const ROUTER_PUBLIC = {
@@ -42,6 +43,9 @@ const ROUTER_PUBLIC = {
 
 type RouterRow = Prisma.RouterGetPayload<{ select: typeof ROUTER_PUBLIC }>;
 
+// Espace de clés du verrou advisory du quota de routeurs (2e clé = hash du tenant).
+const ROUTER_QUOTA_LOCK_NS = 7_410_002;
+
 function toPublic(row: RouterRow) {
   const { credEncrypted, ...rest } = row;
   return { ...rest, hasCredentials: Boolean(credEncrypted) };
@@ -58,32 +62,26 @@ export class RoutersService {
     private readonly eventLog: EventLogService,
     private readonly tunnelRegistry: TunnelSessionRegistry,
     private readonly routerLinks: RouterLinkService,
+    private readonly gateway: RouterGatewayService,
   ) {}
-
-  // Remote (cloud + WireGuard) management requires a paid plan.
-  private async assertRemoteAllowed(mode?: ManagementMode): Promise<void> {
-    if (mode !== ManagementMode.REMOTE) return;
-    const tenantId = getTenantContext()?.tenantId;
-    if (!tenantId || !(await this.subscriptions.isRemoteAllowed(tenantId))) {
-      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.SUBSCRIPTION_TIER_INSUFFICIENT, 'La gestion à distance nécessite un abonnement payant actif.');
-    }
-  }
 
   // `routerLimit` was computed in the entitlement (subscriptions.service.ts)
   // and exposed to the app, but never enforced server-side — a tenant could
-  // create unlimited routers regardless of their tier. `null` = unlimited.
-  private async assertRouterLimit(tenantId: string): Promise<void> {
-    const entitlement = await this.subscriptions.getEntitlement(tenantId);
-    if (entitlement.routerLimit === null) return;
-    const count = await this.prisma.router.count({
+  // create unlimited routers regardless of their tier.
+  private async assertRouterLimit(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    routerLimit: number,
+  ): Promise<void> {
+    const count = await tx.router.count({
       where: { tenantId, deletedAt: null },
     });
-    if (count >= entitlement.routerLimit) {
+    if (count >= routerLimit) {
       throw new BusinessException(
         HttpStatus.FORBIDDEN,
         ErrorCode.ROUTER_LIMIT_REACHED,
-        `Votre formule autorise ${entitlement.routerLimit} routeur${entitlement.routerLimit > 1 ? 's' : ''}. Passez à une formule supérieure pour en ajouter.`,
-        { limit: entitlement.routerLimit, used: count },
+        `Votre formule autorise ${routerLimit} routeur${routerLimit > 1 ? 's' : ''}. Passez à une formule supérieure pour en ajouter.`,
+        { limit: routerLimit, used: count },
       );
     }
   }
@@ -93,7 +91,7 @@ export class RoutersService {
       {
         action: AuditAction.CREATE,
         entityType: 'Router',
-        metadata: { identity: dto.identity, mode: dto.mode ?? 'LOCAL' },
+        metadata: { identity: dto.identity, mode: ManagementMode.LOCAL },
       },
       () => this.createRouter(dto),
       (router) => ({ entityId: router.id }),
@@ -101,37 +99,37 @@ export class RoutersService {
   }
 
   private async createRouter(dto: CreateRouterDto) {
-    await this.assertRemoteAllowed(dto.mode);
     const tenantId = getTenantContext()?.tenantId;
-    if (tenantId) await this.assertRouterLimit(tenantId);
+    if (!tenantId) {
+      throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.TENANT_CONTEXT_MISSING, 'Contexte tenant manquant');
+    }
+    const { routerLimit } = await this.subscriptions.getEntitlement(tenantId);
     const credEncrypted = dto.credentials
       ? this.crypto.encrypt(JSON.stringify(dto.credentials))
       : null;
 
-    // If a soft-deleted router with the same identity exists, hard-delete it
-    // and all its data so the new one goes through the full onboarding process.
-    // Filtered explicitly by tenantId rather than relying solely on the Prisma
-    // middleware, which is skipped for SUPER_ADMIN — without this a platform
-    // admin creating a router could hard-delete another tenant's data.
-    const soft = await this.prisma.router.findFirst({
-      where: { identity: dto.identity, tenantId, deletedAt: { not: null } },
-      select: { id: true },
-    });
-    if (soft) {
-      await this.hardCleanup(soft.id);
-    }
-
     try {
-      const created = await this.prisma.router.create({
-        data: {
-          identity: dto.identity,
-          alias: dto.alias,
-          model: dto.model,
-          localAddress: dto.localAddress,
-          mode: dto.mode,
-          credEncrypted: credEncrypted ?? undefined,
-        } as Prisma.RouterCreateInput,
-        select: ROUTER_PUBLIC,
+      const created = await this.prisma.$transaction(async (tx) => {
+        if (routerLimit !== null) {
+          // Verrou par tenant jusqu'au COMMIT : deux créations simultanées ne
+          // peuvent plus compter le même total et dépasser la formule.
+          await tx.$executeRaw(
+            Prisma.sql`SELECT pg_advisory_xact_lock(${ROUTER_QUOTA_LOCK_NS}::int, hashtext(${tenantId}))`,
+          );
+          await this.assertRouterLimit(tx, tenantId, routerLimit);
+        }
+        // `dto.mode` est ignoré : un routeur naît LOCAL, seul le provisionnement
+        // de l'accès distant (activate/revoke) le fait passer en REMOTE.
+        return tx.router.create({
+          data: {
+            identity: dto.identity,
+            alias: dto.alias,
+            model: dto.model,
+            localAddress: dto.localAddress,
+            credEncrypted: credEncrypted ?? undefined,
+          } as Prisma.RouterCreateInput,
+          select: ROUTER_PUBLIC,
+        });
       });
       return toPublic(created);
     } catch (e) {
@@ -191,13 +189,13 @@ export class RoutersService {
 
   async update(id: string, dto: UpdateRouterDto) {
     await this.findOne(id); // ownership + existence (404 if cross-tenant)
-    await this.assertRemoteAllowed(dto.mode);
 
     const data: Prisma.RouterUpdateInput = {};
     if (dto.alias !== undefined) data.alias = dto.alias;
     if (dto.model !== undefined) data.model = dto.model;
     if (dto.localAddress !== undefined) data.localAddress = dto.localAddress;
-    if (dto.mode !== undefined) data.mode = dto.mode;
+    // `dto.mode` ignoré (cf. createRouter) : le basculer ici désynchroniserait le
+    // routeur de son RemotePeer et retirerait son NAS de clients.conf.
     if (dto.credentials !== undefined) {
       data.credEncrypted = dto.credentials
         ? this.crypto.encrypt(JSON.stringify(dto.credentials))
@@ -316,9 +314,9 @@ export class RoutersService {
   }
 
   /**
-   * Full hard delete: every DB row tied to this router, then its WG peer + DNAT,
-   * its archived ticket PDFs and its RADIUS NAS entry. Shared by remove() and
-   * create() (stale soft-deleted cleanup).
+   * Full hard delete: every DB row tied to this router, then its live-cache
+   * entry, its WG peer + DNAT, its archived ticket PDFs and its RADIUS NAS entry. Shared by remove() and
+   * removeForAdmin().
    *
    * La base est validée AVANT tout effet système : si la transaction échoue, le
    * routeur garde son tunnel et reste entièrement fonctionnel. Après le commit,
@@ -361,6 +359,7 @@ export class RoutersService {
       return vaults.map((v) => v.storagePath);
     });
 
+    this.gateway.forget(routerId);
     if (peer) await this.teardownPeerWireguard(peer);
     await this.removeVaultFiles(routerId, vaultPaths);
     if (radiusPlan) await this.syncRadius(routerId, radiusPlan);

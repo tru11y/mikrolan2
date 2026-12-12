@@ -9,6 +9,7 @@ import { getTenantContext } from '../../common/context/tenant-context';
 import { RoutersService } from './routers.service';
 import { RoutersController } from './routers.controller';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { createRouterSchema, updateRouterSchema } from './dto/router.schemas';
 
 jest.mock('node:fs/promises', () => ({
   ...jest.requireActual('node:fs/promises'),
@@ -24,7 +25,7 @@ jest.mock('../../common/context/tenant-context', () => ({
 }));
 
 function makePrisma() {
-  return {
+  const prisma = {
     router: {
       create: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
@@ -38,20 +39,25 @@ function makePrisma() {
     voucher: { deleteMany: jest.fn() },
     session: { deleteMany: jest.fn() },
     auditLog: { create: jest.fn(), deleteMany: jest.fn() },
-    $transaction: jest.fn((fn: (tx: unknown) => Promise<void>) =>
-      fn({
-        session: { deleteMany: jest.fn() },
-        voucher: { deleteMany: jest.fn() },
-        voucherBatch: { deleteMany: jest.fn() },
-        plan: { deleteMany: jest.fn() },
-        notification: { deleteMany: jest.fn() },
-        routerTelemetry: { deleteMany: jest.fn() },
-        remotePeer: { deleteMany: jest.fn(), delete: jest.fn() },
-        auditLog: { deleteMany: jest.fn() },
-        router: { delete: jest.fn() },
-      }),
-    ),
-  } as unknown;
+    $executeRaw: jest.fn().mockResolvedValue(1),
+    $transaction: jest.fn(),
+  };
+  // Le tx de création délègue aux mocks racine (count/create/$executeRaw).
+  prisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+    fn({
+      $executeRaw: prisma.$executeRaw,
+      session: { deleteMany: jest.fn() },
+      voucher: { deleteMany: jest.fn() },
+      voucherBatch: { deleteMany: jest.fn() },
+      plan: { deleteMany: jest.fn() },
+      notification: { deleteMany: jest.fn() },
+      routerTelemetry: { deleteMany: jest.fn() },
+      remotePeer: { deleteMany: jest.fn(), delete: jest.fn() },
+      auditLog: { deleteMany: jest.fn() },
+      router: { create: prisma.router.create, count: prisma.router.count, delete: jest.fn() },
+    }),
+  );
+  return prisma as unknown;
 }
 
 function makeCrypto() {
@@ -80,8 +86,10 @@ function makeService() {
     detachRouterBeforeRemoval: jest.fn().mockResolvedValue({ needsSync: false, activeLinkIds: [] }),
     syncAfterRouterRemoval: jest.fn().mockResolvedValue(undefined),
   } as any;
+  const gateway = { forget: jest.fn() } as any;
   return {
-    service: new RoutersService(prisma, crypto, subs, wg, eventLog as any, tunnelRegistry, routerLinks),
+    service: new RoutersService(prisma, crypto, subs, wg, eventLog as any, tunnelRegistry, routerLinks, gateway),
+    gateway,
     routerLinks,
     prisma,
     subs,
@@ -197,17 +205,94 @@ describe('RoutersService', () => {
       ).rejects.toThrow(HttpException);
     });
 
-    it('blocks REMOTE mode without PRO subscription', async () => {
-      const { service, subs } = makeService();
-      subs.isRemoteAllowed.mockResolvedValue(false);
+    it('non-régression : le quota est compté sous verrou advisory du tenant, dans la transaction', async () => {
+      const { service, prisma, subs } = makeService();
+      subs.getEntitlement.mockResolvedValue({ routerLimit: 3 });
+      prisma.router.create.mockResolvedValue(ROUTER);
+      const order: string[] = [];
+      prisma.$executeRaw.mockImplementation(async () => { order.push('lock'); return 1; });
+      prisma.router.count.mockImplementation(async () => { order.push('count'); return 2; });
+      prisma.router.create.mockImplementation(async () => { order.push('create'); return ROUTER; });
 
-      await expect(
-        service.create({
-          identity: 'Remote-01',
-          localAddress: '10.0.0.1',
-          mode: ManagementMode.REMOTE,
-        }),
-      ).rejects.toMatchObject({ status: 403 });
+      await service.create({ identity: 'New', localAddress: '192.168.88.2' });
+
+      const sql = prisma.$executeRaw.mock.calls[0][0] as Prisma.Sql;
+      expect(sql.strings.join('')).toContain('pg_advisory_xact_lock');
+      expect(sql.values).toContain('tenant-1');
+      expect(order).toEqual(['lock', 'count', 'create']);
+    });
+
+    it('non-régression : deux créations simultanées ne dépassent pas la formule', async () => {
+      const { service, prisma, subs } = makeService();
+      subs.getEntitlement.mockResolvedValue({ routerLimit: 1 });
+      // Base simulée : le verrou advisory sérialise les transactions jusqu'au commit.
+      const rows: string[] = [];
+      let lockTail: Promise<void> = Promise.resolve();
+      prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
+        let release = () => {};
+        const tx = {
+          $executeRaw: async () => {
+            const previous = lockTail;
+            lockTail = new Promise<void>((r) => { release = r; });
+            await previous;
+            return 1;
+          },
+          router: {
+            count: async () => { await new Promise((r) => setImmediate(r)); return rows.length; },
+            create: async ({ data }: { data: { identity: string } }) => { rows.push(data.identity); return { ...ROUTER, identity: data.identity }; },
+          },
+        };
+        try {
+          return await fn(tx);
+        } finally {
+          release();
+        }
+      });
+
+      const results = await Promise.allSettled([
+        service.create({ identity: 'A' }),
+        service.create({ identity: 'B' }),
+      ]);
+
+      expect(rows).toHaveLength(1);
+      expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    });
+
+    it('formule illimitée → pas de verrou ni de comptage', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.create.mockResolvedValue(ROUTER);
+
+      await service.create({ identity: 'New' });
+
+      expect(prisma.$executeRaw).not.toHaveBeenCalled();
+      expect(prisma.router.count).not.toHaveBeenCalled();
+    });
+
+    it('non-régression : sans tenant → 400, aucune lecture ni création', async () => {
+      (getTenantContext as jest.Mock).mockReturnValueOnce({ tenantId: undefined, userId: 'sa', role: 'SUPER_ADMIN' });
+      const { service, prisma } = makeService();
+
+      await expect(service.create({ identity: 'New' })).rejects.toMatchObject({ status: 400 });
+      expect(prisma.router.findFirst).not.toHaveBeenCalled();
+      expect(prisma.router.create).not.toHaveBeenCalled();
+    });
+
+    it('non-régression : mode REMOTE demandé à la création → ignoré, routeur LOCAL, pas de 400', async () => {
+      const { service, prisma, subs } = makeService();
+      subs.isRemoteAllowed.mockResolvedValue(false);
+      prisma.router.create.mockResolvedValue(ROUTER);
+
+      await service.create({ identity: 'Remote-01', localAddress: '10.0.0.1', mode: ManagementMode.REMOTE });
+
+      expect('mode' in prisma.router.create.mock.calls[0][0].data).toBe(false);
+    });
+  });
+
+  describe('createRouterSchema / updateRouterSchema — compat clients', () => {
+    it('accepte encore `mode` (anciennes APK, console web)', () => {
+      expect(createRouterSchema.safeParse({ identity: 'R1', mode: 'LOCAL' }).success).toBe(true);
+      expect(createRouterSchema.safeParse({ identity: 'R1', mode: 'REMOTE' }).success).toBe(true);
+      expect(updateRouterSchema.safeParse({ mode: 'REMOTE' }).success).toBe(true);
     });
   });
 
@@ -225,6 +310,19 @@ describe('RoutersService', () => {
       await service.update('r1', { alias: 'New Alias' });
       expect(prisma.router.update).toHaveBeenCalled();
     });
+
+    it.each([ManagementMode.REMOTE, ManagementMode.LOCAL])(
+      'non-régression : mode %s envoyé par le tenant → ignoré (piloté par l’accès distant)',
+      async (mode) => {
+        const { service, prisma } = makeService();
+        prisma.router.findFirst.mockResolvedValue(ROUTER);
+        prisma.router.update.mockResolvedValue({});
+
+        await service.update('r1', { alias: 'A', mode });
+
+        expect('mode' in prisma.router.update.mock.calls[0][0].data).toBe(false);
+      },
+    );
   });
 
   describe('remove', () => {
@@ -311,8 +409,25 @@ describe('RoutersService', () => {
       expect(order).toEqual(['commit', 'closeByPeer', 'removePeer']);
     });
 
+    it('non-régression : libère l’entrée du cache live après le commit', async () => {
+      const { service, prisma, gateway } = makeService();
+      prisma.router.findFirst.mockResolvedValue(ROUTER);
+      const order: string[] = [];
+      prisma.$transaction.mockImplementation(async (fn: any) => {
+        const result = await fn(makeTx([]));
+        order.push('commit');
+        return result;
+      });
+      gateway.forget.mockImplementation(() => { order.push('forget'); });
+
+      await service.remove('r1');
+
+      expect(gateway.forget).toHaveBeenCalledWith('r1');
+      expect(order).toEqual(['commit', 'forget']);
+    });
+
     it('non-régression : transaction en échec → tunnel intact, aucun effet système', async () => {
-      const { service, prisma, wg, tunnelRegistry, routerLinks } = makeService();
+      const { service, prisma, wg, tunnelRegistry, routerLinks, gateway } = makeService();
       prisma.router.findFirst.mockResolvedValue(ROUTER);
       prisma.remotePeer.findFirst.mockResolvedValue(PEER);
       prisma.$transaction.mockImplementation(async (fn: any) => fn(makeTx([], { failOn: 'voucher' })));
@@ -323,6 +438,7 @@ describe('RoutersService', () => {
       expect(wg.removePeer).not.toHaveBeenCalled();
       expect(wg.removeDnat).not.toHaveBeenCalled();
       expect(routerLinks.syncAfterRouterRemoval).not.toHaveBeenCalled();
+      expect(gateway.forget).not.toHaveBeenCalled();
     });
 
     it('non-régression : démonte le RADIUS (appareil avant, clients.conf après le commit)', async () => {
