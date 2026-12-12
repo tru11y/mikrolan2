@@ -3,6 +3,8 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { rm } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { EventLogService, describeFailure } from '../events/event-log.service';
@@ -15,6 +17,8 @@ import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { WireGuardService } from '../../common/wireguard/wireguard.service';
 import { ClientEventDto, CreateRouterDto, UpdateRouterDto } from './dto/router.schemas';
 import { TicketTemplateDto } from './dto/ticket-template.schemas';
+import { RouterLinkService, type RouterRemovalRadiusPlan } from '../radius/router-link.service';
+import { VAULT_DIR } from '../vouchers/ticket-vault.service';
 
 // credEncrypted n'est jamais renvoyé : `toPublic` le remplace par `hasCredentials`.
 const ROUTER_PUBLIC = {
@@ -53,6 +57,7 @@ export class RoutersService {
     private readonly wg: WireGuardService,
     private readonly eventLog: EventLogService,
     private readonly tunnelRegistry: TunnelSessionRegistry,
+    private readonly routerLinks: RouterLinkService,
   ) {}
 
   // Remote (cloud + WireGuard) management requires a paid plan.
@@ -311,22 +316,40 @@ export class RoutersService {
   }
 
   /**
-   * Full hard delete: WG peer + DNAT iptables + every DB row tied to this
-   * router. Shared by remove() and create() (stale soft-deleted cleanup).
+   * Full hard delete: every DB row tied to this router, then its WG peer + DNAT,
+   * its archived ticket PDFs and its RADIUS NAS entry. Shared by remove() and
+   * create() (stale soft-deleted cleanup).
+   *
+   * La base est validée AVANT tout effet système : si la transaction échoue, le
+   * routeur garde son tunnel et reste entièrement fonctionnel. Après le commit,
+   * les nettoyages sont best-effort (le reconciler WireGuard élague un peer resté
+   * sur l'interface). Seule exception : use-radius est coupé sur l'appareil
+   * avant, car il faut encore le tunnel et les identifiants pour le joindre.
    */
   private async hardCleanup(routerId: string): Promise<void> {
     const peer = await this.prisma.remotePeer.findFirst({
       where: { routerId },
     });
-    if (peer) await this.teardownPeerWireguard(peer);
+    const radiusPlan = await this.detachRadius(routerId);
 
-    await this.prisma.$transaction(async (tx) => {
+    const vaultPaths = await this.prisma.$transaction(async (tx) => {
       // FK RESTRICT : ces enfants référencent routerId et bloqueraient le
       // delete du routeur ou de son peer s'ils subsistaient.
       await tx.routerLinkMember.deleteMany({ where: { routerId } });
       await tx.ticketVerifierAssignment.deleteMany({ where: { routerId } });
-      await tx.session.deleteMany({ where: { routerId } });
+      // Un voucher de lien émis ici peut avoir ouvert des sessions sur un AUTRE
+      // routeur du lien : elles référencent le voucher (FK RESTRICT) et doivent
+      // partir avec lui.
+      await tx.session.deleteMany({
+        where: { OR: [{ routerId }, { voucher: { routerId } }] },
+      });
       await tx.voucher.deleteMany({ where: { routerId } });
+      // FK RESTRICT : les PDF archivés référencent leur lot.
+      const vaults = await tx.ticketVault.findMany({
+        where: { batch: { routerId } },
+        select: { storagePath: true },
+      });
+      await tx.ticketVault.deleteMany({ where: { batch: { routerId } } });
       await tx.voucherBatch.deleteMany({ where: { routerId } });
       await tx.plan.deleteMany({ where: { routerId } });
       await tx.notification.deleteMany({ where: { routerId } });
@@ -335,6 +358,43 @@ export class RoutersService {
       if (peer) await tx.remoteTunnelSession.deleteMany({ where: { peerId: peer.id } });
       if (peer) await tx.remotePeer.delete({ where: { id: peer.id } });
       await tx.router.delete({ where: { id: routerId } });
+      return vaults.map((v) => v.storagePath);
     });
+
+    if (peer) await this.teardownPeerWireguard(peer);
+    await this.removeVaultFiles(routerId, vaultPaths);
+    if (radiusPlan) await this.syncRadius(routerId, radiusPlan);
+  }
+
+  private async detachRadius(routerId: string): Promise<RouterRemovalRadiusPlan | null> {
+    try {
+      return await this.routerLinks.detachRouterBeforeRemoval(routerId);
+    } catch (err) {
+      this.logger.warn(`RADIUS detach failed for router ${routerId} (proceeding): ${err instanceof Error ? err.message : err}`);
+      // Dans le doute, on resynchronise clients.conf après la suppression.
+      return { needsSync: true, activeLinkIds: [] };
+    }
+  }
+
+  private async syncRadius(routerId: string, plan: RouterRemovalRadiusPlan): Promise<void> {
+    try {
+      await this.routerLinks.syncAfterRouterRemoval(plan);
+    } catch (err) {
+      this.logger.warn(`RADIUS sync failed after removing router ${routerId}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  /** Supprime les PDF archivés du routeur. Best-effort, jamais hors du coffre. */
+  private async removeVaultFiles(routerId: string, storagePaths: string[]): Promise<void> {
+    const vaultRoot = resolve(process.cwd(), VAULT_DIR) + sep;
+    for (const storagePath of storagePaths) {
+      const absPath = resolve(process.cwd(), storagePath);
+      if (!absPath.startsWith(vaultRoot)) continue;
+      try {
+        await rm(absPath, { force: true });
+      } catch (err) {
+        this.logger.warn(`Vault file cleanup failed for router ${routerId}: ${err instanceof Error ? err.message : err}`);
+      }
+    }
   }
 }
