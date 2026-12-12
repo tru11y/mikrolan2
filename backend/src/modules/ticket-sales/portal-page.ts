@@ -39,6 +39,9 @@ function xof(n){return String(n).replace(/\\B(?=(\\d{3})+$)/g,' ')+' F'}
 function api(m,p,b,k){var h={'Accept':'application/json'};if(b)h['Content-Type']='application/json';if(k)h['Idempotency-Key']=k;
 return fetch('../public/'+p,{method:m,headers:h,body:b?JSON.stringify(b):undefined,cache:'no-store'}).then(function(r){return r.json().catch(function(){return{}}).then(function(j){return{ok:r.ok,status:r.status,body:j}})})}`;
 
+// Une coupure réseau ne dit pas si la commande est partie : la clé d'idempotence
+// est alors conservée, pour qu'un nouvel appui retrouve la même commande au lieu
+// d'en payer une seconde. Elle ne change qu'après une réponse nette du serveur.
 const PORTAL_JS = `var D=JSON.parse($('data').textContent),key=uuid(),busy=false;
 function uuid(){var b=new Uint8Array(16);crypto.getRandomValues(b);b[6]=b[6]&15|64;b[8]=b[8]&63|128;var s='';for(var i=0;i<16;i++){s+=(b[i]+256).toString(16).slice(1);if(i==3||i==5||i==7||i==9)s+='-'}return s}
 function dur(m){if(m%1440==0)return m/1440+(m==1440?' jour':' jours');if(m%60==0)return m/60+(m==60?' heure':' heures');return m+' min'}
@@ -49,7 +52,7 @@ function plan(){var id=val('plan');for(var i=0;i<D.plans.length;i++)if(D.plans[i
 function direct(){var m=val('method');return m=='mtn'||m=='moov'}
 function digits(){return $('phone').value.replace(/\\D/g,'').replace(/^225/,'')}
 function sync(){var p=plan();show('phonebox',direct());$('pay').textContent=busy?'Préparation du paiement…':'Payer '+(p?xof(p.priceXof):'');$('pay').disabled=busy||!p}
-function fail(t){$('error').textContent=t;show('error',true);busy=false;key=uuid();sync()}
+function fail(t,keep){$('error').textContent=t;show('error',true);busy=false;if(!keep)key=uuid();sync()}
 var NAMES={wave:'Wave',orange:'Orange Money',mtn:'MTN MoMo',moov:'Moov Money',djamo:'Djamo'};
 if(!D.plans.length){show('empty',true)}else{
 D.plans.forEach(function(p,i){$('plans').appendChild(opt('plan',p.id,p.name+' · '+dur(p.durationMinutes)+(p.dataLimitMb?' · '+vol(p.dataLimitMb):''),xof(p.priceXof),i==0))});
@@ -63,18 +66,19 @@ busy=true;sync();
 api('POST','portal/'+D.token+'/orders',body,key).then(function(r){
 if(!r.ok)return fail(r.status==503?'Paiement en ligne momentanément indisponible.':r.status==429?'Trop de demandes. Patientez une minute.':'Le paiement n\\'a pas pu démarrer. Réessayez.');
 location.href=direct()||!r.body.paymentUrl?'../o/'+r.body.orderToken:r.body.paymentUrl
-}).catch(function(){fail('Connexion interrompue. Réessayez.')})})}`;
+}).catch(function(){fail('Connexion interrompue. Réessayez.',true)})})}`;
 
 const ORDER_JS = `var D=JSON.parse($('data').textContent),o=D.order,t0=Date.now(),timer;
 function left(){var m=Math.ceil((new Date(o.expiresAt)-Date.now())/60000);return m>0?'Expire dans '+m+' min':''}
 function render(){
 $('sub').textContent=o.tenantName+' · '+o.planName+' · '+xof(o.amountXof);
-var s=o.status;['pending','paid','ready','failed'].forEach(function(i){show(i,false)});
+var s=o.status;['pending','paid','ready','gone','failed'].forEach(function(i){show(i,false)});
 if(s=='PENDING'){show('pending',true);$('left').textContent=left();if(o.paymentUrl){$('payurl').href=o.paymentUrl;show('payurl',true)}}
 else if(s=='PAID'){show('paid',true);$('slow').hidden=Date.now()-t0<120000}
 else if(s=='FULFILLED'&&o.ticket){show('ready',true);$('code').textContent=o.ticket.code;var d=o.ticket.password&&o.ticket.password!=o.ticket.code;$('pwd').hidden=!d;if(d)$('pwd').textContent='Mot de passe : '+o.ticket.password}
+else if(s=='FULFILLED'){show('gone',true)}
 else{show('failed',true);if(o.portalToken)$('retry').href='../p/'+o.portalToken;else show('retry',false)}}
-function poll(){if(o.status!='PENDING'&&o.status!='PAID'&&!(o.status=='FULFILLED'&&!o.ticket))return;
+function poll(){if(o.status!='PENDING'&&o.status!='PAID')return;
 timer=setTimeout(function(){api('GET','orders/'+D.token).then(function(r){if(r.ok)o=r.body;render();poll()}).catch(poll)},Date.now()-t0<120000?4000:10000)}
 $('copy').addEventListener('click',function(){var c=$('code').textContent,b=$('copy');function done(){b.textContent='Code copié'}
 if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(c).then(done,function(){});
@@ -150,6 +154,8 @@ export function orderPage(nonce: string, token: string, order: object): string {
 <div class="code" id="code"></div><p id="pwd" class="muted" hidden></p>
 <button id="copy" class="btn ghost" type="button">Copier le code</button>
 <p class="muted">Saisissez ce code sur la page de connexion du WiFi. Il reste affiché sur cette page.</p></div>
+<div id="gone" class="card" hidden><h2>Ticket déjà remis</h2>
+<p class="muted">Ce ticket a été livré et n'est plus affiché ici. En cas de souci, montrez cette page au gérant.</p></div>
 <div id="failed" class="card" hidden><div class="icon err" aria-hidden="true">✕</div><h2>Paiement non abouti</h2>
 <p class="muted">Si un montant a été débité, montrez cette page au gérant.</p>
 <a id="retry" class="btn">Réessayer</a></div>

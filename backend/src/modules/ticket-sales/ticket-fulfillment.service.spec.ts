@@ -62,11 +62,81 @@ describe('TicketFulfillmentService', () => {
       expect(updates()[0]).toMatchObject({
         where: {
           id: 'order-1',
-          status: { in: [TicketOrderStatus.PENDING, TicketOrderStatus.EXPIRED] },
+          status: {
+            in: [TicketOrderStatus.PENDING, TicketOrderStatus.EXPIRED, TicketOrderStatus.FAILED],
+          },
         },
-        data: { status: TicketOrderStatus.PAID },
+        data: { status: TicketOrderStatus.PAID, providerPaymentId: 'pr-1' },
       });
       expect(vouchers.generate).toHaveBeenCalledTimes(1);
+    });
+
+    it('rattrape une commande en échec que le prestataire déclare finalement payée', async () => {
+      const { service, updates } = makeService();
+
+      await service.checkPayment(ORDER);
+
+      expect(updates()[0].where.status.in).toContain(TicketOrderStatus.FAILED);
+    });
+
+    describe("commande sans identifiant de paiement (création restée sans réponse)", () => {
+      const ORPHAN = { ...ORDER, providerPaymentId: null };
+
+      it("adopte l'identifiant de la notification quand le prestataire confirme notre commande", async () => {
+        const { service, jeko, updates, vouchers } = makeService();
+
+        await service.checkPayment(ORPHAN, 'pr-notifie');
+
+        expect(jeko.getPaymentRequest).toHaveBeenCalledWith(KEYS, 'pr-notifie');
+        expect(updates()[0].data).toMatchObject({
+          status: TicketOrderStatus.PAID,
+          providerPaymentId: 'pr-notifie',
+        });
+        expect(vouchers.generate).toHaveBeenCalledTimes(1);
+      });
+
+      it("ignore un identifiant notifié qui paie une autre commande", async () => {
+        const { service, jeko, updates, vouchers } = makeService();
+        jeko.getPaymentRequest.mockResolvedValue({
+          status: 'success',
+          amountCents: 20_000,
+          reference: 'autre-commande',
+        });
+
+        await service.checkPayment(ORPHAN, 'pr-notifie');
+
+        expect(updates().every((u) => u.data.status === undefined)).toBe(true);
+        expect(vouchers.generate).not.toHaveBeenCalled();
+      });
+
+      it.each(['error', 'pending'])(
+        "ne décide rien sur un identifiant notifié en état %s",
+        async (status) => {
+          const { service, jeko, prisma } = makeService();
+          jeko.getPaymentRequest.mockResolvedValue({ status });
+
+          await service.checkPayment(ORPHAN, 'pr-notifie');
+
+          expect(prisma.ticketOrder.updateMany).not.toHaveBeenCalled();
+        },
+      );
+
+      it("sans identifiant notifié : rien à interroger", async () => {
+        const { service, jeko } = makeService();
+
+        await service.checkPayment(ORPHAN);
+
+        expect(jeko.getPaymentRequest).not.toHaveBeenCalled();
+      });
+
+      it("transmet l'identifiant du webhook à la vérification", async () => {
+        const { service, prisma, jeko } = makeService();
+        prisma.ticketOrder.findFirst.mockResolvedValue(ORPHAN);
+
+        await service.checkPaymentByReference('tenant-1', 'order-1', 'pr-notifie');
+
+        expect(jeko.getPaymentRequest).toHaveBeenCalledWith(KEYS, 'pr-notifie');
+      });
     });
 
     it('ne livre rien quand la commande était déjà payée (webhook rejoué)', async () => {

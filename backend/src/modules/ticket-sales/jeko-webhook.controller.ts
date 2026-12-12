@@ -11,7 +11,7 @@ import { MerchantAccountService } from './merchant-account.service';
 import { TicketFulfillmentService } from './ticket-fulfillment.service';
 
 const jekoWebhookSchema = z.object({
-  transactionDetails: z.object({ reference: z.string().uuid() }),
+  transactionDetails: z.object({ reference: z.string().uuid(), id: z.string().min(1).max(200).optional() }),
 });
 
 /**
@@ -60,8 +60,8 @@ export class JekoWebhookController {
 
     // Vérification hors requête : la réponse ne dépend ni du prestataire ni du routeur.
     // Si elle échoue, le cron de suivi reprend la commande.
-    const { reference } = parsed.data.transactionDetails;
-    void this.fulfillment.checkPaymentByReference(merchant.tenantId, reference).catch((err) => {
+    const { reference, id } = parsed.data.transactionDetails;
+    void this.fulfillment.checkPaymentByReference(merchant.tenantId, reference, id).catch((err) => {
       this.logger.warn({
         errorCode: 'JEKO_WEBHOOK_CHECK_FAILED',
         orderId: reference,
