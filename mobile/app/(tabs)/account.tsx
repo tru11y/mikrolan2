@@ -662,6 +662,19 @@ export default function AccountScreen() {
                 onPress={() => router.push('/router-links')}
               />
               <SectionSep />
+              {/* Phase pilote : la vente en ligne n'est proposée qu'aux comptes ivoiriens (le serveur l'impose). */}
+              {me?.tenant.country === "Côte d'Ivoire" ? (
+                <>
+                  <SettingRow
+                    icon="phone-portrait-outline"
+                    iconColor={theme.primary}
+                    title={t('onlineSales.title')}
+                    subtitle={t('onlineSales.menuSubtitle')}
+                    onPress={() => router.push('/online-sales')}
+                  />
+                  <SectionSep />
+                </>
+              ) : null}
             </>
           ) : null}
           <SettingRow

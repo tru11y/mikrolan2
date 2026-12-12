@@ -64,6 +64,17 @@ describe('TenantPurgeService.purgeTenant', () => {
     expect(res.exportPath).toBe('/exports/tenant-t1.json');
   });
 
+  it('retire les commandes en ligne et le compte marchand avant les forfaits, routeurs et tenant qu\'ils référencent', async () => {
+    await build().purgeTenant('t1');
+    const at = (call: string) => calls.indexOf(call);
+    expect(at('ticketOrder.deleteMany')).toBeGreaterThanOrEqual(0);
+    expect(at('merchantAccount.deleteMany')).toBeGreaterThanOrEqual(0);
+    for (const parent of ['plan.deleteMany', 'router.deleteMany', 'tenant.delete']) {
+      expect(at('ticketOrder.deleteMany')).toBeLessThan(at(parent));
+    }
+    expect(at('merchantAccount.deleteMany')).toBeLessThan(at('tenant.delete'));
+  });
+
   it('supprime les enfants FK (ticketMessage, remotePeer, user) avant le tenant', async () => {
     await build().purgeTenant('t1');
     const tenantIdx = calls.indexOf('tenant.delete');

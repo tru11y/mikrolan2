@@ -44,7 +44,7 @@ async function bootstrap(): Promise<void> {
   // octets exacts envoyés par SasPay, pas une re-sérialisation).
   const fastify = app.getHttpAdapter().getInstance();
   fastify.addHook('preParsing', (req, _reply, payload, done) => {
-    if (req.url === '/api/payments/saspay/webhook') {
+    if (req.url === '/api/payments/saspay/webhook' || req.url.startsWith('/api/webhooks/jeko/')) {
       const chunks: Buffer[] = [];
       let received = 0;
       payload.on('data', (chunk: Buffer) => {

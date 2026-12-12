@@ -9,6 +9,7 @@ import { ErrorCode } from '../../common/error-codes';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
   AuditAction,
+  GenerationType,
   ManagementMode,
   Prisma,
   RemotePeerStatus,
@@ -215,9 +216,14 @@ export class VoucherService {
     private readonly config: ConfigService<AppConfig, true>,
   ) {}
 
-  async generate(routerId: string, dto: GenerateVouchersDto, idempotencyKey?: string) {
+  async generate(
+    routerId: string,
+    dto: GenerateVouchersDto,
+    idempotencyKey?: string,
+    generationType: GenerationType = GenerationType.MANUAL,
+  ) {
     try {
-      return await this.doGenerate(routerId, dto, idempotencyKey);
+      return await this.doGenerate(routerId, dto, idempotencyKey, generationType);
     } catch (err) {
       await this.eventLog.failure(AuditAction.CREATE, 'VoucherBatch', routerId, err, {
         routerId,
@@ -228,7 +234,12 @@ export class VoucherService {
     }
   }
 
-  private async doGenerate(routerId: string, dto: GenerateVouchersDto, idempotencyKey?: string) {
+  private async doGenerate(
+    routerId: string,
+    dto: GenerateVouchersDto,
+    idempotencyKey: string | undefined,
+    generationType: GenerationType,
+  ) {
     const router = await this.prisma.router.findFirst({
       where: { id: routerId, deletedAt: null },
       select: { id: true, mode: true },
@@ -255,6 +266,8 @@ export class VoucherService {
     const ctx = getTenantContext();
     const tenantId = ctx?.tenantId;
     if (!tenantId) throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.TENANT_CONTEXT_MISSING, 'Contexte tenant manquant');
+    // Vente en ligne : aucun vendeur derrière le ticket.
+    const createdById = generationType === GenerationType.AUTO ? null : ctx.userId;
 
     // Idempotence B-01 : si le client fournit un header Idempotency-Key, on tente
     // d'abord un lookup (optimisation), puis on compte sur la contrainte unique
@@ -388,7 +401,7 @@ export class VoucherService {
           routerId,
           quantity: dto.quantity,
           status: VoucherBatchStatus.GENERATING,
-          createdById: ctx.userId,
+          createdById,
           clientRequestId: idempotencyKey ?? null,
           requestFingerprint: fingerprint ?? null,
           pushedByServer: pushedByServerSnapshot,
@@ -439,7 +452,8 @@ export class VoucherService {
         batchId: batch.id,
         code,
         password: code,
-        createdById: ctx.userId,
+        generationType,
+        createdById,
         // RADIUS : rattachement au lien + distribuabilité dénormalisée (déjà true
         // si le lien est entièrement provisionné). mikrotikId reste null : le
         // voucher n'existe pas côté RouterOS, FreeRADIUS l'autorise à la volée.
@@ -1201,6 +1215,13 @@ export class VoucherService {
       },
     });
     if (!voucher) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.VOUCHER_NOT_FOUND, 'Ticket introuvable.');
+    if ((await this.soldOnlineUnused([id])).has(id)) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.VOUCHER_ACTIVE_PROTECTED,
+        "Ce ticket a été acheté en ligne et n'a pas encore servi — suppression refusée. Révoquez-le d'abord si vous voulez vraiment le retirer.",
+      );
+    }
 
     // Le UPDATE conditionnel réclame la ligne de façon atomique avant toute
     // suppression : si le statut est passé à ACTIVE entre-temps (client qui
@@ -1335,8 +1356,9 @@ export class VoucherService {
       },
     });
     const analyzed = candidates.length;
+    const sold = await this.soldOnlineUnused(candidates.map((v) => v.id));
     const eligibleIds = candidates
-      .filter((v) => v.status !== VoucherStatus.ACTIVE)
+      .filter((v) => v.status !== VoucherStatus.ACTIVE && !sold.has(v.id))
       .map((v) => v.id);
 
     const deletedIds = await this.prisma.$transaction(async (tx) => {
@@ -1407,6 +1429,25 @@ export class VoucherService {
       keptForHistory: protectedActive - connectedNow,
       routerCleanupFailed,
     };
+  }
+
+  /**
+   * Tickets payés en ligne que leur acheteur n'a pas encore utilisés : déjà
+   * vendus, ils sont protégés du nettoyage comme un ticket activé.
+   */
+  private async soldOnlineUnused(voucherIds: string[]): Promise<Set<string>> {
+    if (!voucherIds.length) return new Set();
+    const orders = await this.prisma.ticketOrder.findMany({
+      where: { voucherId: { in: voucherIds } },
+      select: { voucherId: true },
+    });
+    const soldIds = orders.map((o) => o.voucherId).filter((id): id is string => id !== null);
+    if (!soldIds.length) return new Set();
+    const unused = await this.prisma.voucher.findMany({
+      where: { id: { in: soldIds }, status: VoucherStatus.GENERATED },
+      select: { id: true },
+    });
+    return new Set(unused.map((v) => v.id));
   }
 
   private async uniqueCodes(

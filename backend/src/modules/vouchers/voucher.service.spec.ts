@@ -40,6 +40,8 @@ function makePrisma() {
     },
     auditLog: { create: jest.fn() },
     routerLinkMember: { findMany: jest.fn().mockResolvedValue([]) },
+    // Aucun ticket vendu en ligne dans ces scénarios.
+    ticketOrder: { findMany: jest.fn().mockResolvedValue([]) },
     session: { deleteMany: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     voucherBatch: { findFirst: jest.fn(), delete: jest.fn() },
     $transaction: jest.fn((fn: (tx: unknown) => Promise<unknown>) => fn(tx)),

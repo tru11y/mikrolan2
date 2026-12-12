@@ -31,10 +31,14 @@ function makePrisma() {
     plan: { deleteMany: jest.fn() },
     voucher: { deleteMany: jest.fn() },
     session: { deleteMany: jest.fn() },
+    ticketOrder: { count: jest.fn().mockResolvedValue(0) },
     auditLog: { create: jest.fn(), deleteMany: jest.fn() },
     $transaction: jest.fn((fn: (tx: unknown) => Promise<void>) =>
       fn({
+        routerLinkMember: { deleteMany: jest.fn() },
+        ticketVerifierAssignment: { deleteMany: jest.fn() },
         session: { deleteMany: jest.fn() },
+        ticketOrder: { deleteMany: jest.fn() },
         voucher: { deleteMany: jest.fn() },
         voucherBatch: { deleteMany: jest.fn() },
         plan: { deleteMany: jest.fn() },
@@ -228,6 +232,7 @@ describe('RoutersService', () => {
           routerLinkMember: { deleteMany: jest.fn(() => { txCalls.push('routerLinkMember'); }) },
           ticketVerifierAssignment: { deleteMany: jest.fn(() => { txCalls.push('ticketVerifierAssignment'); }) },
           session: { deleteMany: jest.fn(() => { txCalls.push('session'); }) },
+          ticketOrder: { deleteMany: jest.fn(() => { txCalls.push('ticketOrder'); }) },
           voucher: { deleteMany: jest.fn(() => { txCalls.push('voucher'); }) },
           voucherBatch: { deleteMany: jest.fn(() => { txCalls.push('voucherBatch'); }) },
           plan: { deleteMany: jest.fn(() => { txCalls.push('plan'); }) },
@@ -245,6 +250,39 @@ describe('RoutersService', () => {
       const telemetryIdx = txCalls.indexOf('routerTelemetry');
       const routerIdx = txCalls.indexOf('router');
       expect(telemetryIdx).toBeLessThan(routerIdx);
+    });
+  });
+
+  describe('remove — achats en ligne en cours', () => {
+    it('refuse tant qu\'une commande est payée ou en cours de paiement, sans rien supprimer', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue(ROUTER);
+      prisma.ticketOrder.count.mockResolvedValue(1);
+
+      await expect(service.remove('r1')).rejects.toMatchObject({
+        errorCode: 'ROUTER_HAS_PENDING_ORDERS',
+      });
+      expect(prisma.ticketOrder.count.mock.calls[0][0].where).toEqual({
+        routerId: 'r1',
+        OR: [{ status: 'PAID' }, { status: 'PENDING', providerPaymentId: { not: null } }],
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('supprime quand il ne reste que des commandes closes', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue(ROUTER);
+
+      await expect(service.remove('r1')).resolves.toEqual({ deleted: true });
+      expect(prisma.$transaction).toHaveBeenCalled();
+    });
+
+    it('le support peut supprimer malgré une commande en cours', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue(ROUTER);
+      prisma.ticketOrder.count.mockResolvedValue(1);
+
+      await expect(service.removeForAdmin('tenant-1', 'r1')).resolves.toEqual({ deleted: true });
     });
   });
 

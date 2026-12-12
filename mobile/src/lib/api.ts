@@ -116,7 +116,36 @@ export type Entitlement = {
   prioritySupport: boolean;
   /** Option payante : mutualiser 2+ routeurs sur un seul hotspot (quota partagé). */
   routerLinking: boolean;
+  /** Option payante : vendre des tickets en ligne, payés en Mobile Money. Absent d'un serveur antérieur. */
+  onlineTicketSales?: boolean;
 };
+
+/** Compte marchand de l'opérateur : le serveur ne renvoie jamais les clés. */
+export type MerchantAccount = {
+  provider: 'JEKO';
+  storeId: string;
+  /** Chemin du webhook à déclarer chez le fournisseur, relatif à l'origine de l'API. */
+  webhookPath: string;
+  updatedAt: string;
+};
+export type MerchantAccountPayload = {
+  provider: 'JEKO';
+  storeId: string;
+  apiKeyId: string;
+  apiKey: string;
+  webhookSecret: string;
+};
+export type PortalStatus = { enabled: boolean; portalUrl: string | null };
+/** Page de connexion du hotspot : modèles proposés et ce qui est en service sur le routeur. */
+export type LoginPageStatus = {
+  templates: { id: string; label: string }[];
+  current: { template: string; title: string; deployedAt: string } | null;
+  /** Le bouton « Payer ici » sera présent à la prochaine publication. */
+  payButton: boolean;
+  /** La page en service ne reflète plus l'état du portail : à republier. */
+  outdated: boolean;
+};
+export type LoginPagePayload = { template: string; title?: string };
 
 export type TicketTemplate = {
   showCompanyName: boolean;
@@ -274,6 +303,8 @@ export type Plan = {
   codeFormat: PlanCodeFormat;
   status: PlanStatus;
   displayOrder: number;
+  /** Proposé sur le portail de vente en ligne. Absent d'un serveur antérieur. */
+  publicSaleEnabled?: boolean;
 };
 export type PlanExpiration = 'ELAPSED' | 'RADIO_PAUSE';
 
@@ -351,7 +382,7 @@ export type CreatePlanPayload = {
   codeFormat?: PlanCodeFormat;
 };
 
-export type UpdatePlanPayload = Partial<CreatePlanPayload>;
+export type UpdatePlanPayload = Partial<CreatePlanPayload> & { publicSaleEnabled?: boolean };
 
 export type VoucherStatus =
   | 'GENERATED'
@@ -1843,6 +1874,66 @@ export const api = {
         `/routers/${routerId}/plans/${planId}`,
       );
       return unwrap(res);
+    },
+  },
+
+  merchantAccount: {
+    async get(): Promise<MerchantAccount | null> {
+      const res = await apiClient.get<ApiEnvelope<MerchantAccount | null>>('/merchant-account');
+      return unwrap(res);
+    },
+    async save(payload: MerchantAccountPayload): Promise<MerchantAccount> {
+      const res = await apiClient.put<ApiEnvelope<MerchantAccount>>('/merchant-account', payload);
+      return unwrap(res);
+    },
+    /** Interroge le fournisseur avec les clés enregistrées ; rejette si elles n'ouvrent pas le magasin. */
+    async test(): Promise<void> {
+      await apiClient.post('/merchant-account/test');
+    },
+    async remove(): Promise<void> {
+      await apiClient.delete('/merchant-account');
+    },
+  },
+
+  ticketPortal: {
+    async status(routerId: string): Promise<PortalStatus> {
+      const res = await apiClient.get<ApiEnvelope<PortalStatus>>(`/routers/${routerId}/portal`);
+      return unwrap(res);
+    },
+    async enable(routerId: string): Promise<PortalStatus> {
+      const res = await apiClient.post<ApiEnvelope<PortalStatus>>(`/routers/${routerId}/portal`);
+      return unwrap(res);
+    },
+    async disable(routerId: string): Promise<void> {
+      await apiClient.delete(`/routers/${routerId}/portal`);
+    },
+  },
+
+  loginPage: {
+    async status(routerId: string): Promise<LoginPageStatus> {
+      const res = await apiClient.get<ApiEnvelope<LoginPageStatus>>(
+        `/routers/${routerId}/hotspot/login-page`,
+      );
+      return unwrap(res);
+    },
+    async preview(routerId: string, params: LoginPagePayload): Promise<string> {
+      const res = await apiClient.get<ApiEnvelope<{ html: string }>>(
+        `/routers/${routerId}/hotspot/login-page/preview`,
+        { params },
+      );
+      return unwrap(res).html;
+    },
+    /** Le routeur télécharge la page : compter quelques secondes de plus qu'un appel ordinaire. */
+    async deploy(routerId: string, payload: LoginPagePayload): Promise<LoginPageStatus> {
+      const res = await apiClient.put<ApiEnvelope<LoginPageStatus>>(
+        `/routers/${routerId}/hotspot/login-page`,
+        payload,
+        { timeout: 60_000 },
+      );
+      return unwrap(res);
+    },
+    async restore(routerId: string): Promise<void> {
+      await apiClient.delete(`/routers/${routerId}/hotspot/login-page`);
     },
   },
 

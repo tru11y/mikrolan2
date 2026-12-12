@@ -6,7 +6,7 @@ import {
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { EventLogService, describeFailure } from '../events/event-log.service';
-import { AuditAction, ManagementMode, Prisma, RemotePeer, RemoteTunnelCloseReason } from '@prisma/client';
+import { AuditAction, ManagementMode, Prisma, RemotePeer, RemoteTunnelCloseReason, TicketOrderStatus } from '@prisma/client';
 import { TunnelSessionRegistry } from '../remote-access/tunnel/tunnel-session.registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -253,6 +253,7 @@ export class RoutersService {
       { action: AuditAction.DELETE, entityType: 'Router', entityId: id },
       async () => {
         await this.findOne(id);
+        await this.assertNoLiveOrders(id);
         await this.hardCleanup(id);
         return { deleted: true };
       },
@@ -311,6 +312,32 @@ export class RoutersService {
   }
 
   /**
+   * Un acheteur en train de payer, ou qui a payé sans avoir encore reçu son
+   * ticket, perdrait toute trace de sa commande avec le routeur : la suppression
+   * attend que ces commandes soient réglées. Le SUPER_ADMIN n'est pas retenu
+   * (removeForAdmin) : c'est la voie du support pour un cas bloqué.
+   */
+  private async assertNoLiveOrders(routerId: string): Promise<void> {
+    const live = await this.prisma.ticketOrder.count({
+      where: {
+        routerId,
+        OR: [
+          { status: TicketOrderStatus.PAID },
+          { status: TicketOrderStatus.PENDING, providerPaymentId: { not: null } },
+        ],
+      },
+    });
+    if (live > 0) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.ROUTER_HAS_PENDING_ORDERS,
+        'Des achats en ligne sont en cours sur ce routeur. Fermez son portail de vente et réessayez dans 30 minutes ; si un ticket payé reste à livrer, contactez le support.',
+        { liveOrders: live },
+      );
+    }
+  }
+
+  /**
    * Full hard delete: WG peer + DNAT iptables + every DB row tied to this
    * router. Shared by remove() and create() (stale soft-deleted cleanup).
    */
@@ -326,6 +353,9 @@ export class RoutersService {
       await tx.routerLinkMember.deleteMany({ where: { routerId } });
       await tx.ticketVerifierAssignment.deleteMany({ where: { routerId } });
       await tx.session.deleteMany({ where: { routerId } });
+      // FK RESTRICT vers Router et Plan : les commandes en ligne partent avec le routeur
+      // (remove() a déjà refusé s'il en restait une payée ou en cours de paiement).
+      await tx.ticketOrder.deleteMany({ where: { routerId } });
       await tx.voucher.deleteMany({ where: { routerId } });
       await tx.voucherBatch.deleteMany({ where: { routerId } });
       await tx.plan.deleteMany({ where: { routerId } });

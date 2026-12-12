@@ -12,6 +12,6 @@ import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
   imports: [RemoteAccessModule, SubscriptionsModule],
   controllers: [VouchersController, VouchersGlobalController],
   providers: [VoucherService, VoucherSearchService, TicketVaultService, VoucherExpiryCron],
-  exports: [TicketVaultService],
+  exports: [TicketVaultService, VoucherService],
 })
 export class VouchersModule {}
