@@ -63,6 +63,8 @@ export class TenantPurgeService {
     add('ticketVerifierAssignment', await this.prisma.ticketVerifierAssignment.count({ where: { tenantId } }));
 
     // Exploitation des routeurs.
+    add('ticketOrder', await this.prisma.ticketOrder.count({ where: { tenantId } }));
+    add('merchantAccount', await this.prisma.merchantAccount.count({ where: { tenantId } }));
     add('voucherBatch', await this.prisma.voucherBatch.count({ where: { tenantId } }));
     add('plan', await this.prisma.plan.count({ where: { tenantId } }));
     add('routerLinkMember', await this.prisma.routerLinkMember.count({ where: { tenantId } }));
@@ -143,6 +145,10 @@ export class TenantPurgeService {
         add('ticketVerifierAssignment', (await tx.ticketVerifierAssignment.deleteMany({ where: { tenantId } })).count);
 
         // Exploitation des routeurs (sessions/vouchers déjà vidés en pré-purge).
+        // Vente en ligne : les commandes référencent Plan, Router et Tenant (FK RESTRICT),
+        // le compte marchand référence Tenant. À retirer avant eux.
+        add('ticketOrder', (await tx.ticketOrder.deleteMany({ where: { tenantId } })).count);
+        add('merchantAccount', (await tx.merchantAccount.deleteMany({ where: { tenantId } })).count);
         add('voucherBatch', (await tx.voucherBatch.deleteMany({ where: { tenantId } })).count);
         add('plan', (await tx.plan.deleteMany({ where: { tenantId } })).count);
         add('routerLinkMember', (await tx.routerLinkMember.deleteMany({ where: { tenantId } })).count);
