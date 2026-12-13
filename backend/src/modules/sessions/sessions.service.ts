@@ -17,6 +17,7 @@ import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EventLogService } from '../events/event-log.service';
 import { assertObservedRouterIdentity } from '../../common/routeros/router-identity.guard';
+import { formatNotifDate } from '../../common/format/datetime';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { listActive, removeActive } from '../../common/routeros/hotspot.ops';
 import type { ApiRow } from '../../common/routeros/routeros-api.client';
@@ -115,13 +116,20 @@ export class SessionsService {
         where: { id: { in: ended.map((s) => s.id) } },
         data: { status: SessionStatus.TERMINATED, terminatedAt: now },
       });
+      const router = await this.prisma.router.findUnique({
+        where: { id: routerId },
+        select: { alias: true, identity: true },
+      });
+      const routerName = router?.alias || router?.identity;
       // Poussé sur le flux mais pas persisté en notification : une fin de
       // session est un fait de tableau de bord, pas une alerte à relire.
       for (const session of ended) {
         this.events.publish(tenantId, {
           type: NotificationType.SESSION_ENDED,
-          title: 'Session terminée',
-          body: `Le ticket ${session.voucher.code} s'est déconnecté.`,
+          title: `Ticket ${session.voucher.code} déconnecté`,
+          body: [routerName && `Routeur ${routerName}`, formatNotifDate(now)]
+            .filter(Boolean)
+            .join('\n'),
           data: { routerId, sessionId: session.id, code: session.voucher.code },
         });
       }

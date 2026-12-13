@@ -27,13 +27,14 @@ import { describeError } from '@/src/lib/errors';
 import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
-import { useActiveRouter } from '@/src/providers/active-router-provider';
 import { useBackToDashboard } from '@/src/hooks/use-back-to-dashboard';
 import { RapportSectionHeader } from '@/src/components/rapport/RapportSectionHeader';
 import { RapportHourlyHeatmap } from '@/src/components/rapport/RapportHourlyHeatmap';
 import { RapportDateRangeModal } from '@/src/components/rapport/RapportDateRangeModal';
 import { RapportPeriodBar, RapportRouterBars } from '@/src/components/rapport/RapportV3';
 import { RapportPlanTable, RapportRevenueCard, type ChartPoint } from '@/src/components/rapport/RapportBi';
+import { RapportPlanPieChart } from '@/src/components/rapport/RapportPlanPieChart';
+import { RapportBatches } from '@/src/components/rapport/RapportBatches';
 import { fmtDay, fmtXof } from '@/src/components/rapport/shared';
 import {
   addDays,
@@ -63,7 +64,6 @@ export default function RapportScreen() {
   const theme = useTheme();
   const { t, i18n } = useTranslation();
   const { routerId } = useLocalSearchParams<{ routerId?: string }>();
-  const { activeRouterId } = useActiveRouter();
   const navHeight = useBottomNavHeight();
   const qc = useQueryClient();
   const router = useRouter();
@@ -243,7 +243,7 @@ export default function RapportScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title={t('rapport.title')} back={Boolean(activeRouterId)} />
+      <AppHeader title={t('bottomNav.sales')} back={Boolean(routerId)} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: space.lg, gap: 14, paddingBottom: navHeight }}
@@ -290,6 +290,13 @@ export default function RapportScreen() {
                 {overview.isLoading ? (
                   <Skeleton height={100} />
                 ) : planRows.length ? (
+                  <>
+                  <RapportPlanPieChart
+                    plans={planRows.map((p) => ({ planId: p.id, name: p.name, salesCount: p.tickets }))}
+                    othersLabel={t('rapport.otherPlans')}
+                    totalLabel={(n) => t('rapport.ticketsSoldShort', { count: n })}
+                    a11ySummary={(top, percent) => t('rapport.planPieA11y', { plan: top, percent })}
+                  />
                   <RapportPlanTable
                     rows={planRows}
                     days={days}
@@ -300,10 +307,15 @@ export default function RapportScreen() {
                       perDay: (n) => t('rapport.perDay', { n }),
                     }}
                   />
+                  </>
                 ) : (
                   <Empty icon="pricetags-outline" text={t('rapport.noPlanSales')} />
                 )}
               </Card>
+            </FadeIn>
+
+            <FadeIn delay={120}>
+              <RapportBatches routerId={routerId} />
             </FadeIn>
 
             {/* Un seul routeur qui vend répéterait le total : la répartition n'apparaît qu'à partir de deux. */}

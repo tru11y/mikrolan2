@@ -770,6 +770,8 @@ export type VoucherBatch = {
   voucherCount: number;
   /** Tickets confirmés côté RouterOS = réellement disponibles. */
   provisionedCount: number;
+  /** Tickets confirmés et jamais utilisés : il en reste à vendre. Absent sur un serveur plus ancien. */
+  sellableCount?: number;
   status: VoucherBatchStatus;
   createdAt: string;
   completedAt: string | null;
@@ -2121,14 +2123,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    /** @deprecated Use enterDiagnostic + confirmedReboot instead */
-    async rebootRouter(
-      tenantId: string,
-      routerId: string,
-      confirmToken: string,
-    ): Promise<void> {
-      await apiClient.post(`/admin/tenants/${tenantId}/routers/${routerId}/reboot`, { confirmToken });
-    },
     async patchSubscription(
       tenantId: string,
       patch: {
@@ -2256,6 +2250,13 @@ export const api = {
     },
     async billingAudit(): Promise<unknown> {
       const res = await apiClient.get<ApiEnvelope<unknown>>('/admin/billing-audit');
+      return unwrap(res);
+    },
+    /** Redémarre le process API (systemd relance). La requête est coupée par le restart. */
+    async restartApi(): Promise<{ scheduled: true; delayMs: number }> {
+      const res = await apiClient.post<ApiEnvelope<{ scheduled: true; delayMs: number }>>(
+        '/admin/system/restart',
+      );
       return unwrap(res);
     },
   },

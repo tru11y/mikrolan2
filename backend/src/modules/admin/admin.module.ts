@@ -8,11 +8,12 @@ import { TelemetryModule } from '../telemetry/telemetry.module';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { AdminWireGuardService } from './admin-wireguard.service';
+import { AdminRouterDiagnosticsService } from './router-diagnostics.service';
 import { PurgeScheduleCron } from './purge-schedule.cron';
 
 @Module({
   imports: [SubscriptionsModule, NotificationsModule, RemoteAccessModule, RoutersModule, TenantPurgeModule, TelemetryModule],
   controllers: [AdminController],
-  providers: [AdminService, AdminWireGuardService, PurgeScheduleCron],
+  providers: [AdminService, AdminWireGuardService, AdminRouterDiagnosticsService, PurgeScheduleCron],
 })
 export class AdminModule {}
