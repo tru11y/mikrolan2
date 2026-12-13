@@ -2250,6 +2250,13 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<unknown>>('/admin/billing-audit');
       return unwrap(res);
     },
+    /** Redémarre le process API (systemd relance). La requête est coupée par le restart. */
+    async restartApi(): Promise<{ scheduled: true; delayMs: number }> {
+      const res = await apiClient.post<ApiEnvelope<{ scheduled: true; delayMs: number }>>(
+        '/admin/system/restart',
+      );
+      return unwrap(res);
+    },
   },
   support: {
     async contact(): Promise<{ whatsapp: string | null }> {
