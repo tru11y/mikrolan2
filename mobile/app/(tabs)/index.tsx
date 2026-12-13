@@ -33,8 +33,6 @@ import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 import { orderForAttention } from '@/src/lib/homeNetwork';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { LAST_BATCH_KEY, parseLastBatch, type LastBatch } from '@/src/lib/lastBatch';
 
 const LOCAL_PROBE_INTERVAL_MS = 15_000;
 const ROUTERS_SHOWN = 3;
@@ -79,21 +77,6 @@ export default function MaisonScreen() {
     placeholderData: keepPreviousData,
   });
   const revenue = useRevenuePrivacy();
-
-  // Dernier lot réussi : relu à chaque retour sur l'accueil pour proposer de le refaire.
-  const [lastBatch, setLastBatch] = useState<LastBatch | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      AsyncStorage.getItem(LAST_BATCH_KEY)
-        .then((raw) => setLastBatch(parseLastBatch(raw)))
-        .catch((e) => reportSilent('home.last-batch', e));
-    }, []),
-  );
-  const lastBatchPlans = useQuery({
-    queryKey: ['plans', lastBatch?.routerId],
-    queryFn: () => api.plans.list(lastBatch!.routerId),
-    enabled: Boolean(lastBatch),
-  });
 
   async function toggleRevenue() {
     if (revenue.hidden) await revenue.reveal(t('home.revenueUnlock'));
@@ -177,18 +160,6 @@ export default function MaisonScreen() {
     metrics.refetch();
     me.refetch();
   }
-
-  // Proposé seulement si le routeur et le forfait existent encore.
-  const redo = (() => {
-    if (!lastBatch) return null;
-    const r = list.find((x) => x.id === lastBatch.routerId);
-    const plan = lastBatchPlans.data?.find((x) => x.id === lastBatch.planId);
-    if (!r || !plan) return null;
-    return {
-      routerId: r.id,
-      sub: t('home.redoLastBatchSub', { plan: plan.name, count: lastBatch.quantity, router: r.alias || r.identity }),
-    };
-  })();
 
   function offlineAlertText(r: RouterItem): string {
     const name = r.alias || r.identity;
@@ -392,30 +363,6 @@ export default function MaisonScreen() {
             </View>
           )}
         </Card>
-
-        {redo ? (
-          <Press
-            accessibilityRole="button"
-            accessibilityLabel={`${t('home.redoLastBatch')}, ${redo.sub}`}
-            onPress={() => router.push({ pathname: '/generate-vouchers', params: { routerId: redo.routerId } })}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.md,
-              minHeight: 56,
-              paddingHorizontal: space.md + 2,
-              borderRadius: radius.md,
-              backgroundColor: theme.surfaceAlt,
-            }}
-          >
-            <Ionicons name="refresh" size={icon.md} color={theme.primary} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.semibold }}>{t('home.redoLastBatch')}</Text>
-              <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: type.caption }}>{redo.sub}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
-          </Press>
-        ) : null}
 
         {/* Essai : utile, jamais prioritaire sur les opérations du jour. */}
         {trial != null ? (

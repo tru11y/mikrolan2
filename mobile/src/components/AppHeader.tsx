@@ -71,12 +71,12 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
             onPress={() => router.back()}
             hitSlop={8}
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: radius.md,
-              borderWidth: 0,
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              borderWidth: 1,
               borderColor: theme.border,
-              backgroundColor: theme.surfaceAlt,
+              backgroundColor: theme.surface,
               alignItems: 'center',
               justifyContent: 'center',
             }}
@@ -170,12 +170,12 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
             onPress={() => router.push('/(tabs)/account')}
             hitSlop={5}
             style={{
-              width: 34,
-              height: 34,
-              borderRadius: radius.md,
-              borderWidth: 0,
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              borderWidth: 1,
               borderColor: theme.border,
-              backgroundColor: theme.surfaceAlt,
+              backgroundColor: theme.surface,
               alignItems: 'center',
               justifyContent: 'center',
             }}
