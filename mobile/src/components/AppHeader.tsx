@@ -21,7 +21,15 @@ export const HEADER_HEIGHT = 56;
  * `title` names the screen. When a router is selected its name and real state
  * show underneath, so the router context is never lost.
  */
-export const AppHeader = memo(function AppHeader({ title, back }: { title: string; back?: boolean }) {
+export const AppHeader = memo(function AppHeader({
+  title,
+  subtitle,
+  back,
+}: {
+  title: string;
+  subtitle?: string;
+  back?: boolean;
+}) {
   const theme = useTheme();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -134,6 +142,10 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
                 {routerName}
               </Text>
             </View>
+          ) : subtitle ? (
+            <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: type.caption, marginTop: 1 }}>
+              {subtitle}
+            </Text>
           ) : null}
         </View>
 
