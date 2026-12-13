@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useSegments } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
@@ -27,11 +27,15 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { activeRouterId } = useActiveRouter();
+  const inTabs = useSegments()[0] === '(tabs)';
+  // The last opened router stays selected for Tickets, but the tabs are app-wide:
+  // naming that router on Accueil or Compte would suggest they are scoped to it.
+  const showRouter = Boolean(activeRouterId) && !inTabs;
 
   const routerQuery = useQuery({
     queryKey: ['router', activeRouterId],
     queryFn: () => api.routers.get(activeRouterId as string),
-    enabled: Boolean(activeRouterId),
+    enabled: showRouter,
   });
   const me = useQuery({ queryKey: ['me'], queryFn: api.auth.me });
   const isPro =
@@ -39,7 +43,7 @@ export const AppHeader = memo(function AppHeader({ title, back }: { title: strin
     me.data?.subscription?.status === 'ACTIVE';
 
   const activeRouter = routerQuery.data;
-  const routerName = activeRouter?.alias || activeRouter?.identity || '';
+  const routerName = showRouter ? activeRouter?.alias || activeRouter?.identity || '' : '';
   const health = routerHealth(t, activeRouter?.health ?? 'UNKNOWN');
   const healthColor = toneColor(health.tone);
 

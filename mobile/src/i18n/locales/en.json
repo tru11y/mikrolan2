@@ -278,6 +278,9 @@
     "chooseRouter": "Choose a router to generate WiFi codes",
     "verifyTicket": "Verify a ticket",
     "verifySubtitle": "Check a code presented by a client before accepting it",
+    "files": "Ticket files",
+    "filesSubtitle": "Share, print or download the batches of {{name}}",
+    "filesForRouter": "See this router's files",
     "addRouterFirst": "Add a router first to generate tickets.",
     "createTickets": "Create Tickets",
     "generateSubtitle": "Generate unique RouterOS WiFi access codes",
@@ -862,14 +865,9 @@
   "bottomNav": {
     "home": "Home",
     "routers": "Routers",
-    "settings": "Settings",
-    "plans": "Plans",
     "tickets": "Tickets",
-    "files": "Files",
     "report": "Report",
-    "exitRouterMode": "Exit router mode",
-    "exit": "Exit",
-    "router": "Router"
+    "account": "Account"
   },
   "routerHealth": {
     "online": "Online",

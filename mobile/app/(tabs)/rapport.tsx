@@ -27,7 +27,6 @@ import { describeError } from '@/src/lib/errors';
 import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
-import { useActiveRouter } from '@/src/providers/active-router-provider';
 import { useBackToDashboard } from '@/src/hooks/use-back-to-dashboard';
 import { RapportSectionHeader } from '@/src/components/rapport/RapportSectionHeader';
 import { RapportHourlyHeatmap } from '@/src/components/rapport/RapportHourlyHeatmap';
@@ -63,7 +62,6 @@ export default function RapportScreen() {
   const theme = useTheme();
   const { t, i18n } = useTranslation();
   const { routerId } = useLocalSearchParams<{ routerId?: string }>();
-  const { activeRouterId } = useActiveRouter();
   const navHeight = useBottomNavHeight();
   const qc = useQueryClient();
   const router = useRouter();
@@ -243,7 +241,7 @@ export default function RapportScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title={t('rapport.title')} back={Boolean(activeRouterId)} />
+      <AppHeader title={t('rapport.title')} back={Boolean(routerId)} />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: space.lg, gap: 14, paddingBottom: navHeight }}
