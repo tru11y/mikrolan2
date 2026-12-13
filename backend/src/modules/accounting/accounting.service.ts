@@ -66,9 +66,11 @@ export class AccountingService {
     const ctx = getTenantContext();
     if (!ctx) throw new Error('Contexte tenant manquant');
 
+    // setDate(1) AVANT setMonth : sinon le 31 d'un mois « déborde » (31 nov →
+    // 1er déc) et la fenêtre démarre un mois trop tard.
     const since = new Date();
-    since.setMonth(since.getMonth() - months);
     since.setDate(1);
+    since.setMonth(since.getMonth() - months);
     since.setHours(0, 0, 0, 0);
 
     const activations = await this.revenue.listActivations({
