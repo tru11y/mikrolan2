@@ -7,7 +7,6 @@ import { apiDelete, apiGet, apiPatch, apiPost, extractErrorMessage } from '@/lib
 import { Badge, Button, Card, ErrorBox, Input } from '@/components/ui';
 import type { RemoteStatus, RouterItem, TicketTemplate } from '@/components/routeurs/shared';
 
-type Credentials = { username: string; password: string; host: string | null } | null;
 
 function Toggle({
   label,
@@ -50,6 +49,10 @@ const DEFAULT_TEMPLATE: TicketTemplate = {
   showPoweredBy: true,
   showNote: false,
   note: '',
+  showHeader: false,
+  showFooter: false,
+  showPageNumber: false,
+  showLogo: false,
   currency: 'FCFA',
 };
 
@@ -70,8 +73,8 @@ export default function RouterParametresPage() {
     retry: false,
   });
   const credentials = useQuery({
-    queryKey: ['router', id, 'credentials'],
-    queryFn: () => apiGet<Credentials>(`/routers/${id}/credentials`),
+    queryKey: ['router', id, 'credentials-username'],
+    queryFn: () => apiGet<{ username: string } | null>(`/routers/${id}/credentials/username`),
     enabled: Boolean(id),
     retry: false,
   });
@@ -123,7 +126,7 @@ export default function RouterParametresPage() {
       }),
     onSuccess: async () => {
       setPassword('');
-      await qc.invalidateQueries({ queryKey: ['router', id, 'credentials'] });
+      await qc.invalidateQueries({ queryKey: ['router', id, 'credentials-username'] });
       await qc.invalidateQueries({ queryKey: ['router', id] });
     },
   });
@@ -133,6 +136,10 @@ export default function RouterParametresPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['router', id] }),
   });
 
+  const provision = useMutation({
+    mutationFn: () => apiPost(`/routers/${id}/remote/provision`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['router', id, 'remote'] }),
+  });
   const activate = useMutation({
     mutationFn: () => apiPost<{ activated: boolean }>(`/routers/${id}/remote/activate`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['router', id, 'remote'] }),
@@ -159,7 +166,10 @@ export default function RouterParametresPage() {
     setTemplate((t) => ({ ...t, [key]: value }));
   }
 
-  const remoteActive = remote.data?.status === 'ACTIVE';
+  const remoteStatus = remote.data?.status ?? 'NONE';
+  const remoteActive = remoteStatus === 'ACTIVE';
+  const remotePending = remoteStatus === 'PENDING';
+  const canRevoke = remoteStatus === 'ACTIVE' || remoteStatus === 'PENDING' || remoteStatus === 'ERROR';
 
   return (
     <div className="space-y-6">
@@ -198,7 +208,7 @@ export default function RouterParametresPage() {
         <Input
           label="Mot de passe"
           type="password"
-          placeholder={credentials.data ? '•••••• (inchangé si vide)' : ''}
+          placeholder={routerQuery.data?.hasCredentials ? '•••••• (inchangé si vide)' : ''}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
@@ -253,22 +263,33 @@ export default function RouterParametresPage() {
             {remoteActive ? 'Actif' : remote.data?.status ?? 'Indisponible'}
           </Badge>
         </div>
-        {(activate.error || revoke.error) && (
-          <ErrorBox message={extractErrorMessage(activate.error || revoke.error)} />
+        {(provision.error || activate.error || revoke.error) && (
+          <ErrorBox message={extractErrorMessage(provision.error || activate.error || revoke.error)} />
         )}
         <div className="flex gap-2">
-          <Button onClick={() => activate.mutate()} loading={activate.isPending} disabled={remoteActive}>
-            Activer
-          </Button>
+          {remotePending ? (
+            <Button onClick={() => activate.mutate()} loading={activate.isPending}>
+              Activer
+            </Button>
+          ) : (
+            <Button onClick={() => provision.mutate()} loading={provision.isPending} disabled={remoteActive}>
+              Provisionner
+            </Button>
+          )}
           <Button
             variant="danger"
             onClick={() => revoke.mutate()}
             loading={revoke.isPending}
-            disabled={!remoteActive}
+            disabled={!canRevoke}
           >
             Révoquer
           </Button>
         </div>
+        {provision.isSuccess && (
+          <div className="text-sm text-success">
+            Provisionné. Configurez le routeur puis activez une fois le tunnel établi.
+          </div>
+        )}
         {activate.isSuccess && <div className="text-sm text-success">Accès distant activé.</div>}
         {revoke.isSuccess && <div className="text-sm text-success">Accès distant révoqué.</div>}
       </Card>
