@@ -8,7 +8,7 @@ import { isGenericIdentity } from '../../common/routeros/router-identity.guard';
  * ne doit JAMAIS muter les données du routeur B (clôture de Session, activation de Voucher, CA).
  */
 const prisma = {
-  router: { findFirst: jest.fn() },
+  router: { findFirst: jest.fn(), findUnique: jest.fn() },
   session: { findMany: jest.fn(), updateMany: jest.fn(), create: jest.fn(), update: jest.fn() },
   voucher: { findMany: jest.fn(), updateMany: jest.fn() },
   voucherBatch: { findFirst: jest.fn(), update: jest.fn() },
