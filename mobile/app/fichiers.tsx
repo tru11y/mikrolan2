@@ -1,5 +1,5 @@
 ﻿export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FlatList, Share, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -165,6 +165,7 @@ export default function FichiersScreen() {
   const [shownCount, setShownCount] = useState(VOUCHERS_PAGE);
   const [busy, setBusy] = useState<BatchAction>(null);
   const [confirmVoucher, setConfirmVoucher] = useState<VoucherItem | null>(null);
+  const [confirmRevoke, setConfirmRevoke] = useState<VoucherItem | null>(null);
   const [confirmBatch, setConfirmBatch] = useState<VoucherBatch | null>(null);
   const [batchPreview, setBatchPreview] = useState<BatchDeletionPreview | null>(null);
   const [batchPreviewLoading, setBatchPreviewLoading] = useState(false);
@@ -172,6 +173,8 @@ export default function FichiersScreen() {
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [cleanupPreview, setCleanupPreview] = useState<Omit<BatchDeletionPreview, 'batchId'> | null>(null);
   const [cleanupPreviewLoading, setCleanupPreviewLoading] = useState(false);
+  const [cleanupPreviewError, setCleanupPreviewError] = useState<string | null>(null);
+  const previewReqRef = useRef<string | null>(null);
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [deleteResult, setDeleteResult] = useState<BulkDeletionResult | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -286,18 +289,21 @@ export default function FichiersScreen() {
   // terminés) et combien seront protégés (clients connectés) AVANT que
   // l'opérateur confirme — jamais un simple compteur "généré".
   async function openDeleteBatch(b: VoucherBatch) {
+    previewReqRef.current = b.id;
     setConfirmBatch(b);
     setBatchPreview(null);
     setBatchPreviewError(null);
     setBatchPreviewLoading(true);
     try {
       const preview = await api.routers.previewBatchDeletion(routerId, b.id);
+      if (previewReqRef.current !== b.id) return; // réponse périmée : lot courant a changé
       setBatchPreview(preview);
     } catch (e) {
+      if (previewReqRef.current !== b.id) return;
       reportSilent('fichiers.preview-batch', e, { routerId, batchId: b.id });
       setBatchPreviewError(extractErrorMessage(e));
     } finally {
-      setBatchPreviewLoading(false);
+      if (previewReqRef.current === b.id) setBatchPreviewLoading(false);
     }
   }
 
@@ -323,12 +329,14 @@ export default function FichiersScreen() {
   async function openCleanup() {
     setConfirmCleanup(true);
     setCleanupPreview(null);
+    setCleanupPreviewError(null);
     setCleanupPreviewLoading(true);
     try {
       const preview = await api.routers.previewCleanup(routerId);
       setCleanupPreview(preview);
     } catch (e) {
       reportSilent('fichiers.preview-cleanup', e, { routerId });
+      setCleanupPreviewError(extractErrorMessage(e));
     } finally {
       setCleanupPreviewLoading(false);
     }
@@ -601,7 +609,7 @@ export default function FichiersScreen() {
                         <Button
                           title={t('common.revoke')}
                           variant="danger"
-                          onPress={() => revoke(v.id)}
+                          onPress={() => setConfirmRevoke(v)}
                         />
                       </View>
                     ) : null}
@@ -631,6 +639,20 @@ export default function FichiersScreen() {
         busy={deleteBusy}
         onConfirm={deleteVoucherConfirmed}
         onCancel={() => setConfirmVoucher(null)}
+      />
+
+      <ConfirmDialog
+        visible={confirmRevoke !== null}
+        icon="ban-outline"
+        title={t('fichiers.revokeTicketTitle')}
+        message={t('fichiers.revokeTicketMessage', { code: confirmRevoke?.code ?? '' })}
+        confirmLabel={t('common.revoke')}
+        tone="danger"
+        onConfirm={async () => {
+          if (confirmRevoke) await revoke(confirmRevoke.id);
+          setConfirmRevoke(null);
+        }}
+        onCancel={() => setConfirmRevoke(null)}
       />
 
       <ConfirmDialog
@@ -674,22 +696,32 @@ ${batchPreviewError}`
         icon="sparkles-outline"
         title={t('fichiers.cleanupConfirmTitle')}
         message={
-          cleanupPreviewLoading || !cleanupPreview
+          cleanupPreviewLoading
             ? t('fichiers.cleanupAnalyzing')
-            : buildDeletionMessage(t, 'fichiers.cleanupMessageEligible', cleanupPreview)
+            : cleanupPreviewError
+              ? `${t('fichiers.cleanupPreviewError')}\n${cleanupPreviewError}`
+              : cleanupPreview
+                ? buildDeletionMessage(t, 'fichiers.cleanupMessageEligible', cleanupPreview)
+                : t('fichiers.cleanupAnalyzing')
         }
         confirmLabel={
           cleanupPreview
             ? t('fichiers.cleanupConfirmLabel', { count: cleanupPreview.eligible })
-            : t('common.delete')
+            : cleanupPreviewLoading
+              ? t('common.delete')
+              : t('common.retry')
         }
-        tone="danger"
+        tone={cleanupPreview ? 'danger' : 'primary'}
         busy={cleanupBusy || cleanupPreviewLoading}
         focusCancel
-        onConfirm={cleanupConfirmed}
+        onConfirm={() => {
+          if (cleanupPreview) void cleanupConfirmed();
+          else void openCleanup();
+        }}
         onCancel={() => {
           setConfirmCleanup(false);
           setCleanupPreview(null);
+          setCleanupPreviewError(null);
         }}
       />
     </View>
