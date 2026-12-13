@@ -73,7 +73,7 @@ export function RapportRevenueCard({
             >
               {amount(revenueXof, i18n.language)}
             </Text>
-            <Text style={{ color: theme.textMuted, fontSize: type.h2, fontWeight: weight.bold }}>F</Text>
+            <Text style={{ color: theme.textMuted, fontSize: type.h2, fontWeight: weight.bold }}>FCFA</Text>
           </Row>
         )}
         {loading ? null : (
@@ -205,7 +205,7 @@ export function RapportPlanTable({
                 ) : null}
               </View>
               <View style={{ width: 92, alignItems: 'flex-end' }}>
-                <Text style={[NUM, { color: theme.text, fontSize: type.bodyLg, fontWeight: weight.bold }]}>{amount(r.revenueXof, i18n.language)} F</Text>
+                <Text style={[NUM, { color: theme.text, fontSize: type.bodyLg, fontWeight: weight.bold }]}>{amount(r.revenueXof, i18n.language)} FCFA</Text>
                 <Text style={[NUM, { color: theme.textMuted, fontSize: type.caption }]}>{Math.round(r.percent)} %</Text>
               </View>
             </Row>
