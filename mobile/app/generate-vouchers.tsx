@@ -7,9 +7,10 @@ import {
   createVoucherIdempotencyRepo,
   isBlockingServerError,
   parseRetryAfterSeconds,
+  type BlockAcknowledgement,
   type KeyValueStorage,
 } from '@/src/lib/voucherIdempotency';
-import { ScrollView, Share, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,7 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { describeError } from '@/src/lib/errors';
 import { lanBlockMessageKey, resolveVerifiedLanRoute } from '@/src/lib/lanRouting';
 import { PartialPushError, pushVouchersLan } from '@/src/services/mikrotik-lan/hotspotLan';
-import { finalGenerationOutcome, shouldPushViaLan } from '@/src/lib/voucherGeneration';
+import { confirmWithRetry, finalGenerationOutcome, shouldPushViaLan } from '@/src/lib/voucherGeneration';
 import { reportSilent, swallow } from '@/src/lib/report';
 import { TicketCard } from '@/src/components/TicketCard';
 import { printTickets, printTicketsDirect } from '@/src/lib/ticketsPdf';
@@ -116,6 +117,7 @@ function BatchResult({
   onShare,
   onNewBatch,
   onOpenFiles,
+  onUnblock,
   printBusy,
   printDirectBusy,
 }: {
@@ -137,6 +139,8 @@ function BatchResult({
   onPrintDirect: () => void;
   onShare: () => void;
   onNewBatch: () => void;
+  /** Présent seulement quand la génération est bloquée par l'anti-doublons. */
+  onUnblock?: () => void;
   printBusy: boolean;
   printDirectBusy: boolean;
 }) {
@@ -200,6 +204,11 @@ function BatchResult({
               <View style={{ flex: 1 }}>
                 <Button title={t('common.close')} variant="ghost" onPress={onNewBatch} />
               </View>
+              {onUnblock ? (
+                <View style={{ flexBasis: '100%' }}>
+                  <Button title={t('tickets.unblockAfterCheck')} variant="ghost" onPress={onUnblock} />
+                </View>
+              ) : null}
             </>
           ) : (
             <>
@@ -279,6 +288,8 @@ export default function GenerateVouchersScreen() {
   // (VOUCHER_REPLAY_SNAPSHOT_MISSING). Aucune nouvelle clé ne doit être
   // générée tant que l'utilisateur n'a pas explicitement acquitté l'état.
   const [replayBlocked, setReplayBlocked] = useState(false);
+  // Ce qu'un acquittement explicite libérera (voir `acknowledgeBlock`).
+  const blockAck = useRef<BlockAcknowledgement | null>(null);
 
   // Dépôt d'intention idempotence : construit une seule fois par montage de
   // l'écran. AsyncStorage pour persister l'intention entre fermetures d'app ;
@@ -398,6 +409,7 @@ export default function GenerateVouchersScreen() {
       if (ensured.kind === 'EXPIRED') {
         // Intention locale expirée : on NE rotate PAS. L'utilisateur doit
         // vérifier le lot précédent dans Fichiers ou acquitter.
+        blockAck.current = { kind: 'KEY', key: ensured.intention.key };
         setReplayBlocked(true);
         setLastOutcome('FAILED');
         setLastTotal(0);
@@ -407,6 +419,7 @@ export default function GenerateVouchersScreen() {
         return;
       }
       if (ensured.kind === 'CORRUPTED' || ensured.kind === 'UNSUPPORTED_VERSION') {
+        blockAck.current = { kind: 'CORRUPTED' };
         setReplayBlocked(true);
         setLastOutcome('FAILED');
         setLastTotal(0);
@@ -416,6 +429,7 @@ export default function GenerateVouchersScreen() {
         return;
       }
       if (ensured.kind === 'LIMIT_REACHED') {
+        blockAck.current = { kind: 'LIMIT' };
         setReplayBlocked(true);
         setLastOutcome('FAILED');
         setLastTotal(0);
@@ -456,6 +470,7 @@ export default function GenerateVouchersScreen() {
       // ne pas remplacer l'intention) mais on n'autorise plus de retry auto
       // tant que l'utilisateur n'a pas changé d'intention OU acquitté.
       if (isBlockingServerError(described.errorCode)) {
+        blockAck.current = { kind: 'KEY', key: idempotencyKey };
         setReplayBlocked(true);
         setLastOutcome('FAILED');
         setLastUncertain(false);
@@ -502,6 +517,22 @@ export default function GenerateVouchersScreen() {
     const lanPush = shouldPushViaLan(res) ? res.push : undefined;
     let observedIdentity: string | undefined;
     if (lanPush) {
+      // Les tickets sont déjà sur le routeur : une coupure passagère ne doit pas
+      // faire déclarer le lot en échec. Réseau / 5xx uniquement, un 4xx est définitif.
+      const confirmPushed = (items: { id: string; mikrotikId: string }[]) =>
+        confirmWithRetry(
+          () =>
+            api.routers.confirmVouchers(routerId, {
+              batchId: res.batchId,
+              items,
+              observedRouterIdentity: observedIdentity,
+            }),
+          {
+            attempts: 3,
+            delayMs: 1500,
+            isRetryable: (e) => axios.isAxiosError(e) && (!e.response || e.response.status >= 500),
+          },
+        );
       const reportFailure = (reason: string, code: string, pushed: number) =>
         api.routers
           .reportPushFailure(routerId, {
@@ -524,11 +555,7 @@ export default function GenerateVouchersScreen() {
         } else {
           const items = await pushVouchersLan(creds, res.vouchers, lanPush);
           pushedCount = items.length;
-          await api.routers.confirmVouchers(routerId, {
-            batchId: res.batchId,
-            items,
-            observedRouterIdentity: observedIdentity,
-          });
+          await confirmPushed(items);
           // Un succès LAN n'est acquis qu'une fois confirmPush passé (mikrotikId écrit côté
           // backend) : seulement alors le ticket est provisionné et distribuable.
           for (const it of items) confirmedIds.add(it.id);
@@ -539,8 +566,7 @@ export default function GenerateVouchersScreen() {
         if (e instanceof PartialPushError) {
           const pushed = e.pushed;
           pushedCount = pushed.length;
-          await api.routers
-            .confirmVouchers(routerId, { batchId: res.batchId, items: pushed, observedRouterIdentity: observedIdentity })
+          await confirmPushed(pushed)
             .then(() => {
               for (const it of pushed) confirmedIds.add(it.id);
             })
@@ -619,6 +645,29 @@ export default function GenerateVouchersScreen() {
       await idempotencyRepo.clearIfTerminal(idempotencyKey).catch(() => undefined);
     }
     setBusy(false);
+  }
+
+  // Seule sortie d'un blocage anti-doublons : l'utilisateur confirme avoir vérifié
+  // ses lots dans Fichiers. Jamais automatique (risque de lot en double).
+  function confirmUnblock() {
+    const ack = blockAck.current;
+    if (!ack) return;
+    Alert.alert(t('tickets.unblockTitle'), t('tickets.unblockMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.confirm'),
+        style: 'destructive',
+        onPress: () => {
+          idempotencyRepo
+            .acknowledgeBlock(ack)
+            .then(() => {
+              blockAck.current = null;
+              newBatch();
+            })
+            .catch((e) => reportSilent('generate-vouchers.idempotency.ack', e, { routerId }));
+        },
+      },
+    ]);
   }
 
   function newBatch() {
@@ -1091,6 +1140,7 @@ export default function GenerateVouchersScreen() {
             onPrintDirect={() => justGenerated && selectedPlan && printDirect(justGenerated, selectedPlan)}
             onShare={() => justGenerated && shareCodes(justGenerated)}
             onNewBatch={newBatch}
+            onUnblock={replayBlocked ? confirmUnblock : undefined}
             printBusy={printBusy}
             printDirectBusy={printDirectBusy}
           />

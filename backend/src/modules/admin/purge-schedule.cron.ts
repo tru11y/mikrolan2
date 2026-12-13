@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import * as Sentry from '@sentry/node';
-import { AuditAction } from '@prisma/client';
+import { AuditAction, TenantStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EventLogService } from '../events/event-log.service';
 import { TenantPurgeService } from '../tenant/tenant-purge.service';
@@ -29,7 +29,11 @@ export class PurgeScheduleCron {
   @Cron('0 4 * * *')
   async runScheduledPurges(): Promise<void> {
     const due = await this.prisma.tenant.findMany({
-      where: { purgeScheduledAt: { not: null, lte: new Date() } },
+      // Jamais un compte ACTIVE : une échéance orpheline ne vaut pas ordre de purge.
+      where: {
+        purgeScheduledAt: { not: null, lte: new Date() },
+        status: { not: TenantStatus.ACTIVE },
+      },
       select: { id: true, slug: true, purgeScheduledByTenantId: true },
     });
 
