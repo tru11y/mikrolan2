@@ -688,7 +688,7 @@ export default function GenerateVouchersScreen() {
         contentContainerStyle={{
           gap: 20,
           padding: 16,
-          paddingBottom: navHeight + (showResult ? 96 : 140),
+          paddingBottom: navHeight + (showResult ? 120 : 170),
         }}
         keyboardShouldPersistTaps="handled"
       >
@@ -767,9 +767,10 @@ export default function GenerateVouchersScreen() {
                 <Press
                   accessibilityRole="button"
                   onPress={() => router.push({ pathname: '/plans', params: { routerId } })}
-                  style={{ minHeight: 44, justifyContent: 'center' }}
                 >
-                  <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.managePlans')}</Text>
+                  <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                    <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.managePlans')}</Text>
+                  </View>
                 </Press>
               </View>
               {plansQuery.isLoading ? (
@@ -879,9 +880,10 @@ export default function GenerateVouchersScreen() {
                 <Press
                   accessibilityRole="button"
                   onPress={() => router.push({ pathname: '/ticket-settings', params: { routerId } })}
-                  style={{ minHeight: 44, justifyContent: 'center' }}
                 >
-                  <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.printTemplate')}</Text>
+                  <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                    <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.printTemplate')}</Text>
+                  </View>
                 </Press>
               </View>
               <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 8 }}>
@@ -916,7 +918,9 @@ export default function GenerateVouchersScreen() {
           right: 0,
           bottom: navHeight - 16,
           paddingHorizontal: 16,
-          paddingVertical: 12,
+          paddingTop: 12,
+          // Laisse la place au bouton Vendre surélevé de la barre.
+          paddingBottom: 36,
           gap: 8,
           backgroundColor: theme.bg,
           borderTopWidth: 1,
