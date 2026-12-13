@@ -26,7 +26,10 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 20
+          # Node 22 pour les tests : testcontainers/undici (e2e) exige >=22
+          # (webidl.util.markAsUncloneable). Le runtime serveur est Node 20,
+          # construit par le job build-artifact ; écart assumé et documenté.
+          node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
