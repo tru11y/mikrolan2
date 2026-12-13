@@ -315,7 +315,7 @@ export default function GenerateVouchersScreen() {
   const selectedPlan = plansQuery.data?.find((p) => p.id === planId) ?? null;
   const totalValueXof = (selectedPlan?.priceXof ?? 0) * quantity;
 
-  async function printBatch(codes: VoucherItem[], plan: Plan) {
+  async function printBatch(codes: VoucherItem[], plan: Plan, seqOverride?: number | null) {
     setPrintBusy(true);
     try {
       const r = routerQuery.data;
@@ -326,7 +326,9 @@ export default function GenerateVouchersScreen() {
         priceXof: plan.priceXof,
         tickets: codes.map((v) => ({ code: v.code })),
         template: r?.ticketTemplate,
-        batchSeq: lastBatchSeq ?? undefined,
+        // seqOverride : le PDF automatique part AVANT que setLastBatchSeq ne soit
+        // appliqué (state async) → sans ça, le n° de lot était décalé d'un cran.
+        batchSeq: (seqOverride ?? lastBatchSeq) ?? undefined,
       });
     } catch (e) {
       reportSilent('generate-vouchers.print-batch', e, { routerId });
@@ -630,7 +632,7 @@ export default function GenerateVouchersScreen() {
     await qc.invalidateQueries({ queryKey: ['batches', routerId] });
 
     if (outputFormat === 'pdf' && selectedPlan && usable.length) {
-      await printBatch(usable, selectedPlan);
+      await printBatch(usable, selectedPlan, res.batchSeq);
     }
     // Clear de la clé :
     //  - REMOTE (serveur a poussé) : toute issue terminale est définitive →
