@@ -3,6 +3,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RouterHealth } from '@prisma/client';
+import { formatNotifDate } from '../../common/format/datetime';
 
 const OFFLINE_THRESHOLD_MS = 5 * 60 * 1000; // 5 min sans heartbeat = OFFLINE
 export const DEGRADED_THRESHOLD = 3; // 3+ sync failures = DEGRADED
@@ -59,7 +60,7 @@ export class RouterHealthCron {
           router.tenantId,
           'ROUTER_OFFLINE',
           `Routeur ${routerName} hors ligne`,
-          `Le routeur ${routerName} ne répond plus depuis 5 minutes.`,
+          `Injoignable depuis 5 min\n${formatNotifDate(now)}`,
           router.id,
         );
         this.logger.warn(`Router ${router.identity} → OFFLINE`);
@@ -70,7 +71,7 @@ export class RouterHealthCron {
           router.tenantId,
           'ROUTER_ONLINE',
           `Routeur ${routerName} en ligne`,
-          `Le routeur ${routerName} est de nouveau joignable.`,
+          `De nouveau joignable\n${formatNotifDate(now)}`,
           router.id,
         );
         this.logger.log(`Router ${router.identity} → ONLINE`);
