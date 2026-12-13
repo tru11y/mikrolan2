@@ -1,6 +1,6 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent } from '@/src/lib/report';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Linking, ScrollView, Switch, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -126,12 +126,14 @@ export default function RouterSettingsScreen() {
   const [removeBusy, setRemoveBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const initedRouterRef = useRef<string | null>(null);
   useEffect(() => {
-    if (routerQuery.data) {
-      setAlias(routerQuery.data.alias ?? '');
-      setPushEnabled(routerQuery.data.pushNotifications);
-    }
-  }, [routerQuery.data]);
+    if (!routerQuery.data) return;
+    if (initedRouterRef.current === routerId) return;
+    initedRouterRef.current = routerId;
+    setAlias(routerQuery.data.alias ?? '');
+    setPushEnabled(routerQuery.data.pushNotifications);
+  }, [routerQuery.data, routerId]);
 
   async function togglePush(value: boolean) {
     if (!routerId) return;

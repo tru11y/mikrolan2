@@ -229,9 +229,14 @@ export class AdminService {
       throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a été supprimé : son statut ne peut plus changer.');
     }
 
+    // Réactivation : une purge planifiée ne doit pas survivre au retour en
+    // ACTIVE, sinon le cron effacerait un client actif à l'échéance.
     const updated = await this.prisma.tenant.update({
       where: { id },
-      data: { status: dto.status },
+      data:
+        dto.status === TenantStatus.ACTIVE
+          ? { status: dto.status, purgeScheduledAt: null, purgeScheduledByTenantId: null }
+          : { status: dto.status },
       select: { id: true, name: true, status: true },
     });
 
@@ -627,7 +632,7 @@ export class AdminService {
 
   async listInvoices(query: ListInvoicesQueryDto): Promise<Page<unknown>> {
     const rows = await this.prisma.invoice.findMany({
-      where: { status: query.status },
+      where: query.status ? { status: query.status } : {},
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),

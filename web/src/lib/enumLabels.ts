@@ -92,6 +92,8 @@ const INVOICE_STATUS: Record<string, string> = {
   SENT: 'Envoyée',
   PAID: 'Payée',
   OVERDUE: 'En retard',
+  FAILED: 'Échouée',
+  REFUNDED: 'Remboursée',
 };
 
 const DATA_QUALITY: Record<string, string> = {

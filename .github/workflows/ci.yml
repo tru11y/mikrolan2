@@ -22,10 +22,13 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
+          # Node 22 pour les tests : testcontainers/undici (e2e) exige >=22
+          # (webidl.util.markAsUncloneable). Le runtime serveur est Node 20,
+          # construit par le job build-artifact ; écart assumé et documenté.
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
@@ -67,9 +70,9 @@ jobs:
       run:
         working-directory: mobile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -93,9 +96,9 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -109,7 +112,7 @@ jobs:
     name: Deploy scripts — shellcheck + tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: shellcheck
         run: shellcheck -x -S warning backend/deploy/release/*.sh backend/deploy/release/test/run-tests.sh backend/deploy/radius/*.sh backend/deploy/radius/mikrolan-radius-sync backend/deploy/backup/mikrolan-exports-backup.sh backend/deploy/backup/mikrolan-backup-staleness-check.sh backend/deploy/backup/test/run-tests.sh
       - name: Tests
@@ -117,12 +120,29 @@ jobs:
           bash backend/deploy/release/test/run-tests.sh
           bash backend/deploy/backup/test/run-tests.sh
 
-  # Ancien déploiement (npm ci + build SUR le VPS). Reste le mode PAR DÉFAUT tant que la variable de dépôt
-  # DEPLOY_MODE n'est pas « artifact » : fusionner ce changement ne modifie donc rien en production.
+  # Garde : DEPLOY_MODE doit valoir exactement 'artifact' ou 'legacy'. Toute autre valeur
+  # (vide, faute de frappe) fait ÉCHOUER le pipeline plutôt que de retomber en silence sur
+  # l'ancien déploiement (git reset --hard + build/migrate sur le VPS).
+  deploy-mode-guard:
+    name: Deploy mode guard
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - name: Valider DEPLOY_MODE
+        env:
+          DEPLOY_MODE: ${{ vars.DEPLOY_MODE }}
+        run: |
+          case "$DEPLOY_MODE" in
+            artifact|legacy) echo "DEPLOY_MODE=$DEPLOY_MODE" ;;
+            *) echo "::error::DEPLOY_MODE invalide ('$DEPLOY_MODE') : attendu 'artifact' ou 'legacy'"; exit 1 ;;
+          esac
+
+  # Ancien déploiement (npm ci + build SUR le VPS). N'est utilisé QUE si DEPLOY_MODE='legacy'
+  # explicite (plus de repli silencieux sur une valeur inconnue : voir deploy-mode-guard).
   deploy:
     name: Deploy to VPS
-    needs: [backend, mobile]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_MODE != 'artifact'
+    needs: [backend, mobile, web, deploy-mode-guard]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_MODE == 'legacy'
     runs-on: ubuntu-latest
     steps:
       - name: Deploy via SSH
@@ -202,16 +222,16 @@ jobs:
   # Procédure : docs/runbooks/deploy-artifact.md
   build-artifact:
     name: Build release artifact
-    needs: [backend, mobile, deploy-scripts]
+    needs: [backend, mobile, web, deploy-scripts, deploy-mode-guard]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_MODE == 'artifact'
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # La version majeure de Node doit être celle du serveur (modules natifs) ; le manifeste l'enregistre
       # et le déploiement refuse une archive construite pour une autre version.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
 
@@ -220,7 +240,7 @@ jobs:
       - name: Build artifact (backend + console web)
         run: bash backend/deploy/release/build-release.sh "$RUNNER_TEMP/release" "$GITHUB_SHA"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-${{ github.sha }}
           path: ${{ runner.temp }}/release/mikrolan-api-*
@@ -238,7 +258,7 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-${{ github.sha }}
           path: release

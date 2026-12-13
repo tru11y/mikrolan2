@@ -41,7 +41,9 @@ export function VoucherTable({
         </thead>
         <tbody>
           {items.map((v) => {
-            const canRevoke = v.status === 'GENERATED' || v.status === 'ACTIVE';
+            // Le backend refuse la révocation d'un ticket ACTIVE sans `force` :
+            // on ne propose « Révoquer » que pour les GENERATED (non utilisés).
+            const canRevoke = v.status === 'GENERATED';
             const busyRevoke = pendingId === v.id && pendingAction === 'revoke';
             const busyReprint = pendingId === v.id && pendingAction === 'reprint';
             return (

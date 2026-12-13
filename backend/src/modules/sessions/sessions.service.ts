@@ -102,8 +102,12 @@ export class SessionsService {
     const now = new Date();
     const codes = [...new Set(active.map((r) => r.user).filter(Boolean))];
 
+    // Ce chemin (sync app/LAN depuis /ip/hotspot/active) ne possède QUE les
+    // sessions non-RADIUS (acctSessionId null). Les sessions RADIUS sont gérées
+    // par l'accounting FreeRADIUS (clé acctSessionId) : les terminer ou les
+    // réécrire ici corromprait leur comptage (usedBytes) et les rouvrirait à tort.
     const open = await this.prisma.session.findMany({
-      where: { routerId, status: SessionStatus.ACTIVE },
+      where: { routerId, status: SessionStatus.ACTIVE, acctSessionId: null },
       select: { id: true, voucher: { select: { code: true } } },
     });
     const ended = open.filter((s) => !codes.includes(s.voucher.code));
@@ -143,7 +147,12 @@ export class SessionsService {
         id: true,
         code: true,
         status: true,
-        sessions: { where: { routerId }, select: { id: true } },
+        sessions: {
+          where: { routerId, acctSessionId: null },
+          orderBy: { lastSeenAt: 'desc' },
+          take: 1,
+          select: { id: true },
+        },
         plan: { select: { priceXof: true } },
       },
     });

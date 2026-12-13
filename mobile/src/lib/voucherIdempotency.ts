@@ -137,6 +137,12 @@ export type EnsureKeyResult =
   | { kind: 'UNSUPPORTED_VERSION'; version: unknown }
   | { kind: 'LIMIT_REACHED'; count: number };
 
+/** Ce que l'utilisateur acquitte après avoir vérifié ses lots dans Fichiers. */
+export type BlockAcknowledgement =
+  | { kind: 'KEY'; key: string }
+  | { kind: 'LIMIT' }
+  | { kind: 'CORRUPTED' };
+
 export interface VoucherIdempotencyRepo {
   /** État brut sans ajout d'intention (lecture seule). */
   inspect(now?: Date): Promise<LoadedState>;
@@ -168,6 +174,12 @@ export interface VoucherIdempotencyRepo {
    * l'interface et occuperaient à vie des places de MAX_INTENTIONS.
    */
   forgetRouter(routerId: string): Promise<void>;
+  /**
+   * Résolution humaine d'un blocage (seule sortie prévue, jamais automatique) :
+   * KEY → retire l'intention bloquée ; LIMIT → libère la plus ancienne ;
+   * CORRUPTED → repart d'un stockage vide.
+   */
+  acknowledgeBlock(ack: BlockAcknowledgement): Promise<void>;
 }
 
 function emptyBundle(): { version: number; intentions: Record<string, StoredIntention>; recentOrder: string[] } {
@@ -317,6 +329,23 @@ export function createVoucherIdempotencyRepo(
         await storage.setItem(STORAGE_KEY, JSON.stringify(bundle));
         return;
       }
+    },
+
+    async acknowledgeBlock(ack) {
+      if (ack.kind === 'CORRUPTED') {
+        await storage.removeItem(STORAGE_KEY);
+        return;
+      }
+      if (ack.kind === 'KEY') {
+        await this.forceClear(ack.key);
+        return;
+      }
+      const state = await load();
+      if (state.kind !== 'LOADED') return;
+      // recentOrder est MRU : la plus ancienne intention est en dernier.
+      const oldest = state.recentOrder[state.recentOrder.length - 1];
+      const intention = oldest ? state.intentions[oldest] : undefined;
+      if (intention) await this.forceClear(intention.key);
     },
 
     async forgetRouter(routerId) {
