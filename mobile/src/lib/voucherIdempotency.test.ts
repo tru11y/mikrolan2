@@ -13,7 +13,9 @@ import {
   isBlockingServerError,
   parseRetryAfterSeconds,
   parseStoredBundle,
+  reconcileIntentions,
   type KeyValueStorage,
+  type ReconcilableBatch,
 } from './voucherIdempotency.ts';
 
 const KEY_A = '11111111-1111-4111-8111-111111111111';
@@ -384,4 +386,68 @@ test('stored payload contains no password, token, credential, or voucher code', 
   assert.doesNotMatch(persisted, /token/i);
   assert.doesNotMatch(persisted, /credential/i);
   assert.doesNotMatch(persisted, /voucher.{0,6}code/i);
+});
+
+// ── reconcileIntentions ──────────────────────────────────────────────────────
+
+const batch = (over: Partial<ReconcilableBatch>): ReconcilableBatch => ({
+  id: 'b-default',
+  routerId: 'r1',
+  planId: 'p1',
+  quantity: 3,
+  status: 'COMPLETED',
+  ...over,
+});
+
+test('reconcileIntentions: purge une intention dont le lot est COMPLETED (empreinte)', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+  await repo.ensureKeyFor(INTENTION); // r1/p1/3
+  const n = await reconcileIntentions(repo, 'r1', [batch({ id: 'b1' })]);
+  assert.equal(n, 1);
+  assert.equal((await repo.inspect()).kind === 'LOADED' && Object.keys((await repo.inspect() as { intentions: object }).intentions).length, 0);
+});
+
+test('reconcileIntentions: purge par batchId même si empreinte absente', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+  const r = await repo.ensureKeyFor(INTENTION);
+  assert.equal(r.kind, 'VALID');
+  if (r.kind === 'VALID') await repo.attachBatchId(r.intention.key, 'bX');
+  // lot avec autre empreinte mais même batchId
+  const n = await reconcileIntentions(repo, 'r1', [batch({ id: 'bX', planId: 'other', quantity: 99 })]);
+  assert.equal(n, 1);
+});
+
+test('reconcileIntentions: ne purge PAS un lot non terminal (FAILED/GENERATING/PENDING)', async () => {
+  for (const status of ['FAILED', 'GENERATING', 'PENDING']) {
+    const storage = makeStorage();
+    const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+    await repo.ensureKeyFor(INTENTION);
+    const n = await reconcileIntentions(repo, 'r1', [batch({ id: 'b1', status })]);
+    assert.equal(n, 0, `statut ${status} ne doit pas purger`);
+  }
+});
+
+test('reconcileIntentions: ne touche pas les intentions d\'un autre routeur', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+  await repo.ensureKeyFor(INTENTION); // r1
+  const n = await reconcileIntentions(repo, 'r2', [batch({ id: 'b1', routerId: 'r2' })]);
+  assert.equal(n, 0);
+});
+
+test('reconcileIntentions: libère la limite MAX_INTENTIONS', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F));
+  // Remplir la limite avec 5 intentions distinctes (même routeur, quantités différentes).
+  for (let q = 1; q <= MAX_INTENTIONS; q++) {
+    await repo.ensureKeyFor({ routerId: 'r1', planId: 'p1', quantity: q });
+  }
+  assert.equal((await repo.ensureKeyFor({ routerId: 'r1', planId: 'p1', quantity: 99 })).kind, 'LIMIT_REACHED');
+  // Le serveur a finalisé l'une d'elles (quantity 2).
+  const n = await reconcileIntentions(repo, 'r1', [batch({ id: 'b2', quantity: 2 })]);
+  assert.equal(n, 1);
+  // La place est libérée : une nouvelle intention passe.
+  assert.equal((await repo.ensureKeyFor({ routerId: 'r1', planId: 'p1', quantity: 99 })).kind, 'VALID');
 });
