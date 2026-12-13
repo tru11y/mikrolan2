@@ -40,7 +40,7 @@ const NAV: NavGroup[] = [
       { href: '/admin/flotte', label: 'Flotte', roles: ['SUPER_ADMIN'] },
       { href: '/admin/utilisateurs', label: 'Utilisateurs', roles: ['SUPER_ADMIN'] },
       { href: '/admin/wireguard', label: 'WireGuard', roles: ['SUPER_ADMIN'] },
-      { href: '/admin/verificateurs', label: 'Vérificateurs', roles: ['ADMIN', 'SUPER_ADMIN'] },
+      { href: '/admin/verificateurs', label: 'Vérificateurs', roles: ['OWNER', 'ADMIN', 'SUPER_ADMIN'] },
     ],
   },
 ];

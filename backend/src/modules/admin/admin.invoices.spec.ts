@@ -6,7 +6,7 @@ import {
 import { AdminService } from './admin.service';
 
 const mockPrisma: Record<string, any> = {
-  invoice: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+  invoice: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([]) },
   subscription: { update: jest.fn() },
   tenant: { update: jest.fn() },
   notification: { create: jest.fn().mockResolvedValue({ id: 'notif-1' }) },
@@ -181,5 +181,23 @@ describe('AdminService.rejectInvoice', () => {
       service.rejectInvoice('inv-1', actor, { reason: 'x' }),
     ).rejects.toMatchObject({ status: 400 });
     expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminService.listInvoices — filtre de statut (regression audit-p3 invoices)', () => {
+  it('sans statut (« Tous les statuts ») : aucune contrainte de statut', async () => {
+    mockPrisma.invoice.findMany.mockResolvedValue([]);
+    await buildService().listInvoices({ limit: 50 } as never);
+    expect(mockPrisma.invoice.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: {} }),
+    );
+  });
+
+  it('avec statut : filtre sur ce statut', async () => {
+    mockPrisma.invoice.findMany.mockResolvedValue([]);
+    await buildService().listInvoices({ status: 'PAID', limit: 50 } as never);
+    expect(mockPrisma.invoice.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { status: 'PAID' } }),
+    );
   });
 });

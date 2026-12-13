@@ -632,7 +632,7 @@ export class AdminService {
 
   async listInvoices(query: ListInvoicesQueryDto): Promise<Page<unknown>> {
     const rows = await this.prisma.invoice.findMany({
-      where: { status: query.status },
+      where: query.status ? { status: query.status } : {},
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
