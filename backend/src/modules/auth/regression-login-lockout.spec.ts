@@ -4,20 +4,25 @@ import { AuthService } from './auth.service';
 import { LoginThrottleService } from './login-throttle.service';
 
 /**
- * Non-régression PR #154 — verrouillage de compte après N échecs.
+ * Non-régression verrouillage de connexion.
  *
- * Bug verrouillé : après trop d'échecs de login le compte doit se verrouiller
- * (rejet AVANT le lookup DB et le argon2.verify, pour tuer le vecteur
- * d'épuisement CPU et le brute-force distribué), puis se DÉVERROUILLER
- * proprement après un login réussi (reset du compteur). Une régression qui
- * ne verrouille plus ouvre le brute-force ; une qui ne déverrouille jamais
- * enferme dehors un utilisateur légitime.
+ * PR #154 (origine) : après N échecs, rejet AVANT lookup DB + argon2 (anti
+ * épuisement CPU / brute-force), puis déverrouillage au login réussi.
+ *
+ * Audit 2026-12-13 (durcissement) : le compteur unique par e-mail permettait à
+ * un TIERS non authentifié de verrouiller n'importe quel compte (DoS) et
+ * bloquait aussi les connexions OAuth. Désormais deux verrous distincts :
+ *  - par IP (`login:ip:<ip>`) sur le chemin mot de passe, avant argon2 ;
+ *  - par compte MFA (`login:mfa:<email>`), armé seulement après mot de passe
+ *    valide + code TOTP faux.
+ * INCR+EXPIRE atomiques (eval Lua) : plus de verrou permanent si EXPIRE échoue.
  */
 
 const MAX_FAILURES = 10;
 const WINDOW_SECONDS = 15 * 60;
+const IP = '203.0.113.7';
 
-/** Faux Redis en mémoire : reproduit incr/expire/get/del pour exercer le vrai service. */
+/** Faux Redis en mémoire : get/del + eval atomique (incr puis expire si 1er). */
 function fakeRedis() {
   const store = new Map<string, string>();
   const ttl = new Map<string, number>();
@@ -25,14 +30,11 @@ function fakeRedis() {
     store,
     ttl,
     get: jest.fn(async (k: string) => store.get(k) ?? null),
-    incr: jest.fn(async (k: string) => {
+    eval: jest.fn(async (_lua: string, _n: number, k: string, ttlArg: string) => {
       const n = Number(store.get(k) ?? '0') + 1;
       store.set(k, String(n));
+      if (n === 1) ttl.set(k, Number(ttlArg));
       return n;
-    }),
-    expire: jest.fn(async (k: string, s: number) => {
-      ttl.set(k, s);
-      return 1;
     }),
     del: jest.fn(async (k: string) => {
       store.delete(k);
@@ -42,47 +44,46 @@ function fakeRedis() {
   };
 }
 
-describe('login lockout lifecycle (regression #154)', () => {
-  const EMAIL = 'victim@test.com';
-
-  it('account locks after N failed attempts and unlocks after reset (regression #154)', async () => {
-    const redis = fakeRedis();
-    const throttle = new LoginThrottleService(redis as never);
-
-    // En-dessous du seuil : jamais verrouillé.
-    for (let i = 0; i < MAX_FAILURES - 1; i++) await throttle.recordFailure(EMAIL);
-    expect(await throttle.isLocked(EMAIL)).toBe(false);
-
-    // Le N-ième échec déclenche le verrou.
-    await throttle.recordFailure(EMAIL);
-    expect(await throttle.isLocked(EMAIL)).toBe(true);
-
-    // Déverrouillage par reset (login réussi) : réutilisable aussitôt.
-    await throttle.reset(EMAIL);
-    expect(await throttle.isLocked(EMAIL)).toBe(false);
+describe('LoginThrottleService — verrous IP et MFA', () => {
+  it('verrou IP : se pose au seuil, se lève au reset', async () => {
+    const throttle = new LoginThrottleService(fakeRedis() as never);
+    for (let i = 0; i < MAX_FAILURES - 1; i++) await throttle.recordIpFailure(IP);
+    expect(await throttle.isIpLocked(IP)).toBe(false);
+    await throttle.recordIpFailure(IP);
+    expect(await throttle.isIpLocked(IP)).toBe(true);
+    await throttle.resetIp(IP);
+    expect(await throttle.isIpLocked(IP)).toBe(false);
   });
 
-  it('la fenêtre glissante n’est armée (TTL) qu’au premier échec (regression #154)', async () => {
+  it('TTL armé une seule fois, atomiquement avec l’INCR (regression #154 + audit-p2 lockout)', async () => {
     const redis = fakeRedis();
     const throttle = new LoginThrottleService(redis as never);
-
-    await throttle.recordFailure(EMAIL);
-    await throttle.recordFailure(EMAIL);
-
-    expect(redis.expire).toHaveBeenCalledTimes(1);
-    expect(redis.expire).toHaveBeenCalledWith(`login:fail:${EMAIL}`, WINDOW_SECONDS);
+    await throttle.recordIpFailure(IP);
+    await throttle.recordIpFailure(IP);
+    // eval (incr+expire) appelé à chaque échec ; TTL fixé une fois à la fenêtre.
+    expect(redis.eval).toHaveBeenCalledTimes(2);
+    expect(redis.ttl.get('login:ip:203.0.113.7')).toBe(WINDOW_SECONDS);
+    expect(redis.store.get('login:ip:203.0.113.7')).toBe('2');
   });
 
-  it('fail-open : une panne Redis ne verrouille jamais un compte légitime (regression #154)', async () => {
+  it('fail-open : une panne Redis ne verrouille jamais (regression #154)', async () => {
     const redis = fakeRedis();
     redis.get.mockRejectedValueOnce(new Error('redis down'));
     const throttle = new LoginThrottleService(redis as never);
+    expect(await throttle.isIpLocked(IP)).toBe(false);
+  });
 
-    expect(await throttle.isLocked(EMAIL)).toBe(false);
+  it('verrou MFA keyé par e-mail, indépendant du verrou IP (regression audit-p2 lockout)', async () => {
+    const redis = fakeRedis();
+    const throttle = new LoginThrottleService(redis as never);
+    for (let i = 0; i < MAX_FAILURES; i++) await throttle.recordMfaFailure('victim@test.com');
+    expect(await throttle.isMfaLocked('victim@test.com')).toBe(true);
+    // Le verrou MFA n'affecte pas le verrou IP et réciproquement.
+    expect(await throttle.isIpLocked(IP)).toBe(false);
   });
 });
 
-describe('AuthService.login enforces the lock (regression #154)', () => {
+describe('AuthService.login — verrou par IP', () => {
   const PASSWORD = 'P@ssw0rd123!';
   let PASSWORD_HASH: string;
 
@@ -117,45 +118,69 @@ describe('AuthService.login enforces the lock (regression #154)', () => {
     return { service, prisma, tokens };
   }
 
+  // Compte SANS MFA : assertMfaWithThrottle est un no-op, le test isole le verrou IP.
   const activeUser = {
     id: 'u1',
     tenantId: 't1',
     role: UserRole.OWNER,
     status: UserStatus.ACTIVE,
     passwordHash: '',
+    emailVerifiedAt: new Date(),
+    totpEnabledAt: null,
+    totpSecretEnc: null,
   };
 
   beforeAll(() => {
     activeUser.passwordHash = PASSWORD_HASH;
   });
 
-  it('a locked account is rejected before any DB lookup or argon2 verify (regression #154)', async () => {
-    const redis = fakeRedis();
-    const throttle = new LoginThrottleService(redis as never);
-    // Amener le compteur au seuil → verrou réel.
-    for (let i = 0; i < MAX_FAILURES; i++) await throttle.recordFailure('victim@test.com');
+  it('une IP verrouillée est rejetée avant tout lookup DB ou argon2 (regression #154)', async () => {
+    const throttle = new LoginThrottleService(fakeRedis() as never);
+    for (let i = 0; i < MAX_FAILURES; i++) await throttle.recordIpFailure(IP);
 
     const { service, prisma } = build(throttle, activeUser);
 
     await expect(
-      service.login({ email: 'Victim@Test.com', password: PASSWORD }),
+      service.login({ email: 'victim@test.com', password: PASSWORD }, IP),
     ).rejects.toMatchObject({ status: 401 });
-    // Pas de lookup ni de hash : vecteurs brute-force / CPU neutralisés.
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 
-  it('after unlock (reset) a correct login succeeds again (regression #154)', async () => {
+  it('un tiers ne peut PAS verrouiller le compte de la victime : elle se connecte depuis une autre IP (regression audit-p2 lockout)', async () => {
+    const throttle = new LoginThrottleService(fakeRedis() as never);
+    // L'attaquant martèle de mauvais mots de passe depuis SON IP → son IP se verrouille.
+    const attackerIp = '198.51.100.9';
+    for (let i = 0; i < MAX_FAILURES; i++) await throttle.recordIpFailure(attackerIp);
+    expect(await throttle.isIpLocked(attackerIp)).toBe(true);
+
+    // La victime, depuis une IP propre, se connecte normalement.
+    const { service, tokens } = build(throttle, activeUser);
+    const res = await service.login({ email: 'victim@test.com', password: PASSWORD }, '192.0.2.50');
+    expect(res).toMatchObject({ accessToken: 'at' });
+    expect(tokens.issueTokens).toHaveBeenCalled();
+  });
+
+  it('les échecs mot de passe n’arment QUE la clé IP, jamais une clé compte (regression audit-p2 lockout)', async () => {
     const redis = fakeRedis();
     const throttle = new LoginThrottleService(redis as never);
-    for (let i = 0; i < MAX_FAILURES; i++) await throttle.recordFailure('victim@test.com');
-    await throttle.reset('victim@test.com');
+    const { service } = build(throttle, null); // user inconnu → échec pré-identité
 
-    const { service, tokens } = build(throttle, activeUser);
+    await expect(
+      service.login({ email: 'victim@test.com', password: 'wrong' }, IP),
+    ).rejects.toMatchObject({ status: 401 });
 
-    const result = await service.login({ email: 'victim@test.com', password: PASSWORD });
-    expect(result).toEqual({ accessToken: 'at', refreshToken: 'rt', expiresIn: 900 });
-    expect(tokens.issueTokens).toHaveBeenCalled();
-    // Le succès a reset le compteur → plus verrouillé.
-    expect(await throttle.isLocked('victim@test.com')).toBe(false);
+    const keys = [...redis.store.keys()];
+    expect(keys).toEqual(['login:ip:203.0.113.7']);
+    expect(keys.some((k) => k.startsWith('login:mfa:') || k.startsWith('login:fail:'))).toBe(false);
+  });
+
+  it('un login réussi réinitialise le compteur IP (regression #154)', async () => {
+    const throttle = new LoginThrottleService(fakeRedis() as never);
+    for (let i = 0; i < MAX_FAILURES - 1; i++) await throttle.recordIpFailure(IP);
+
+    const { service } = build(throttle, activeUser);
+    await service.login({ email: 'victim@test.com', password: PASSWORD }, IP);
+
+    expect(await throttle.isIpLocked(IP)).toBe(false);
   });
 });

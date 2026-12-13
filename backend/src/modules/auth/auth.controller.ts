@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Ip,
   Patch,
   Post,
 } from '@nestjs/common';
@@ -79,8 +80,11 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  login(@Body(new ZodValidationPipe(loginSchema)) dto: LoginDto) {
-    return this.auth.login(dto);
+  login(
+    @Ip() ip: string,
+    @Body(new ZodValidationPipe(loginSchema)) dto: LoginDto,
+  ) {
+    return this.auth.login(dto, ip);
   }
 
   @Public()
