@@ -268,17 +268,16 @@ export class AuthService {
     }
   }
 
-  async login(dto: LoginDto): Promise<TokenPair> {
+  async login(dto: LoginDto, ip: string): Promise<TokenPair> {
     const email = dto.email.toLowerCase();
 
     // Uniform failure to avoid user-enumeration.
     const invalid = new UnauthorizedException('Invalid credentials');
 
-    // Reject locked accounts BEFORE the user lookup and argon2 verify: blunts
-    // distributed brute-force the per-IP limit can't catch, removes the argon2
-    // CPU-exhaustion vector, and bounds TOTP guessing. A locked account is
-    // indistinguishable from a wrong password.
-    if (await this.loginThrottle.isLocked(email)) throw invalid;
+    // Verrou par IP, AVANT le lookup et argon2 : bride le brute-force d'une IP
+    // et supprime le vecteur d'épuisement CPU. Keyé par IP (et non par e-mail)
+    // pour qu'un tiers ne puisse PAS verrouiller le compte de la victime.
+    if (await this.loginThrottle.isIpLocked(ip)) throw invalid;
 
     const user = await this.prisma.user.findUnique({
       where: { email },
@@ -289,22 +288,19 @@ export class AuthService {
       await argon2
         .hash(dto.password, ARGON)
         .catch(logAndContinue(this.logger, 'Dummy hash (anti-timing)'));
-      await this.loginThrottle.recordFailure(email);
+      await this.loginThrottle.recordIpFailure(ip);
       throw invalid;
     }
 
     const ok = await argon2.verify(user.passwordHash, dto.password);
     if (!ok) {
-      await this.loginThrottle.recordFailure(email);
+      await this.loginThrottle.recordIpFailure(ip);
       throw invalid;
     }
-    try {
-      this.mfa.assertLogin(user, dto.totpCode);
-    } catch (err) {
-      await this.loginThrottle.recordFailure(email);
-      throw err;
-    }
-    await this.loginThrottle.reset(email);
+    // Mot de passe VALIDE : l'étape MFA utilise le verrou par compte (anti
+    // brute-force du code TOTP), inarmable par un tiers sans le mot de passe.
+    await this.assertMfaWithThrottle(user, dto.totpCode);
+    await this.loginThrottle.resetIp(ip);
 
     // Le back-office affiche la dernière connexion pour distinguer un compte
     // abandonné d'un compte actif. Sans await bloquant sur l'échec : ne pas
@@ -985,16 +981,23 @@ export class AuthService {
     user: { email: string; totpSecretEnc: string | null; totpEnabledAt: Date | null },
     totpCode?: string,
   ): Promise<void> {
-    if (await this.loginThrottle.isLocked(user.email)) {
+    // Pas de MFA active : assertLogin est un no-op et AUCUN verrou n'est lu —
+    // une connexion Google/Apple sans MFA n'est donc jamais bloquée par
+    // l'activité du chemin mot de passe.
+    if (!user.totpEnabledAt) {
+      this.mfa.assertLogin(user, totpCode);
+      return;
+    }
+    if (await this.loginThrottle.isMfaLocked(user.email)) {
       throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_MFA_INVALID, 'Code de vérification invalide.');
     }
     try {
       this.mfa.assertLogin(user, totpCode);
     } catch (err) {
-      await this.loginThrottle.recordFailure(user.email);
+      await this.loginThrottle.recordMfaFailure(user.email);
       throw err;
     }
-    await this.loginThrottle.reset(user.email);
+    await this.loginThrottle.resetMfa(user.email);
   }
 
   async verifyEmail(dto: VerifyEmailDto): Promise<{ verified: true }> {
