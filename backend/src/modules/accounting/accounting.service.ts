@@ -32,7 +32,7 @@ export interface RevenueByRouterItem {
 export interface InvoiceItem {
   id: string;
   number: string;
-  status: 'DRAFT' | 'SENT' | 'PAID' | 'OVERDUE';
+  status: 'DRAFT' | 'SENT' | 'PAID' | 'OVERDUE' | 'FAILED' | 'REFUNDED';
   subtotalXof: number;
   taxXof: number;
   totalXof: number;
@@ -201,14 +201,16 @@ export class AccountingService {
     },
     seqNum: number,
   ): InvoiceItem {
-    const start = new Date(inv.createdAt);
-    start.setDate(start.getDate() - inv.periodDays);
+    // Période ACHETÉE : createdAt → createdAt + periodDays (avant : fenêtre
+    // AVANT la facture, trompeuse). Statuts honnêtes (plus de REFUNDED→PAID).
+    const end = new Date(inv.createdAt);
+    end.setDate(end.getDate() + inv.periodDays);
 
     const statusMap: Record<string, InvoiceItem['status']> = {
       PENDING: 'DRAFT',
       PAID: 'PAID',
-      FAILED: 'OVERDUE',
-      REFUNDED: 'PAID',
+      FAILED: 'FAILED',
+      REFUNDED: 'REFUNDED',
     };
 
     return {
@@ -218,8 +220,8 @@ export class AccountingService {
       subtotalXof: inv.amount,
       taxXof: 0,
       totalXof: inv.amount,
-      periodStart: start.toISOString(),
-      periodEnd: inv.createdAt.toISOString(),
+      periodStart: inv.createdAt.toISOString(),
+      periodEnd: end.toISOString(),
       dueDate: null,
       createdAt: inv.createdAt.toISOString(),
     };
