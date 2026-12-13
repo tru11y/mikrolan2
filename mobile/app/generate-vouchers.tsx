@@ -269,6 +269,9 @@ export default function GenerateVouchersScreen() {
   const [formatOpen, setFormatOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [justGenerated, setJustGenerated] = useState<VoucherItem[] | null>(null);
+  // Forfait FIGÉ au moment de la génération : le sélecteur reste actif ensuite,
+  // PDF/impression/affichage du lot ne doivent jamais utiliser un autre forfait.
+  const [lastPlan, setLastPlan] = useState<Plan | null>(null);
   const [lastBatchSeq, setLastBatchSeq] = useState<number | null>(null);
   const [printBusy, setPrintBusy] = useState(false);
   const [printDirectBusy, setPrintDirectBusy] = useState(false);
@@ -622,6 +625,7 @@ export default function GenerateVouchersScreen() {
     );
     // Jamais de ticket non provisionné dans les actions de distribution (partage, PDF, impression).
     setJustGenerated(usable);
+    setLastPlan(selectedPlan);
     await qc.invalidateQueries({ queryKey: ['vouchers', routerId] });
     await qc.invalidateQueries({ queryKey: ['batches', routerId] });
 
@@ -672,6 +676,7 @@ export default function GenerateVouchersScreen() {
 
   function newBatch() {
     setJustGenerated(null);
+    setLastPlan(null);
     setLastOutcome(null);
     setLastFailureMessage(null);
     setLastWarningMessage(null);
@@ -1126,7 +1131,7 @@ export default function GenerateVouchersScreen() {
             t={t}
             outcome={lastOutcome}
             batchSeq={lastBatchSeq}
-            plan={selectedPlan}
+            plan={lastPlan}
             quantity={lastOutcome === 'PARTIAL_SUCCESS' ? lastPushed : (justGenerated?.length ?? quantity)}
             pushed={lastPushed}
             total={lastTotal}
@@ -1136,8 +1141,8 @@ export default function GenerateVouchersScreen() {
             onOpenFiles={() => router.push({ pathname: '/fichiers', params: { routerId } })}
             showTickets={showTickets}
             onToggleTickets={() => setShowTickets((v) => !v)}
-            onPrintPdf={() => justGenerated && selectedPlan && printBatch(justGenerated, selectedPlan)}
-            onPrintDirect={() => justGenerated && selectedPlan && printDirect(justGenerated, selectedPlan)}
+            onPrintPdf={() => justGenerated && lastPlan && printBatch(justGenerated, lastPlan)}
+            onPrintDirect={() => justGenerated && lastPlan && printDirect(justGenerated, lastPlan)}
             onShare={() => justGenerated && shareCodes(justGenerated)}
             onNewBatch={newBatch}
             onUnblock={replayBlocked ? confirmUnblock : undefined}
