@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupByMonth, monthKey, monthOptions, nextBatchSort, sortBatches, toBatchRow } from './batchList.ts';
+import { filterByCode, isArchived, groupByMonth, monthKey, monthOptions, nextBatchSort, sortBatches, toBatchRow } from './batchList.ts';
 
 const b = (id: string, day: number, provisionedCount: number) => ({
   id,
@@ -89,4 +89,33 @@ test('a chosen month keeps only its batches', () => {
 test('oldest first starts with the oldest month', () => {
   const groups = groupByMonth([lot('a', '2026-11-03T10:00:00'), lot('b', '2026-12-01T10:00:00')], 'oldest', null);
   assert.deepEqual(groups.map((g) => g.key), ['2026-11', '2026-12']);
+});
+
+test('code search ignores case, spaces and dashes, and matches inside the code', () => {
+  const v = [{ code: '3d53567933' }, { code: '7H94148170' }, { code: 'AB-12CD' }];
+  assert.deepEqual(filterByCode(v, '7h94').map((x) => x.code), ['7H94148170']);
+  assert.deepEqual(filterByCode(v, '567 93').map((x) => x.code), ['3d53567933']);
+  assert.deepEqual(filterByCode(v, 'ab12').map((x) => x.code), ['AB-12CD']);
+  assert.equal(filterByCode(v, '').length, 3);
+  assert.equal(filterByCode(v, 'zzz').length, 0);
+});
+
+const batch = (over: Record<string, unknown>) => ({ status: 'COMPLETED', quantity: 10, voucherCount: 10, provisionedCount: 10, ...over }) as Parameters<typeof isArchived>[0];
+
+test('a batch with no ticket left to sell is archived', () => {
+  assert.equal(isArchived(batch({ sellableCount: 0 })), true);
+  assert.equal(isArchived(batch({ sellableCount: 3 })), false);
+});
+
+test('a fully deleted batch is archived too', () => {
+  assert.equal(isArchived(batch({ voucherCount: 0, provisionedCount: 0, sellableCount: 0 })), true);
+});
+
+test('batches being created or failed stay in the list', () => {
+  assert.equal(isArchived(batch({ status: 'GENERATING', sellableCount: 0 })), false);
+  assert.equal(isArchived(batch({ status: 'FAILED', provisionedCount: 0, sellableCount: 0 })), false);
+});
+
+test('without the server count nothing is archived', () => {
+  assert.equal(isArchived(batch({})), false);
 });

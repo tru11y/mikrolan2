@@ -448,6 +448,9 @@
     "expiredShort": "Expired"
   },
   "rapport": {
+    "lotSellable_one": "{{count}} left",
+    "lotSellable_other": "{{count}} left",
+    "lotSoldOut": "Sold out",
     "batchesSection": "Ticket batches",
     "batchSort_recent": "Most recent",
     "batchSort_oldest": "Oldest",
@@ -1198,6 +1201,21 @@
     "ruleUpdated": "Setting updated on the router!"
   },
   "fichiers": {
+    "archiveEntry": "Archive",
+    "archiveEntrySub_one": "{{count}} sold-out batch",
+    "archiveEntrySub_other": "{{count}} sold-out batches",
+    "archiveTitle": "Archive",
+    "archiveExplain": "Batches whose tickets are all sold, expired or deleted. They stay available here.",
+    "backToActive": "Current batches ({{count}})",
+    "noActiveLot": "All your batches are sold out. Create one from Sell.",
+    "searchCodePlaceholder": "Search a code",
+    "searchCodeA11y": "Search a ticket by its code",
+    "searchClear": "Clear search",
+    "searchHint": "Type part of the code, case does not matter.",
+    "searchResults_one": "{{count}} ticket found",
+    "searchResults_other": "{{count}} tickets found",
+    "revokeTitle": "Revoke this ticket?",
+    "revokeMessage": "Code {{code}} will no longer allow a connection. This cannot be undone.",
     "ticketOpenHint": "Tap to share, revoke or delete",
     "viewLots": "Batches · {{count}}",
     "viewTickets2": "Tickets · {{count}}",

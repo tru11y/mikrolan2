@@ -1,6 +1,6 @@
 ﻿export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { useState } from 'react';
-import { FlatList, ScrollView, Share, Text, View } from 'react-native';
+import { FlatList, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +16,7 @@ import {
 import { printTickets, printTicketsDirect } from '@/src/lib/ticketsPdf';
 import { reportSilent } from '@/src/lib/report';
 import { Badge, Banner, Button, ConfirmDialog, Empty, ErrorState, Press, Skeleton, withAlpha } from '@/src/components/ui';
-import { groupByMonth, monthOptions, nextBatchSort, toBatchRow, type BatchRow, type BatchSort } from '@/src/lib/batchList';
+import { filterByCode, isArchived, groupByMonth, monthOptions, nextBatchSort, toBatchRow, type BatchRow, type BatchSort } from '@/src/lib/batchList';
 import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
@@ -107,6 +107,10 @@ export default function FichiersScreen() {
   const [sort, setSort] = useState<BatchSort>('recent');
   const [openBatch, setOpenBatch] = useState<string | null>(null);
   const [openTicket, setOpenTicket] = useState<string | null>(null);
+  const [codeQuery, setCodeQuery] = useState('');
+  const [showArchive, setShowArchive] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState<VoucherItem | null>(null);
+  const [revokeBusy, setRevokeBusy] = useState(false);
   const [shownCount, setShownCount] = useState(VOUCHERS_PAGE);
   const [busy, setBusy] = useState<BatchAction>(null);
   const [confirmVoucher, setConfirmVoucher] = useState<VoucherItem | null>(null);
@@ -143,6 +147,7 @@ export default function FichiersScreen() {
   });
 
   const vouchers = vouchersQuery.data ?? [];
+  const shownVouchers = filterByCode(vouchers, codeQuery);
 
   function buildPdfOpts(batch: VoucherBatch, codes: { code: string }[]) {
     const plan = plansQuery.data?.find((p) => p.id === batch.planId);
@@ -202,12 +207,17 @@ export default function FichiersScreen() {
   }
 
   async function revoke(id: string) {
+    setRevokeBusy(true);
     try {
       await api.routers.revokeVoucher(routerId, id);
       await qc.invalidateQueries({ queryKey: ['vouchers', routerId] });
+      setConfirmRevoke(null);
     } catch (e) {
       reportSilent('fichiers.revoke', e, { routerId, voucherId: id });
+      setConfirmRevoke(null);
       setError(extractErrorMessage(e));
+    } finally {
+      setRevokeBusy(false);
     }
   }
 
@@ -298,8 +308,13 @@ export default function FichiersScreen() {
   }
 
   const routerName = routerQuery.data?.alias || routerQuery.data?.identity || '';
-  const months = monthOptions(batchesQuery.data ?? []);
-  const groups = groupByMonth(batchesQuery.data ?? [], sort, month);
+  // Lots épuisés (plus rien à vendre) rangés à part : la liste ne montre que ce qui se vend encore.
+  const allBatches = batchesQuery.data ?? [];
+  const archivedBatches = allBatches.filter(isArchived);
+  const activeBatches = allBatches.filter((b) => !isArchived(b));
+  const listed = showArchive ? archivedBatches : activeBatches;
+  const months = monthOptions(listed);
+  const groups = groupByMonth(listed, sort, month);
   const monthDate = (key: string) => new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1);
   const monthShort = (key: string) => {
     const label = monthDate(key).toLocaleDateString(i18n.language, { month: 'short', year: 'numeric' });
@@ -312,7 +327,11 @@ export default function FichiersScreen() {
   const dayTime = (iso: string) =>
     new Date(iso).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const stateStyle = (r: BatchRow): { text: string; color: string } =>
-    r.state === 'completed'
+    r.archived
+      ? { text: t('rapport.lotSoldOut'), color: theme.textMuted }
+      : (r.state === 'completed' || r.state === 'partial') && r.sellable != null
+        ? { text: t('rapport.lotSellable', { count: r.sellable }), color: theme.success }
+        : r.state === 'completed'
       ? { text: t('rapport.lotReady'), color: theme.success }
       : r.state === 'partial'
         ? { text: t('rapport.lotPartial', { available: r.available, requested: r.requested }), color: theme.warning }
@@ -326,7 +345,7 @@ export default function FichiersScreen() {
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title={t('fichiers.screenTitle')} back />
       <FlatList
-        data={view === 'tickets' ? vouchers.slice(0, shownCount) : []}
+        data={view === 'tickets' ? shownVouchers.slice(0, shownCount) : []}
         keyExtractor={(v) => v.id}
         contentContainerStyle={{ padding: 16, paddingBottom: navHeight }}
         ItemSeparatorComponent={VoucherSeparator}
@@ -348,7 +367,7 @@ export default function FichiersScreen() {
                   <View style={{ flex: 1, minHeight: 36, alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ color: on ? theme.text : theme.textMuted, fontSize: 14, fontWeight: on ? '700' : '500' }}>
                       {m === 'lots'
-                        ? t('fichiers.viewLots', { count: batchesQuery.data?.length ?? 0 })
+                        ? t('fichiers.viewLots', { count: activeBatches.length })
                         : t('fichiers.viewTickets2', { count: vouchers.length })}
                     </Text>
                   </View>
@@ -394,9 +413,22 @@ export default function FichiersScreen() {
             <Empty icon="folder-open-outline" text={t('fichiers.noBatch')} />
           ) : (
             <View style={{ gap: 16 }}>
+              {showArchive ? (
+                <View style={{ gap: 6 }}>
+                  <Press accessibilityRole="button" onPress={() => { setShowArchive(false); setMonth(null); setOpenBatch(null); }}>
+                    <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Ionicons name="arrow-back" size={18} color={theme.primary} />
+                      <Text style={{ color: theme.primary, fontSize: 15, fontWeight: '600' }}>{t('fichiers.backToActive', { count: activeBatches.length })}</Text>
+                    </View>
+                  </Press>
+                  <Text style={{ color: theme.text, fontSize: 18, fontWeight: '700' }}>{t('fichiers.archiveTitle', { count: archivedBatches.length })}</Text>
+                  <Text style={{ color: theme.textMuted, fontSize: 13, lineHeight: 18 }}>{t('fichiers.archiveExplain')}</Text>
+                </View>
+              ) : null}
+
               {/* Mois : une puce par mois réellement présent, avec son nombre de lots. */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {[{ key: null as string | null, lots: batchesQuery.data.length }, ...months].map((m) => {
+                {[{ key: null as string | null, lots: listed.length }, ...months].map((m) => {
                   const on = month === m.key;
                   return (
                     <Press key={m.key ?? 'all'} accessibilityRole="radio" selected={on} onPress={() => setMonth(m.key)}>
@@ -508,6 +540,21 @@ export default function FichiersScreen() {
                 </View>
               ))}
 
+              {!showArchive && !groups.length ? <Empty icon="checkmark-done-outline" text={t('fichiers.noActiveLot')} /> : null}
+
+              {!showArchive && archivedBatches.length ? (
+                <Press accessibilityRole="button" onPress={() => { setShowArchive(true); setMonth(null); setOpenBatch(null); }}>
+                  <View style={{ minHeight: 56, borderRadius: 12, borderWidth: 1, borderColor: theme.border, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <Ionicons name="archive-outline" size={20} color={theme.textMuted} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ color: theme.text, fontSize: 15, fontWeight: '600' }}>{t('fichiers.archiveEntry')}</Text>
+                      <Text style={{ color: theme.textMuted, fontSize: 13 }}>{t('fichiers.archiveEntrySub', { count: archivedBatches.length })}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+                  </View>
+                </Press>
+              ) : null}
+
               {/* Action rare et destructive : en bas, sans couleur d'alerte tant qu'on ne la touche pas. */}
               <Press accessibilityLabel={t('fichiers.cleanupTitle')} onPress={openCleanup}>
                 <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
@@ -521,14 +568,43 @@ export default function FichiersScreen() {
           <Text style={{ color: theme.textMuted, fontSize: 13 }}>{t('common.loading')}</Text>
         ) : !vouchersQuery.data?.length ? (
           <Empty icon="key-outline" text={t('fichiers.noCode')} />
-        ) : null}
+        ) : (
+          <View style={{ gap: 8 }}>
+            <View style={{ height: 48, borderRadius: 10, borderWidth: 1, borderColor: codeQuery ? theme.primary : theme.border, backgroundColor: theme.surface, flexDirection: 'row', alignItems: 'center', paddingLeft: 12, gap: 8 }}>
+              <Ionicons name="search" size={18} color={theme.textMuted} />
+              <TextInput
+                accessibilityLabel={t('fichiers.searchCodeA11y')}
+                value={codeQuery}
+                onChangeText={(v) => {
+                  setCodeQuery(v);
+                  setShownCount(VOUCHERS_PAGE);
+                }}
+                placeholder={t('fichiers.searchCodePlaceholder')}
+                placeholderTextColor={theme.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={{ flex: 1, color: theme.text, fontSize: 16, paddingVertical: 8 }}
+              />
+              {codeQuery ? (
+                <Press accessibilityLabel={t('fichiers.searchClear')} onPress={() => setCodeQuery('')}>
+                  <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="close-circle" size={18} color={theme.textMuted} />
+                  </View>
+                </Press>
+              ) : null}
+            </View>
+            <Text style={{ color: theme.textMuted, fontSize: 13 }}>
+              {codeQuery ? t('fichiers.searchResults', { count: shownVouchers.length }) : t('fichiers.searchHint')}
+            </Text>
+          </View>
+        )}
           </View>
         }
         ListFooterComponent={
-          view === 'tickets' && vouchers.length > shownCount ? (
+          view === 'tickets' && shownVouchers.length > shownCount ? (
             <View style={{ paddingTop: 16 }}>
               <Button
-                title={t('fichiers.showMore', { count: vouchers.length - shownCount })}
+                title={t('fichiers.showMore', { count: shownVouchers.length - shownCount })}
                 variant="ghost"
                 onPress={() => setShownCount((c) => c + VOUCHERS_PAGE)}
               />
@@ -569,7 +645,7 @@ export default function FichiersScreen() {
                     <ActionButton icon="share-outline" label={t('common.share')} color={theme.primary} onPress={() => shareCodes([v])} />
                   ) : null}
                   {canRevoke ? (
-                    <ActionButton icon="ban-outline" label={t('common.revoke')} color={theme.danger} onPress={() => revoke(v.id)} />
+                    <ActionButton icon="ban-outline" label={t('common.revoke')} color={theme.danger} onPress={() => setConfirmRevoke(v)} />
                   ) : null}
                   {canDelete ? (
                     <ActionButton icon="trash-outline" label={t('common.delete')} color={theme.danger} onPress={() => setConfirmVoucher(v)} />
@@ -581,6 +657,19 @@ export default function FichiersScreen() {
         }}
       />
       <BottomNav active="fichiers" />
+
+      <ConfirmDialog
+        visible={confirmRevoke !== null}
+        icon="ban-outline"
+        title={t('fichiers.revokeTitle')}
+        message={t('fichiers.revokeMessage', { code: confirmRevoke?.code ?? '' })}
+        confirmLabel={t('common.revoke')}
+        tone="danger"
+        busy={revokeBusy}
+        focusCancel
+        onConfirm={() => confirmRevoke && void revoke(confirmRevoke.id)}
+        onCancel={() => setConfirmRevoke(null)}
+      />
 
       <ConfirmDialog
         visible={confirmVoucher !== null}

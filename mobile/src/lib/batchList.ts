@@ -30,6 +30,9 @@ export type BatchRow = {
   available: number;
   /** Tickets to name in the title: those available, or those requested when none is left. */
   titleCount: number;
+  /** Tickets encore à vendre, ou null si le serveur ne le dit pas. */
+  sellable: number | null;
+  archived: boolean;
   requested: number;
   seq: number;
   createdAt: string;
@@ -44,6 +47,8 @@ export function toBatchRow(b: VoucherBatch): BatchRow {
     planName: b.plan.name,
     available,
     titleCount: available > 0 ? available : b.quantity,
+    sellable: b.sellableCount ?? null,
+    archived: isArchived(b),
     requested: b.quantity,
     seq: b.seq,
     createdAt: b.createdAt,
@@ -95,4 +100,23 @@ export function groupByMonth<B extends Pick<VoucherBatch, 'createdAt' | 'provisi
     g.tickets += b.provisionedCount;
   }
   return groups;
+}
+
+/** Codes contenant la saisie, sans tenir compte des espaces, tirets ni de la casse. */
+export function filterByCode<V extends { code: string }>(vouchers: readonly V[], query: string): V[] {
+  const q = query.replace(/[\s-]/g, '').toLowerCase();
+  if (!q) return [...vouchers];
+  return vouchers.filter((v) => v.code.replace(/[\s-]/g, '').toLowerCase().includes(q));
+}
+
+/**
+ * Lot épuisé : plus aucun ticket à vendre (tous vendus, expirés, révoqués ou
+ * supprimés). Un lot en cours de création ou en échec reste visible : il demande
+ * une action. Sans l'information du serveur, rien n'est archivé.
+ */
+export function isArchived(b: Pick<VoucherBatch, 'status' | 'quantity' | 'voucherCount' | 'provisionedCount' | 'sellableCount'>): boolean {
+  if (b.sellableCount === undefined) return false;
+  const { state } = lotState(b);
+  if (state === 'generating' || state === 'failed') return false;
+  return b.sellableCount === 0;
 }

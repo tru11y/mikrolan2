@@ -448,6 +448,9 @@
     "expiredShort": "Expiré"
   },
   "rapport": {
+    "lotSellable_one": "{{count}} à vendre",
+    "lotSellable_other": "{{count}} à vendre",
+    "lotSoldOut": "Épuisé",
     "batchesSection": "Lots de tickets",
     "batchSort_recent": "Plus récents",
     "batchSort_oldest": "Plus anciens",
@@ -1198,6 +1201,21 @@
     "ruleUpdated": "Réglage mis à jour sur le routeur !"
   },
   "fichiers": {
+    "archiveEntry": "Archives",
+    "archiveEntrySub_one": "{{count}} lot épuisé",
+    "archiveEntrySub_other": "{{count}} lots épuisés",
+    "archiveTitle": "Archives",
+    "archiveExplain": "Lots dont tous les tickets sont vendus, expirés ou supprimés. Ils restent consultables ici.",
+    "backToActive": "Lots en cours ({{count}})",
+    "noActiveLot": "Tous vos lots sont épuisés. Créez-en un depuis Vendre.",
+    "searchCodePlaceholder": "Rechercher un code",
+    "searchCodeA11y": "Rechercher un ticket par son code",
+    "searchClear": "Effacer la recherche",
+    "searchHint": "Tapez une partie du code, même sans respecter les majuscules.",
+    "searchResults_one": "{{count}} ticket trouvé",
+    "searchResults_other": "{{count}} tickets trouvés",
+    "revokeTitle": "Révoquer ce ticket ?",
+    "revokeMessage": "Le code {{code}} ne permettra plus de se connecter. Cette action est définitive.",
     "ticketOpenHint": "Touchez pour partager, révoquer ou supprimer",
     "viewLots": "Lots · {{count}}",
     "viewTickets2": "Tickets · {{count}}",

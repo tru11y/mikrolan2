@@ -1327,7 +1327,8 @@ export function ConfirmDialog({
                   { backgroundColor: accent, opacity: busy ? 0.6 : 1 },
                 ]}
               >
-                <Text style={s.dialogConfirmText}>
+                {/* Texte sur la couleur pleine : sombre en thème sombre (rouge et bleu clairs), blanc en clair. */}
+                <Text style={[s.dialogConfirmText, { color: t.primaryText }]}>
                   {busy ? 'Patientez…' : confirmLabel}
                 </Text>
               </Pressable>

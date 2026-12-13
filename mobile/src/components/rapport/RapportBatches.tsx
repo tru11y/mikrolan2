@@ -32,7 +32,7 @@ export function RapportBatches({ routerId }: { routerId?: string }) {
 
   const loading = (!routerId && routers.isLoading) || batches.some((q) => q.isLoading);
   const rows = useMemo(
-    () => sortBatches(batches.flatMap((q) => q.data ?? []), sort).map(toBatchRow),
+    () => sortBatches(batches.flatMap((q) => q.data ?? []), sort).map(toBatchRow).filter((r) => !r.archived),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sort, batches.map((q) => q.dataUpdatedAt).join(',')],
   );
@@ -51,8 +51,8 @@ export function RapportBatches({ routerId }: { routerId?: string }) {
     new Date(iso).toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   const stateLabel: Record<LotState, { text: (r: BatchRow) => string; color: string }> = {
-    completed: { text: () => t('rapport.lotReady'), color: theme.success },
-    partial: { text: (r) => t('rapport.lotPartial', { available: r.available, requested: r.requested }), color: theme.warning },
+    completed: { text: (r) => (r.sellable != null ? t('rapport.lotSellable', { count: r.sellable }) : t('rapport.lotReady')), color: theme.success },
+    partial: { text: (r) => (r.sellable != null ? t('rapport.lotSellable', { count: r.sellable }) : t('rapport.lotPartial', { available: r.available, requested: r.requested })), color: theme.warning },
     generating: { text: () => t('rapport.lotGenerating'), color: theme.primary },
     failed: { text: () => t('rapport.lotFailed'), color: theme.danger },
     empty: { text: () => t('rapport.lotEmpty'), color: theme.textMuted },
