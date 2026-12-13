@@ -57,6 +57,16 @@ describe('RadiusService.resolveNas', () => {
     expect(remotePeerFindFirst).not.toHaveBeenCalled();
   });
 
+  it('non-régression : IP sans RemotePeer → null, jamais de repli sur localAddress (saisie tenant)', async () => {
+    remotePeerFindFirst.mockResolvedValue(null);
+    routerFindMany.mockResolvedValue([{ id: 'r-attacker', tenantId: 't-attacker', localAddress: '10.20.0.9:8728' }]);
+
+    await expect(
+      buildService().resolveNas({ 'NAS-IP-Address': '10.20.0.9' } as AuthorizeDto),
+    ).resolves.toBeNull();
+    expect(routerFindMany).not.toHaveBeenCalled();
+  });
+
   it('fail-closed sans IP source', async () => {
     await expect(buildService().resolveNas({} as AuthorizeDto)).resolves.toBeNull();
   });

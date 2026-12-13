@@ -14,7 +14,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { EventLogService } from '../events/event-log.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
-const VAULT_DIR = join('private-uploads', 'ticket-vault');
+export const VAULT_DIR = join('private-uploads', 'ticket-vault');
 const FILENAME_PATTERN = /^[A-Za-z0-9._-]+\.pdf$/i;
 
 @Injectable()
