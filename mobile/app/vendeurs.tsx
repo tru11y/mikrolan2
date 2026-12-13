@@ -2,6 +2,7 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { Redirect } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Page, type RouterItem, type VerifierItem } from '@/src/lib/api';
@@ -30,13 +31,16 @@ import {
   Card,
   ErrorState,
   Field,
+  icon,
   Press,
   radius,
+  Row,
   Skeleton,
   space,
   type,
   useToast,
   weight,
+  withAlpha,
 } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 import { useAuth } from '@/src/providers/auth-provider';
@@ -114,7 +118,12 @@ function RouterChips({
           backgroundColor: active ? theme.primary : 'transparent',
         }}
       >
-        <Text style={{ color: active ? theme.primaryText : theme.text, fontSize: type.caption }}>
+        <Text
+          style={{
+            color: active ? theme.primaryText : theme.text,
+            fontSize: type.caption,
+          }}
+        >
           {label}
         </Text>
       </Press>
@@ -157,9 +166,7 @@ function AddForm({ routers, onDone }: { routers: RouterItem[]; onDone: () => voi
     },
     onError: async (err) => {
       if (!isUncertain(err)) {
-        setError(
-          describeError(err).status === 409 ? t('verifiers.errEmailTaken') : t('verifiers.errGeneric'),
-        );
+        setError(describeError(err).status === 409 ? t('verifiers.errEmailTaken') : t('verifiers.errGeneric'));
         return;
       }
       // Réponse non reçue : le vendeur a peut-être été créé. On relit la liste,
@@ -244,6 +251,7 @@ function VerifierCard({ item, routers }: { item: VerifierItem; routers: RouterIt
   const toast = useToast();
   const qc = useQueryClient();
   const [panel, setPanel] = useState<Panel>(null);
+  const [open, setOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -308,7 +316,10 @@ function VerifierCard({ item, routers }: { item: VerifierItem; routers: RouterIt
   const reset = useMutation({
     ...MUTATION_OPTIONS,
     mutationFn: () =>
-      callWithDeadline((signal) => api.ticketVerifiers.resetPassword(item.id, newPassword, signal), MUTATION_DEADLINE_MS),
+      callWithDeadline(
+        (signal) => api.ticketVerifiers.resetPassword(item.id, newPassword, signal),
+        MUTATION_DEADLINE_MS,
+      ),
     onSuccess: () => {
       setNewPassword('');
       setConfirmPassword('');
@@ -322,8 +333,7 @@ function VerifierCard({ item, routers }: { item: VerifierItem; routers: RouterIt
   });
   const remove = useMutation({
     ...MUTATION_OPTIONS,
-    mutationFn: () =>
-      callWithDeadline((signal) => api.ticketVerifiers.remove(item.id, signal), MUTATION_DEADLINE_MS),
+    mutationFn: () => callWithDeadline((signal) => api.ticketVerifiers.remove(item.id, signal), MUTATION_DEADLINE_MS),
     onSuccess: () => {
       refresh();
       toast.success(t('verifiers.removed'));
@@ -359,107 +369,196 @@ function VerifierCard({ item, routers }: { item: VerifierItem; routers: RouterIt
     act(() => reset.mutateAsync());
   }
 
+  const status = suspended
+    ? { label: t('verifiers.statusSuspended'), color: theme.danger }
+    : !ready
+      ? { label: t('verifiers.statusSetup'), color: theme.warning }
+      : { label: t('verifiers.statusActive'), color: theme.success };
+
   return (
-    <Card>
-      <View style={{ gap: space.sm }}>
-        <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.bold }}>{name}</Text>
-        {item.name ? <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{item.email}</Text> : null}
-        <Text
+    <Card style={{ borderWidth: 1, borderColor: theme.border }}>
+      <Press
+        accessibilityRole="button"
+        accessibilityLabel={`${name}, ${status.label}, ${router ?? t('verifiers.routerNone')}`}
+        accessibilityHint={t('verifiers.openHint')}
+        onPress={() => setOpen((v) => !v)}
+      >
+        <View
           style={{
-            color: suspended ? theme.warning : theme.success,
-            fontSize: type.caption,
-            fontWeight: weight.bold,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.md,
+            minHeight: 48,
           }}
         >
-          {suspended ? t('verifiers.statusSuspended') : t('verifiers.statusActive')}
-        </Text>
-        <Text style={{ color: router ? theme.text : theme.textMuted, fontSize: type.caption }}>
-          {router ?? t('verifiers.routerNone')}
-        </Text>
-        {!ready && !suspended ? (
-          <Text style={{ color: theme.warning, fontSize: type.caption }}>{t('verifiers.notReady')}</Text>
-        ) : null}
-
-        <View style={{ gap: space.sm, marginTop: space.sm }}>
-          <Button title={t('verifiers.assign')} variant="ghost" onPress={() => toggle('assign')} disabled={busy} />
-          {panel === 'assign' ? (
-            <RouterChips
-              routers={routers}
-              selected={item.assignment?.routerId ?? null}
-              onSelect={(id) => {
-                if (id && !busy) act(() => assign.mutateAsync(id));
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 20,
+              alignItems: 'center',
+              justifyContent: 'center',
+              backgroundColor: withAlpha(suspended ? theme.textMuted : theme.primary, 0.16),
+            }}
+          >
+            <Text
+              style={{
+                color: suspended ? theme.textMuted : theme.primary,
+                fontSize: type.body,
+                fontWeight: weight.bold,
               }}
-            />
-          ) : null}
-
-          <Button
-            title={suspended ? t('verifiers.reactivate') : t('verifiers.suspend')}
-            variant="ghost"
-            onPress={() => (suspended ? act(() => setStatus.mutateAsync('ACTIVE')) : toggle('suspend'))}
-            loading={suspended && setStatus.isPending}
-            disabled={busy}
-          />
-          {panel === 'suspend' ? (
-            <View style={{ gap: space.sm }}>
-              <Banner tone="warning">{t('verifiers.suspendWarning', { name })}</Banner>
-              <Button
-                title={t('verifiers.confirmSuspend')}
-                variant="ghost"
-                onPress={() => act(() => setStatus.mutateAsync('SUSPENDED'))}
-                loading={setStatus.isPending}
-                disabled={busy}
-              />
-            </View>
-          ) : null}
-
-          <Button title={t('verifiers.resetPassword')} variant="ghost" onPress={() => toggle('password')} disabled={busy} />
-          {panel === 'password' ? (
-            <View style={{ gap: space.sm }}>
-              <Banner tone="warning">{t('verifiers.resetWarning')}</Banner>
-              {passwordError ? <Banner tone="danger">{passwordError}</Banner> : null}
-              <Field
-                value={newPassword}
-                onChangeText={(v) => {
-                  setPasswordError(null);
-                  setNewPassword(v);
+            >
+              {initials(item)}
+            </Text>
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  flexShrink: 1,
+                  color: theme.text,
+                  fontSize: type.body,
+                  fontWeight: weight.bold,
                 }}
-                placeholder={t('verifiers.newPasswordPlaceholder')}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Field
-                value={confirmPassword}
-                onChangeText={(v) => {
-                  setPasswordError(null);
-                  setConfirmPassword(v);
+              >
+                {name}
+              </Text>
+              <View
+                style={{
+                  paddingHorizontal: space.sm,
+                  paddingVertical: 2,
+                  borderRadius: radius.sm,
+                  backgroundColor: withAlpha(status.color, 0.14),
                 }}
-                placeholder={t('verifiers.confirmPassword')}
-                secureTextEntry
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Button title={t('verifiers.saveNewPassword')} onPress={submitPassword} loading={reset.isPending} />
-            </View>
-          ) : null}
-
-          <Button title={t('verifiers.remove')} variant="danger" onPress={() => toggle('remove')} disabled={busy} />
-          {panel === 'remove' ? (
-            <View style={{ gap: space.sm }}>
-              <Banner tone="danger">{t('verifiers.removeWarning', { name })}</Banner>
-              <Button
-                title={t('verifiers.confirmRemove')}
-                variant="danger"
-                onPress={() => act(() => remove.mutateAsync())}
-                loading={remove.isPending}
-                disabled={busy}
-              />
-            </View>
-          ) : null}
+              >
+                <Text
+                  style={{
+                    color: status.color,
+                    fontSize: type.micro,
+                    fontWeight: weight.bold,
+                  }}
+                >
+                  {status.label}
+                </Text>
+              </View>
+            </Row>
+            {item.name ? (
+              <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: type.caption }}>
+                {item.email}
+              </Text>
+            ) : null}
+            <Text
+              numberOfLines={1}
+              style={{
+                color: router ? theme.text : theme.textMuted,
+                fontSize: type.caption,
+              }}
+            >
+              {router ?? t('verifiers.routerNone')}
+            </Text>
+          </View>
+          <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={icon.sm} color={theme.textMuted} />
         </View>
-      </View>
+      </Press>
+      {open ? (
+        <View style={{ gap: space.sm }}>
+          {!ready && !suspended ? (
+            <Text style={{ color: theme.warning, fontSize: type.caption }}>{t('verifiers.notReady')}</Text>
+          ) : null}
+
+          <View style={{ gap: space.sm, marginTop: space.sm }}>
+            <Button title={t('verifiers.assign')} variant="ghost" onPress={() => toggle('assign')} disabled={busy} />
+            {panel === 'assign' ? (
+              <RouterChips
+                routers={routers}
+                selected={item.assignment?.routerId ?? null}
+                onSelect={(id) => {
+                  if (id && !busy) act(() => assign.mutateAsync(id));
+                }}
+              />
+            ) : null}
+
+            <Button
+              title={suspended ? t('verifiers.reactivate') : t('verifiers.suspend')}
+              variant="ghost"
+              onPress={() => (suspended ? act(() => setStatus.mutateAsync('ACTIVE')) : toggle('suspend'))}
+              loading={suspended && setStatus.isPending}
+              disabled={busy}
+            />
+            {panel === 'suspend' ? (
+              <View style={{ gap: space.sm }}>
+                <Banner tone="warning">{t('verifiers.suspendWarning', { name })}</Banner>
+                <Button
+                  title={t('verifiers.confirmSuspend')}
+                  variant="ghost"
+                  onPress={() => act(() => setStatus.mutateAsync('SUSPENDED'))}
+                  loading={setStatus.isPending}
+                  disabled={busy}
+                />
+              </View>
+            ) : null}
+
+            <Button
+              title={t('verifiers.resetPassword')}
+              variant="ghost"
+              onPress={() => toggle('password')}
+              disabled={busy}
+            />
+            {panel === 'password' ? (
+              <View style={{ gap: space.sm }}>
+                <Banner tone="warning">{t('verifiers.resetWarning')}</Banner>
+                {passwordError ? <Banner tone="danger">{passwordError}</Banner> : null}
+                <Field
+                  value={newPassword}
+                  onChangeText={(v) => {
+                    setPasswordError(null);
+                    setNewPassword(v);
+                  }}
+                  placeholder={t('verifiers.newPasswordPlaceholder')}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                <Field
+                  value={confirmPassword}
+                  onChangeText={(v) => {
+                    setPasswordError(null);
+                    setConfirmPassword(v);
+                  }}
+                  placeholder={t('verifiers.confirmPassword')}
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                <Button title={t('verifiers.saveNewPassword')} onPress={submitPassword} loading={reset.isPending} />
+              </View>
+            ) : null}
+
+            <Button title={t('verifiers.remove')} variant="danger" onPress={() => toggle('remove')} disabled={busy} />
+            {panel === 'remove' ? (
+              <View style={{ gap: space.sm }}>
+                <Banner tone="danger">{t('verifiers.removeWarning', { name })}</Banner>
+                <Button
+                  title={t('verifiers.confirmRemove')}
+                  variant="danger"
+                  onPress={() => act(() => remove.mutateAsync())}
+                  loading={remove.isPending}
+                  disabled={busy}
+                />
+              </View>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
     </Card>
   );
+}
+
+function initials(item: VerifierItem): string {
+  const source = (item.name ?? '').trim() || item.email;
+  const parts = source.split(/[\s@._-]+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? '') + (item.name ? (parts[1]?.[0] ?? '') : '')).toUpperCase() || '?';
 }
 
 export default function VendeursScreen() {
@@ -471,26 +570,35 @@ export default function VendeursScreen() {
   const role = me?.user.role;
   const allowed = role === 'OWNER' || role === 'ADMIN';
 
-  const list = useQuery({ queryKey: QUERY_KEY, queryFn: () => api.ticketVerifiers.list(), enabled: allowed });
-  const routersQuery = useQuery({ queryKey: ['routers'], queryFn: () => api.routers.list(), enabled: allowed });
+  const list = useQuery({
+    queryKey: QUERY_KEY,
+    queryFn: () => api.ticketVerifiers.list(),
+    enabled: allowed,
+  });
+  const routersQuery = useQuery({
+    queryKey: ['routers'],
+    queryFn: () => api.routers.list(),
+    enabled: allowed,
+  });
   const routers = routersQuery.data ?? [];
 
   if (isReady && !allowed) return <Redirect href="/(tabs)" />;
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: theme.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <AppHeader title={t('verifiers.title')} back />
       <ScrollView
-        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: navHeight + space.lg }}
+        contentContainerStyle={{
+          padding: space.lg,
+          gap: space.md,
+          paddingBottom: navHeight + space.lg,
+        }}
         keyboardShouldPersistTaps="handled"
       >
         <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('verifiers.intro')}</Text>
-
-        {adding ? (
-          <AddForm routers={routers} onDone={() => setAdding(false)} />
-        ) : (
-          <Button title={t('verifiers.add')} onPress={() => setAdding(true)} />
-        )}
 
         {list.isLoading ? (
           <Skeleton />
@@ -500,6 +608,37 @@ export default function VendeursScreen() {
           <Text style={{ color: theme.textMuted, fontSize: type.body }}>{t('verifiers.empty')}</Text>
         ) : (
           (list.data?.items ?? []).map((v) => <VerifierCard key={v.id} item={v} routers={routers} />)
+        )}
+
+        {adding ? (
+          <AddForm routers={routers} onDone={() => setAdding(false)} />
+        ) : (
+          <Press accessibilityRole="button" onPress={() => setAdding(true)}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: space.sm,
+                minHeight: 52,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderStyle: 'dashed',
+                borderColor: theme.border,
+              }}
+            >
+              <Ionicons name="person-add-outline" size={icon.md} color={theme.primary} />
+              <Text
+                style={{
+                  color: theme.primary,
+                  fontSize: type.body,
+                  fontWeight: weight.semibold,
+                }}
+              >
+                {t('verifiers.add')}
+              </Text>
+            </View>
+          </Press>
         )}
       </ScrollView>
       <BottomNav />
