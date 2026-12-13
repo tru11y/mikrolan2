@@ -187,6 +187,37 @@ test('ensureKeyFor: MAX_INTENTIONS reached → LIMIT_REACHED, no new write', asy
   assert.equal(storage.writes, writesBefore, 'LIMIT_REACHED must not write');
 });
 
+test('forgetRouter: purge les intentions du routeur supprimé et libère la limite', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F));
+  for (let i = 0; i < MAX_INTENTIONS - 1; i++) {
+    await repo.ensureKeyFor({ ...INTENTION, quantity: i + 1 });
+  }
+  const kept = await repo.ensureKeyFor({ routerId: 'r2', planId: 'p1', quantity: 1 });
+  assert.equal((await repo.ensureKeyFor({ ...INTENTION, quantity: 99 })).kind, 'LIMIT_REACHED');
+
+  await repo.forgetRouter('r1');
+
+  const state = await repo.inspect();
+  assert.equal(state.kind, 'LOADED');
+  if (state.kind === 'LOADED') {
+    assert.deepEqual(Object.values(state.intentions).map((i) => i.routerId), ['r2']);
+    assert.deepEqual(state.recentOrder, Object.keys(state.intentions));
+  }
+  assert.equal((await repo.lookup({ routerId: 'r2', planId: 'p1', quantity: 1 })).kind, 'VALID');
+  if (kept.kind === 'VALID') assert.equal(kept.intention.key, KEY_E);
+  assert.equal((await repo.ensureKeyFor({ ...INTENTION, quantity: 99 })).kind, 'VALID');
+});
+
+test('forgetRouter: aucun write si le routeur n a aucune intention', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+  await repo.ensureKeyFor(INTENTION);
+  const writesBefore = storage.writes;
+  await repo.forgetRouter('autre');
+  assert.equal(storage.writes, writesBefore);
+});
+
 test('ensureKeyFor: UUID generator producing non-v4 UUID is rejected (defensive)', async () => {
   const storage = makeStorage();
   const repo = createVoucherIdempotencyRepo(storage, () => 'not-a-uuid');

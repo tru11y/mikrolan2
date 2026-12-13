@@ -50,6 +50,25 @@ export function interceptorRefreshOutcome(
 }
 
 /**
+ * 401 « métier » d'une action sensible (ré-authentification refusée : mauvais mot
+ * de passe, code 2FA requis ou invalide, mauvais compte Google/Apple). La session
+ * est toujours valide : ne ni rafraîchir ni purger, sinon l'utilisateur est
+ * déconnecté au lieu de voir l'erreur et de pouvoir corriger sa saisie.
+ */
+const REAUTH_CHALLENGE_CODES = new Set([
+  'AUTH_WRONG_PASSWORD',
+  'AUTH_PASSWORD_REQUIRED',
+  'AUTH_MFA_REQUIRED',
+  'AUTH_MFA_INVALID',
+  'AUTH_GOOGLE_WRONG_ACCOUNT',
+  'AUTH_GOOGLE_INVALID',
+  'AUTH_APPLE_INVALID',
+]);
+export function isReauthChallenge(status: number | undefined, errorCode: unknown): boolean {
+  return status === 401 && typeof errorCode === 'string' && REAUTH_CHALLENGE_CODES.has(errorCode);
+}
+
+/**
  * Décision pure au bootstrap : une erreur transitoire garde la session (réessai
  * en attente), seul un rejet non transitoire purge.
  */
