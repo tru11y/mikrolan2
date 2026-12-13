@@ -1049,10 +1049,11 @@ export class VoucherService {
       take: 200,
     });
     if (!batches.length) return [];
-    // Nombres réels (pas `generated`, simple compteur de workflow) : tickets en base et
-    // tickets confirmés côté RouterOS.
+    // Nombres réels (pas `generated`, simple compteur de workflow) : tickets en base,
+    // tickets confirmés côté RouterOS, et parmi eux ceux encore à vendre (jamais
+    // utilisés) — un lot sans ticket à vendre est épuisé et passe dans les archives.
     const batchIds = batches.map((b) => b.id);
-    const [all, ready] = await Promise.all([
+    const [all, ready, sellable] = await Promise.all([
       this.prisma.voucher.groupBy({
         by: ['batchId'],
         where: { batchId: { in: batchIds } },
@@ -1063,15 +1064,22 @@ export class VoucherService {
         where: { batchId: { in: batchIds }, ...PROVISIONED_WHERE },
         _count: { _all: true },
       }),
+      this.prisma.voucher.groupBy({
+        by: ['batchId'],
+        where: { batchId: { in: batchIds }, status: VoucherStatus.GENERATED, ...PROVISIONED_WHERE },
+        _count: { _all: true },
+      }),
     ]);
     const countOf = (rows: { batchId: string | null; _count: { _all: number } }[]) =>
       new Map(rows.map((r) => [r.batchId, r._count._all]));
     const allBy = countOf(all);
     const readyBy = countOf(ready);
+    const sellableBy = countOf(sellable);
     return batches.map((b) => ({
       ...b,
       voucherCount: allBy.get(b.id) ?? 0,
       provisionedCount: readyBy.get(b.id) ?? 0,
+      sellableCount: sellableBy.get(b.id) ?? 0,
     }));
   }
 
