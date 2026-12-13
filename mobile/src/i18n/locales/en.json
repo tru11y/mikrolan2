@@ -299,7 +299,8 @@
     "stepDone": "Done",
     "emptySalesHint": "Your sales will appear here as soon as the first ticket is used.",
     "helpTitle": "Need help getting started?",
-    "helpSub": "Write to our support team"
+    "helpSub": "Write to our support team",
+    "dismissAlert": "Hide this alert"
   },
   "routers": {
     "title": "Routers",
@@ -908,7 +909,13 @@
     "justNow": "just now",
     "minutesAgo": "{{count}} min ago",
     "hoursAgo": "{{count}}h ago",
-    "daysAgo": "{{count}}d ago"
+    "daysAgo": "{{count}}d ago",
+    "all": "All",
+    "unread": "Unread ({{count}})",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "noUnread": "No unread notifications.",
+    "unreadA11y": "Unread"
   },
   "hotspotSetup": {
     "title": "Configure hotspot",
@@ -1114,7 +1121,22 @@
     "resetHotspotConfirm2": "Active sessions will be interrupted. Confirm?",
     "resetHotspotSuccess": "Hotspot service restarted.",
     "resetHotspotFailed": "Hotspot restart failed.",
-    "dangerousAction": "Sensitive action"
+    "dangerousAction": "Sensitive action",
+    "todayTitle": "Today",
+    "soldToday": "tickets sold",
+    "createdToday": "tickets created",
+    "sellHere": "Sell on this router",
+    "manageTitle": "Manage",
+    "manageClients": "Connected clients",
+    "manageClientsSub": "See and disconnect devices",
+    "plansCount_one": "{{count}} plan",
+    "plansCount_other": "{{count}} plans",
+    "wifiTitle": "Wi-Fi and router",
+    "routerSettingsSub": "Name, credentials, alerts, removal",
+    "salesTitle": "Sales on this router",
+    "sharingTitle": "Connection sharing",
+    "connectionTitle": "Connection",
+    "screenTitle": "Router"
   },
   "routerSettings": {
     "screenTitle": "Router settings",
@@ -1694,10 +1716,28 @@
     "createdFound": "The seller was created.",
     "createAbsent": "No seller with this email was found: you can try again.",
     "uncertainOther": "The server response was not received. The state was refreshed: check it before retrying.",
-    "uncertainReset": "The server response was not received. Check the seller state before retrying: the typed password was cleared."
+    "uncertainReset": "The server response was not received. Check the seller state before retrying: the typed password was cleared.",
+    "statusSetup": "To set up",
+    "openHint": "Show actions"
   },
   "emailVerification": {
     "required": "Verify your email address to perform this action.",
     "action": "Verify now"
+  },
+  "network": {
+    "count_one": "{{count}} router",
+    "count_other": "{{count}} routers",
+    "online": "Online",
+    "unknown": "Unknown status",
+    "offline": "Offline",
+    "offlineSince": "Offline since {{time}}",
+    "modeLocal": "local Wi-Fi",
+    "modeRemote": "remote access",
+    "clients_one": "connected",
+    "clients_other": "connected",
+    "revenueToday": "FCFA today",
+    "ready": "tickets ready",
+    "quota": "{{count}} of {{limit}} routers in your plan",
+    "quotaFull": "Plan limit reached ({{limit}} routers)"
   }
 }
