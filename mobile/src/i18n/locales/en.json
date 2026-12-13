@@ -190,6 +190,11 @@
     "confirmPassword": "Confirm with your password",
     "deleteConfirm": "Permanently delete my account",
     "deleteSetPasswordFirst": "Set a password above first to confirm deletion.",
+    "deleteReauthHint": "To confirm, sign in again with the account you signed up with.",
+    "deleteWithGoogle": "Confirm with Google",
+    "deleteWithApple": "Confirm with Apple",
+    "deleteConfirmTitle": "Permanently delete your account?",
+    "deleteConfirmMessage": "This cannot be undone. Once you sign in again, your account and your access to MikroLan will be deleted.",
     "darkMode": "Dark mode",
     "darkModeOn": "Dark theme enabled",
     "darkModeOff": "Light theme enabled"
