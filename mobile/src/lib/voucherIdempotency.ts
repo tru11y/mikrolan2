@@ -396,3 +396,61 @@ export function parseRetryAfterSeconds(raw: string | null | undefined): number {
   if (n > RETRY_AFTER_MAX_S) return RETRY_AFTER_MAX_S;
   return n;
 }
+
+/**
+ * Un lot serveur dans l'un de ces statuts a réellement produit des tickets (ou en
+ * a produit une partie) : l'intention locale correspondante est résolue côté
+ * serveur et ne doit plus occuper une place de MAX_INTENTIONS.
+ */
+const SERVER_TERMINAL_SUCCESS = new Set(['COMPLETED', 'PARTIAL_SUCCESS']);
+
+/** Forme minimale d'un lot serveur nécessaire à la réconciliation. */
+export interface ReconcilableBatch {
+  id: string;
+  routerId: string;
+  planId: string;
+  quantity: number;
+  status: string;
+}
+
+/**
+ * Réconcilie les intentions locales d'un routeur avec l'état réel du serveur.
+ *
+ * Bug corrigé : pendant une coupure tunnel, un push peut aboutir côté serveur
+ * (lot COMPLETED) alors que l'app, elle, a vu un timeout — elle n'a donc jamais
+ * purgé l'intention. Ces intentions « fantômes » s'accumulent et finissent par
+ * atteindre MAX_INTENTIONS, bloquant toute nouvelle création de tickets.
+ *
+ * Ici, pour chaque intention du routeur dont le lot est terminal côté serveur
+ * (par batchId OU par empreinte routerId+planId+quantity — l'empreinte
+ * d'idempotence), on `forceClear`. Aucune I/O réseau : l'appelant fournit la
+ * liste des lots serveur. Retourne le nombre d'intentions purgées.
+ */
+export async function reconcileIntentions(
+  repo: Pick<VoucherIdempotencyRepo, 'inspect' | 'forceClear'>,
+  routerId: string,
+  serverBatches: ReconcilableBatch[],
+  now?: Date,
+): Promise<number> {
+  const state = await repo.inspect(now);
+  if (state.kind !== 'LOADED') return 0;
+
+  const terminal = serverBatches.filter((b) => SERVER_TERMINAL_SUCCESS.has(b.status));
+  const terminalIds = new Set(terminal.map((b) => b.id));
+  const terminalFingerprints = new Set(
+    terminal.map((b) => intentionFingerprint({ routerId: b.routerId, planId: b.planId, quantity: b.quantity })),
+  );
+
+  let cleared = 0;
+  for (const intention of Object.values(state.intentions)) {
+    if (intention.routerId !== routerId) continue;
+    const resolved =
+      (intention.batchId !== undefined && terminalIds.has(intention.batchId)) ||
+      terminalFingerprints.has(intentionFingerprint(intention));
+    if (resolved) {
+      await repo.forceClear(intention.key);
+      cleared += 1;
+    }
+  }
+  return cleared;
+}
