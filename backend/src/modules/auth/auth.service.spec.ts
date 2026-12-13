@@ -104,6 +104,10 @@ const mockTenantPurge = {
   purgeTenant: jest.fn().mockResolvedValue(undefined),
 };
 
+const mockEvents = { emit: jest.fn().mockResolvedValue(undefined) };
+
+const mockRedis = { set: jest.fn().mockResolvedValue('OK'), get: jest.fn().mockResolvedValue(null) };
+
 function buildService() {
   return new AuthService(
     mockPrisma as any,
@@ -114,6 +118,8 @@ function buildService() {
     { assertLogin: jest.fn() } as any,
     mockLoginThrottle as any,
     mockTenantPurge as any,
+    mockEvents as any,
+    mockRedis as any,
   );
 }
 
@@ -741,6 +747,8 @@ describe('AuthService', () => {
         mfa as any,
         mockLoginThrottle as any,
         mockTenantPurge as any,
+        mockEvents as any,
+        mockRedis as any,
       );
     }
 

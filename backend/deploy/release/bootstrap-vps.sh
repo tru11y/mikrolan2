@@ -22,6 +22,8 @@ INSTALL_DIR="${INSTALL_DIR:-/usr/local/lib/mikrolan-deploy}"
 DROPIN_DIR="${DROPIN_DIR:-/etc/systemd/system/$SERVICE.service.d}"
 SUDOERS_FILE="${SUDOERS_FILE:-/etc/sudoers.d/mikrolan-deploy}"
 DEPLOY_USER="${DEPLOY_USER:-}"
+# Exports RGPD (TENANT_EXPORT_DIR) : hors de $DATA_ROOT, donc à autoriser explicitement en écriture.
+EXPORT_DIR="${EXPORT_DIR:-/var/lib/mikrolan/exports}"
 
 run() {
   if [ "$apply" = "1" ]; then
@@ -45,6 +47,18 @@ if command -v systemctl >/dev/null 2>&1; then
   log "À VÉRIFIER avant --apply : 'systemctl cat $SERVICE' (WorkingDirectory, ReadWritePaths, User)"
 fi
 
+# Le service écrit ses exports RGPD dans TENANT_EXPORT_DIR (.env) : s'il diffère de $EXPORT_DIR, le chemin
+# autorisé plus bas n'est pas le bon et la suppression de compte échouera (EROFS).
+env_export_dir="$(sed -n 's/^TENANT_EXPORT_DIR=//p' "$DATA_ROOT/.env" | tail -n 1 | tr -d '"\r')"
+[ "$env_export_dir" = "$EXPORT_DIR" ] \
+  || log "ATTENTION : TENANT_EXPORT_DIR='${env_export_dir:-non défini}' dans $DATA_ROOT/.env ≠ EXPORT_DIR=$EXPORT_DIR — aligner l'un sur l'autre"
+
+# Sans dossier, systemd ignore l'entrée « -$EXPORT_DIR » de ReadWritePaths. Droits posés à la création seulement.
+if [ ! -d "$EXPORT_DIR" ]; then
+  run install -d -m 0755 -o root -g root "$(dirname "$EXPORT_DIR")"
+  run install -d -m 0700 -o "$SERVICE_USER" -g "$SERVICE_USER" "$EXPORT_DIR"
+fi
+
 run mkdir -p "$RELEASES_DIR"
 if [ ! -L "$(current_link)" ]; then
   run ln -sfn "$DATA_ROOT" "$(current_link)"
@@ -62,7 +76,7 @@ cat > "$dropin" <<EOF
 WorkingDirectory=
 WorkingDirectory=$RELEASES_DIR/current
 ReadWritePaths=
-ReadWritePaths=$DATA_ROOT $RELEASES_DIR
+ReadWritePaths=$DATA_ROOT $RELEASES_DIR -$EXPORT_DIR
 EOF
 run mkdir -p "$DROPIN_DIR"
 run install -o root -g root -m 0644 "$dropin" "$DROPIN_DIR/release.conf"
@@ -80,4 +94,5 @@ rm -f "$sudoers"
 
 run "$SYSTEMCTL" daemon-reload
 log "terminé. Le service n'a PAS été redémarré : il tourne toujours sur le code actuel."
+log "ReadWritePaths (dont $EXPORT_DIR) ne prend effet qu'au prochain 'systemctl restart $SERVICE'."
 log "Étape suivante : définir la variable GitHub DEPLOY_MODE=artifact (voir docs/runbooks/deploy-artifact.md)."

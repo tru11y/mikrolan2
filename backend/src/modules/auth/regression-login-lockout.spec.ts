@@ -111,6 +111,8 @@ describe('AuthService.login enforces the lock (regression #154)', () => {
       mfa as never,
       throttle as never,
       {} as never,
+      {} as never,
+      {} as never,
     );
     return { service, prisma, tokens };
   }
