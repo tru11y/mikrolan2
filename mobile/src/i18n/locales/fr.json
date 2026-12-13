@@ -223,6 +223,13 @@
     "openFailed": "Impossible d'ouvrir le lien de téléchargement. Réessayez."
   },
   "home": {
+    "todayTitle": "Aujourd'hui",
+    "salesToday": "Ventes du jour",
+    "myNetwork": "Mon réseau",
+    "networkSummary": "{{online}} sur {{total}} en ligne",
+    "routerOfflineSince": "{{name}} hors ligne depuis {{time}}",
+    "routerOffline": "{{name}} est hors ligne",
+    "see": "Voir",
     "title": "Accueil",
     "welcomeUser": "Bienvenue, {{name}}",
     "profile": "Profil",

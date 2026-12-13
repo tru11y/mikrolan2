@@ -223,6 +223,13 @@
     "openFailed": "Could not open the download link. Please try again."
   },
   "home": {
+    "todayTitle": "Today",
+    "salesToday": "Today's sales",
+    "myNetwork": "My network",
+    "networkSummary": "{{online}} of {{total}} online",
+    "routerOfflineSince": "{{name}} offline since {{time}}",
+    "routerOffline": "{{name}} is offline",
+    "see": "View",
     "title": "Home",
     "welcomeUser": "Welcome, {{name}}",
     "profile": "Profile",
