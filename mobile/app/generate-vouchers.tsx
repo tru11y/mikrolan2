@@ -7,6 +7,7 @@ import {
   createVoucherIdempotencyRepo,
   isBlockingServerError,
   parseRetryAfterSeconds,
+  reconcileIntentions,
   type BlockAcknowledgement,
   type KeyValueStorage,
 } from '@/src/lib/voucherIdempotency';
@@ -417,7 +418,22 @@ export default function GenerateVouchersScreen() {
     // console.log spécifique ajouté).
     let idempotencyKey: string;
     try {
-      const ensured = await idempotencyRepo.ensureKeyFor({ routerId, planId, quantity });
+      let ensured = await idempotencyRepo.ensureKeyFor({ routerId, planId, quantity });
+      // Limite atteinte : des intentions locales peuvent être « fantômes » — leur
+      // lot a abouti côté serveur (COMPLETED) mais l'app a vu un timeout et ne les
+      // a jamais purgées. On réconcilie avec l'état serveur, puis on retente UNE
+      // fois. Best-effort : une panne réseau ici laisse le blocage inchangé.
+      if (ensured.kind === 'LIMIT_REACHED') {
+        try {
+          const batches = await api.routers.listBatches(routerId);
+          const cleared = await reconcileIntentions(idempotencyRepo, routerId, batches);
+          if (cleared > 0) {
+            ensured = await idempotencyRepo.ensureKeyFor({ routerId, planId, quantity });
+          }
+        } catch (e) {
+          reportSilent('generate-vouchers.idempotency.reconcile', e, { routerId });
+        }
+      }
       if (ensured.kind === 'EXPIRED') {
         // Intention locale expirée : on NE rotate PAS. L'utilisateur doit
         // vérifier le lot précédent dans Fichiers ou acquitter.
