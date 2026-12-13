@@ -259,8 +259,161 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+type DiagCheckStatus = 'OK' | 'WARN' | 'FAIL' | 'SKIP';
+type DiagFixOutcome = 'FIXED' | 'FAILED' | 'NOT_ATTEMPTED' | 'NOT_FIXABLE';
+interface DiagCheck {
+  id: string;
+  label: string;
+  status: DiagCheckStatus;
+  detail: string;
+  remedy?: string;
+  fixable: boolean;
+  fixOutcome?: DiagFixOutcome;
+}
+interface DiagReport {
+  routerId: string;
+  tenant: string;
+  routerLabel: string;
+  wgIp: string | null;
+  generatedAt: string;
+  verdict: 'HEALTHY' | 'ISSUES' | 'CRITICAL';
+  checks: DiagCheck[];
+  autoFixRan: boolean;
+  resolved: boolean;
+}
+
+const DIAG_STATUS_UI: Record<DiagCheckStatus, { label: string; cls: string }> = {
+  OK: { label: 'OK', cls: 'text-success' },
+  WARN: { label: 'À surveiller', cls: 'text-warning' },
+  FAIL: { label: 'Échec', cls: 'text-danger' },
+  SKIP: { label: 'Ignoré', cls: 'text-muted' },
+};
+const DIAG_FIX_UI: Record<DiagFixOutcome, string> = {
+  FIXED: 'réparé',
+  FAILED: 'réparation échouée',
+  NOT_ATTEMPTED: 'non tenté',
+  NOT_FIXABLE: 'non réparable auto',
+};
+const DIAG_VERDICT_UI: Record<DiagReport['verdict'], { label: string; cls: string }> = {
+  HEALTHY: { label: 'Tout est OK', cls: 'text-success' },
+  ISSUES: { label: 'Points à surveiller', cls: 'text-warning' },
+  CRITICAL: { label: 'Problème(s) bloquant(s)', cls: 'text-danger' },
+};
+
+function RouterDoctor({ tenantId, router }: { tenantId: string; router: AdminTenantRouter }) {
+  const [report, setReport] = useState<DiagReport | null>(null);
+  const [confirmFix, setConfirmFix] = useState(false);
+
+  const diagnose = useMutation({
+    mutationFn: () => apiGet<DiagReport>(`/admin/tenants/${tenantId}/routers/${router.id}/diagnose`),
+    onSuccess: (r) => setReport(r),
+  });
+  const autoFix = useMutation({
+    mutationFn: () => apiPost<DiagReport>(`/admin/tenants/${tenantId}/routers/${router.id}/auto-fix`),
+    onSuccess: (r) => {
+      setReport(r);
+      setConfirmFix(false);
+    },
+  });
+
+  const busy = diagnose.isPending || autoFix.isPending;
+  const err = diagnose.error ?? autoFix.error;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-medium text-fg">
+          Auto-diagnostic — {router.alias || router.identity}
+        </div>
+        <div className="flex gap-2">
+          <Button variant="ghost" loading={diagnose.isPending} onClick={() => diagnose.mutate()}>
+            {report ? 'Relancer' : 'Lancer le diagnostic'}
+          </Button>
+          {report && report.verdict !== 'HEALTHY' && (
+            <Button variant="primary" loading={autoFix.isPending} onClick={() => setConfirmFix(true)}>
+              Réparer automatiquement
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {err && <ErrorBox message={extractErrorMessage(err)} />}
+
+      {report && (
+        <>
+          {report.resolved ? (
+            <div
+              className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success"
+              role="status"
+            >
+              ✓ Problème résolu — tous les contrôles sont au vert.
+            </div>
+          ) : (
+            <div className={`text-sm font-medium ${DIAG_VERDICT_UI[report.verdict].cls}`}>
+              Verdict : {DIAG_VERDICT_UI[report.verdict].label}
+              {report.autoFixRan && report.verdict !== 'HEALTHY' && ' (après tentative de réparation)'}
+            </div>
+          )}
+
+          <ul className="space-y-1">
+            {report.checks.map((c) => {
+              const ui = DIAG_STATUS_UI[c.status];
+              return (
+                <li key={c.id} className="rounded-md bg-surface2 px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-medium text-fg">{c.label}</span>
+                    <span className={`shrink-0 font-semibold ${ui.cls}`} aria-label={`statut ${ui.label}`}>
+                      {ui.label}
+                      {c.fixOutcome ? ` · ${DIAG_FIX_UI[c.fixOutcome]}` : ''}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 text-muted">{c.detail}</div>
+                  {c.remedy && c.status !== 'OK' && (
+                    <div className="mt-0.5 text-muted">→ {c.remedy}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {report.wgIp && (
+            <div className="text-[11px] text-muted">
+              Tunnel {report.wgIp} · généré {dateFr(report.generatedAt)}
+            </div>
+          )}
+        </>
+      )}
+
+      {!report && !busy && (
+        <div className="text-xs text-muted">
+          Lance une batterie de contrôles (abonnement, tunnel, API RouterOS, ports, hotspot) et propose une
+          réparation automatique des défauts corrigeables.
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmFix}
+        title="Réparer automatiquement"
+        message={
+          <>
+            Tenter la réparation automatique de «{' '}
+            <span className="text-fg">{router.alias || router.identity}</span> » ? Des changements non
+            destructifs peuvent être appliqués sur le routeur du client (re-provision WireGuard, correction
+            de port, réactivation du service SSH).
+          </>
+        }
+        confirmLabel="Réparer"
+        loading={autoFix.isPending}
+        error={autoFix.error ? extractErrorMessage(autoFix.error) : null}
+        onConfirm={() => autoFix.mutate()}
+        onCancel={() => setConfirmFix(false)}
+      />
+    </div>
+  );
+}
+
 function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenantRouter }) {
   const [diagOpen, setDiagOpen] = useState(false);
+  const [doctorOpen, setDoctorOpen] = useState(false);
   const [confirmReboot, setConfirmReboot] = useState(false);
   const diag = useQuery({
     queryKey: ['admin', 'router-diag', tenantId, router.id],
@@ -293,6 +446,7 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
         <Td className="text-right">
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setDiagOpen(true)}>Diagnostics</Button>
+            <Button variant="ghost" onClick={() => setDoctorOpen((v) => !v)}>Auto-diagnostic</Button>
             <Button variant="danger" loading={reboot.isPending} onClick={() => setConfirmReboot(true)}>
               Redémarrer
             </Button>
@@ -335,6 +489,16 @@ function RouterRow({ tenantId, router }: { tenantId: string; router: AdminTenant
             )}
             <div className="mt-2 text-right">
               <Button variant="ghost" onClick={() => setDiagOpen(false)}>Fermer</Button>
+            </div>
+          </td>
+        </tr>
+      )}
+      {doctorOpen && (
+        <tr>
+          <td colSpan={5} className="border-b border-border/60 bg-surface2 px-4 py-3">
+            <RouterDoctor tenantId={tenantId} router={router} />
+            <div className="mt-2 text-right">
+              <Button variant="ghost" onClick={() => setDoctorOpen(false)}>Fermer</Button>
             </div>
           </td>
         </tr>
