@@ -110,6 +110,8 @@ export class ComplianceRetentionService {
     await this.prisma.$transaction(async (tx) => {
       await tx.passwordResetCode.deleteMany({ where: { email: user.email } });
       await tx.refreshToken.deleteMany({ where: { userId: user.id } });
+      // Les demandes de changement d'e-mail contiennent l'adresse candidate.
+      await tx.emailChangeCode.deleteMany({ where: { userId: user.id } });
       await tx.user.update({
         where: { id: user.id },
         data: {

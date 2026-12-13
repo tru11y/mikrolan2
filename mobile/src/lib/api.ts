@@ -4,7 +4,7 @@ import axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
 } from 'axios';
-import { classifyRefreshError, interceptorRefreshOutcome } from './authRestore';
+import { classifyRefreshError, interceptorRefreshOutcome, isReauthChallenge } from './authRestore';
 import { parseStoredTokens, serializeTokens } from './authTokens';
 import {
   deleteStoredValue,
@@ -1049,6 +1049,8 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
+    const errorCode = (error.response?.data as { errorCode?: unknown } | undefined)?.errorCode;
+    if (isReauthChallenge(error.response?.status, errorCode)) return Promise.reject(error);
     const original = error.config as RetryableConfig | undefined;
     if (
       error.response?.status === 401 &&
@@ -1244,7 +1246,13 @@ export const api = {
     async setPassword(password: string): Promise<void> {
       await apiClient.post('/auth/set-password', { password });
     },
-    async deleteAccount(opts: { password?: string; googleIdToken?: string }): Promise<void> {
+    async deleteAccount(opts: {
+      password?: string;
+      googleIdToken?: string;
+      appleIdentityToken?: string;
+      appleNonce?: string;
+      totpCode?: string;
+    }): Promise<void> {
       await apiClient.delete('/auth/me', { data: opts });
     },
     async registerPushToken(token: string): Promise<void> {
