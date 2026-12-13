@@ -1,11 +1,12 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
-import { BackHandler, RefreshControl, ScrollView, View, Text, Pressable } from 'react-native';
+import { BackHandler, RefreshControl, ScrollView, StyleSheet, View, Text, Pressable } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { api, extractErrorMessage, type RouterHealth, type RouterItem } from '@/src/lib/api';
 import { useAuth } from '@/src/providers/auth-provider';
 import { useSseLive } from '@/src/providers/live-events-provider';
@@ -33,6 +34,9 @@ import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 import { orderForAttention } from '@/src/lib/homeNetwork';
+import { firstName, greetingKey, hourlySales, startSteps } from '@/src/lib/homeWelcome';
+import { LastSales } from '@/src/components/home/LastSales';
+import { GettingStarted } from '@/src/components/home/GettingStarted';
 
 const LOCAL_PROBE_INTERVAL_MS = 15_000;
 const ROUTERS_SHOWN = 3;
@@ -74,6 +78,17 @@ export default function MaisonScreen() {
   const metrics = useQuery({
     queryKey: ['metrics', 'today'],
     queryFn: () => api.metrics.summary('today'),
+    placeholderData: keepPreviousData,
+  });
+  const overview = useQuery({
+    queryKey: ['analytics', 'overview', 'today', undefined, undefined, undefined],
+    queryFn: () => api.analytics.overview({ period: 'today' }),
+    placeholderData: keepPreviousData,
+  });
+  const recent = useQuery({
+    queryKey: ['metrics', 'clients', 'home'],
+    queryFn: () => api.metrics.recentClients(3),
+    refetchInterval: sseLive ? false : 30_000,
     placeholderData: keepPreviousData,
   });
   const revenue = useRevenuePrivacy();
@@ -132,6 +147,39 @@ export default function MaisonScreen() {
   const firstOffline = ordered.find((r) => healthOf(r) === 'OFFLINE');
   const trial = entitlement.tier === 'TRIAL' ? entitlement.daysLeft : null;
 
+  const lastSales = (recent.data ?? []).filter((c) => c.redeemedAt != null);
+  // Tant qu'aucune vente n'a eu lieu, on guide vers la première ; on ne
+  // devine jamais sur une erreur réseau (rien n'est affiché dans ce cas).
+  const mayNeedStart = routers.isSuccess && recent.isSuccess && lastSales.length === 0;
+  const planQueries = useQueries({
+    queries: mayNeedStart
+      ? list.map((r) => ({ queryKey: ['plans', r.id], queryFn: () => api.plans.list(r.id) }))
+      : [],
+  });
+  const plansKnown = planQueries.every((q) => q.isSuccess);
+  const plansCount = planQueries.reduce((n, q) => n + (q.data?.length ?? 0), 0);
+  const steps =
+    mayNeedStart && plansKnown ? startSteps({ routers: list.length, plans: plansCount, hasSale: false }) : null;
+
+  function onStartStep(key: 'router' | 'plan' | 'sale') {
+    if (key === 'router') router.push('/add-router');
+    else if (key === 'plan') router.push({ pathname: '/plans', params: { routerId: ordered[0]?.id } });
+    else router.navigate('/(tabs)/tickets');
+  }
+
+  const now = new Date();
+  const name = firstName(me.data?.user.name, me.data?.tenant.name);
+  const headerTitle = name ? t(greetingKey(now.getHours()), { name }) : t('home.todayTitle');
+  const headerSubtitle = [
+    me.data?.tenant.name,
+    now.toLocaleDateString(i18n.language, { weekday: 'long', day: 'numeric', month: 'short' }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const hours = hourlySales(overview.data?.peakHours ?? []);
+  const maxHour = Math.max(1, ...hours);
+  const growth = overview.data?.comparison === 'to_date' ? overview.data.revenueGrowthPercent : null;
+
   // Une erreur réseau ne doit jamais se lire comme « aucune activité » : on
   // distingue explicitement chargement / erreur sans donnée / erreur avec
   // cache (encore affichable, juste potentiellement pas à jour) / vrai zéro.
@@ -158,6 +206,8 @@ export default function MaisonScreen() {
   function refreshAll() {
     routers.refetch();
     metrics.refetch();
+    overview.refetch();
+    recent.refetch();
     me.refetch();
   }
 
@@ -170,7 +220,7 @@ export default function MaisonScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title={t('home.todayTitle')} />
+      <AppHeader title={headerTitle} subtitle={headerSubtitle} />
       <ScrollView
         style={{ flex: 1, backgroundColor: theme.bg }}
         contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: navHeight + space.lg }}
@@ -241,8 +291,19 @@ export default function MaisonScreen() {
           </Banner>
         ) : null}
 
-        {/* Ventes du jour : le chiffre clé, sans dégradé, avec ses deux compléments. */}
-        <Card style={{ gap: space.sm, borderWidth: 1, borderColor: theme.border }}>
+        {steps ? (
+          <GettingStarted steps={steps} onStep={onStartStep} label={<SectionLabel>{t('home.startTitle')}</SectionLabel>} />
+        ) : null}
+
+        {/* Ventes du jour : le chiffre clé, sa tendance et le rythme de la journée. */}
+        <Card style={{ gap: space.sm, borderWidth: 1, borderColor: withAlpha(theme.primary, 0.3), overflow: 'hidden' }}>
+          <LinearGradient
+            pointerEvents="none"
+            colors={[withAlpha(theme.primary, 0.16), withAlpha(theme.primary, 0)]}
+            start={{ x: 1, y: 0 }}
+            end={{ x: 0.3, y: 0.7 }}
+            style={StyleSheet.absoluteFill}
+          />
           <Row style={{ alignItems: 'center', marginTop: -space.sm }}>
             <SectionLabel>{t('home.salesToday')}</SectionLabel>
             <Press
@@ -279,13 +340,82 @@ export default function MaisonScreen() {
               </Text>
             </Row>
           )}
+          {metricsState === 'ready' && growth != null ? (
+            <Row style={{ justifyContent: 'flex-start', gap: space.sm, flexWrap: 'wrap' }}>
+              <View
+                style={{
+                  paddingHorizontal: space.sm,
+                  paddingVertical: 2,
+                  borderRadius: radius.sm,
+                  backgroundColor: withAlpha(growth >= 0 ? theme.success : theme.danger, 0.14),
+                }}
+              >
+                <Text style={{ color: growth >= 0 ? theme.success : theme.danger, fontSize: type.caption, fontWeight: weight.bold, fontVariant: ['tabular-nums'] }}>
+                  {growth >= 0 ? '▲' : '▼'} {formatNumber(Math.abs(Math.round(growth)), i18n.language)} %
+                </Text>
+              </View>
+              <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('home.trendVsYesterday')}</Text>
+            </Row>
+          ) : null}
+          {metricsState === 'ready' && steps && (metrics.data?.revenueXof ?? 0) === 0 ? (
+            <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('home.emptySalesHint')}</Text>
+          ) : null}
+          {overview.data && hours.some((h) => h > 0) ? (
+            <View accessible accessibilityLabel={t('home.salesByHour')} style={{ gap: 4, marginTop: space.xs }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 40 }}>
+                {hours.map((h, i) => (
+                  <View
+                    key={i}
+                    style={{
+                      flex: 1,
+                      height: Math.max(3, (h / maxHour) * 40),
+                      borderRadius: 2,
+                      backgroundColor: i === now.getHours() ? theme.primary : h > 0 ? withAlpha(theme.primary, 0.45) : theme.surfaceAlt,
+                    }}
+                  />
+                ))}
+              </View>
+              <Row>
+                {['0 h', '6 h', '12 h', '18 h', '24 h'].map((l) => (
+                  <Text key={l} style={{ color: theme.textMuted, fontSize: type.micro }}>{l}</Text>
+                ))}
+              </Row>
+            </View>
+          ) : null}
           {metricsState === 'ready' ? (
-            <Text style={{ color: theme.textMuted, fontSize: type.body, fontVariant: ['tabular-nums'] }}>
-              {t('home.ticketsSold', { count: metrics.data?.ticketsUsed ?? 0 })} ·{' '}
-              {t('home.activeSessions', { count: metrics.data?.activeSessions ?? 0 })}
-            </Text>
+            <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: theme.border, paddingTop: space.md, marginTop: space.xs }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.text, fontSize: type.h2, fontWeight: weight.bold, fontVariant: ['tabular-nums'] }}>
+                  {formatNumber(metrics.data?.ticketsUsed ?? 0, i18n.language)}
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                  {t('home.ticketsSoldShort', { count: metrics.data?.ticketsUsed ?? 0 })}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
+                  <Text style={{ color: theme.text, fontSize: type.h2, fontWeight: weight.bold, fontVariant: ['tabular-nums'] }}>
+                    {formatNumber(metrics.data?.activeSessions ?? 0, i18n.language)}
+                  </Text>
+                  {(metrics.data?.activeSessions ?? 0) > 0 ? (
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.success }} />
+                  ) : null}
+                </Row>
+                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                  {t('home.connectedNow', { count: metrics.data?.activeSessions ?? 0 })}
+                </Text>
+              </View>
+            </View>
           ) : null}
         </Card>
+
+        {lastSales.length > 0 ? (
+          <LastSales
+            sales={lastSales}
+            onSeeAll={() => router.navigate('/(tabs)/rapport')}
+            label={<SectionLabel>{t('home.lastSales')}</SectionLabel>}
+          />
+        ) : null}
 
         {/* Mon réseau : routeurs en panne d'abord, c'est eux qu'on vient chercher. */}
         <Card style={{ gap: space.sm, borderWidth: 1, borderColor: theme.border }}>
@@ -384,6 +514,30 @@ export default function MaisonScreen() {
             <View style={{ flex: 1 }}>
               <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.semibold }}>{t('home.trialActive')}</Text>
               <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('home.trialDaysLeft', { count: trial })}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
+          </Press>
+        ) : null}
+
+        {steps ? (
+          <Press
+            accessibilityRole="button"
+            onPress={() => router.push('/support')}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: space.md,
+              minHeight: 56,
+              paddingHorizontal: space.md + 2,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: theme.border,
+            }}
+          >
+            <Ionicons name="chatbubble-ellipses-outline" size={icon.md} color={theme.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.semibold }}>{t('home.helpTitle')}</Text>
+              <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('home.helpSub')}</Text>
             </View>
             <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
           </Press>
