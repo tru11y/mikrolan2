@@ -1,20 +1,33 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { getLocales } from 'expo-localization';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import fr from './locales/fr.json';
 import en from './locales/en.json';
-
-const deviceLang = getLocales()[0]?.languageCode ?? 'fr';
+import {
+  DEFAULT_LANGUAGE,
+  LANGUAGE_STORAGE_KEY,
+  resolveStoredLanguage,
+  type AppLanguage,
+} from '@/src/lib/appLanguage';
 
 i18n.use(initReactI18next).init({
   resources: { fr: { translation: fr }, en: { translation: en } },
-  lng: 'fr',
-  fallbackLng: 'fr',
+  lng: DEFAULT_LANGUAGE,
+  fallbackLng: DEFAULT_LANGUAGE,
   interpolation: { escapeValue: false },
 });
 
-// Language override disabled — app is French-only for now.
-// AsyncStorage key 'mikrolan_language' is reserved for future i18n toggle.
+// The choice used to be written but never read back, so every restart reset it to French.
+AsyncStorage.getItem(LANGUAGE_STORAGE_KEY)
+  .then((stored) => {
+    const language = resolveStoredLanguage(stored);
+    if (language !== i18n.language) return i18n.changeLanguage(language);
+  })
+  .catch(() => undefined);
+
+export async function setAppLanguage(language: AppLanguage): Promise<void> {
+  await i18n.changeLanguage(language);
+  await AsyncStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+}
 
 export default i18n;
