@@ -53,7 +53,12 @@ rest {
 		#  secret du client. On n'utilise JAMAIS l'attribut NAS-IP-Address fourni
 		#  par le NAS : il est falsifiable et sert à sélectionner le tenant côté
 		#  API (sinon : bypass d'isolation cross-tenant).
-		data = '{"User-Name":"%{User-Name}","NAS-IP-Address":"%{Packet-Src-IP-Address}","Calling-Station-Id":"%{Calling-Station-Id}"}'
+		#  DÉFENSE EN PROFONDEUR : les champs issus d'attributs NAS (User-Name,
+		#  Calling-Station-Id) sont placés AVANT NAS-IP-Address. Ainsi une clé
+		#  dupliquée injectée via ces attributs est écrasée (last-key-wins) par le
+		#  NAS-IP-Address de confiance final. Le backend rejette de toute façon
+		#  les clés JSON dupliquées (garde principale, indépendante de la version).
+		data = '{"User-Name":"%{User-Name}","Calling-Station-Id":"%{Calling-Station-Id}","NAS-IP-Address":"%{Packet-Src-IP-Address}"}'
 		tls = ${..tls}
 	}
 
@@ -66,7 +71,7 @@ rest {
 		method = 'post'
 		body = 'json'
 		header = "X-Radius-Token: ${..radius_internal_token}"
-		data = '{"User-Name":"%{User-Name}","NAS-IP-Address":"%{Packet-Src-IP-Address}","Calling-Station-Id":"%{Calling-Station-Id}"}'
+		data = '{"User-Name":"%{User-Name}","Calling-Station-Id":"%{Calling-Station-Id}","NAS-IP-Address":"%{Packet-Src-IP-Address}"}'
 		tls = ${..tls}
 	}
 

@@ -162,6 +162,21 @@ describe('Autorisation RADIUS — authorize (e2e)', () => {
       expect(res.body['control:Auth-Type']).toBe('Reject');
     });
 
+    it('REJETTE une injection de NAS-IP-Address dupliqué via un champ antérieur (regression audit-p2 radius-inject)', async () => {
+      // Corps brut à clé NAS-IP-Address dupliquée : la 1re (IP_A) est légitime,
+      // la 2e (injectée) pointe vers un NAS cross-tenant. JSON.parse naïf
+      // garderait la dernière ; le parse strict rejette le corps entier.
+      const injected = `{"User-Name":"${seed.acceptCode}","NAS-IP-Address":"${IP_A}","Calling-Station-Id":"x","NAS-IP-Address":"${IP_CROSS_TENANT}"}`;
+      const res = await request(app.getHttpServer())
+        .post(AUTHORIZE_PATH)
+        .set('X-Radius-Token', RADIUS_TEST_TOKEN)
+        .set('Content-Type', 'application/json')
+        .send(injected);
+      // Corps vidé par la garde → validation Zod échoue → jamais un Accept,
+      // jamais de résolution vers le tenant de IP_CROSS_TENANT.
+      expect(res.body['control:Auth-Type']).not.toBe('Accept');
+    });
+
     it('REJETTE un NAS cross-tenant (NAS inconnu du tenant du voucher)', async () => {
       const res = await authorize({ 'User-Name': seed.acceptCode, 'NAS-IP-Address': IP_CROSS_TENANT });
       expect(res.status).toBe(200);
