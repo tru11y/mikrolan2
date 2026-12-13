@@ -443,6 +443,14 @@ export class AdminController {
     return this.admin.confirmedReboot(tenantId, routerId, body.confirmToken, actor);
   }
 
+  // ── Système ───────────────────────────────────────────
+
+  @Post('system/restart')
+  @HttpCode(202)
+  restartApi(@CurrentUser() actor: TenantContext) {
+    return this.admin.restartApi(actor);
+  }
+
   // ── Revenue history (P0-05) ────────────────────────────
 
   @Get('revenue-history')
