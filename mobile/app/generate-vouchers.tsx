@@ -645,7 +645,7 @@ export default function GenerateVouchersScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title={t('bottomNav.tickets')} back />
+      <AppHeader title={t('bottomNav.sell')} back />
       <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: navHeight }}>
         <View
           style={{

@@ -864,9 +864,9 @@
   },
   "bottomNav": {
     "home": "Home",
-    "routers": "Routers",
-    "tickets": "Tickets",
-    "report": "Report",
+    "network": "Network",
+    "sell": "Sell",
+    "sales": "Sales",
     "account": "Account"
   },
   "routerHealth": {
