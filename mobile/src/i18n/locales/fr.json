@@ -864,9 +864,9 @@
   },
   "bottomNav": {
     "home": "Accueil",
-    "routers": "Routeurs",
-    "tickets": "Tickets",
-    "report": "Rapport",
+    "network": "Réseau",
+    "sell": "Vendre",
+    "sales": "Ventes",
     "account": "Compte"
   },
   "routerHealth": {

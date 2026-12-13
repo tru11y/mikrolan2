@@ -11,6 +11,8 @@ import { resolveNavTab, type NavTabKey } from '@/src/lib/navTabs';
 type Tab = { key: NavTabKey; labelKey: string; icon: IoniconName; href: Href };
 
 const TAB_ROW = space.sm - 2 + icon.md + 2 + type.micro + 6 + space.sm; // ≈ 50
+const SELL_SIZE = 56;
+const SELL_LIFT = 22;
 
 /**
  * Height the bottom nav actually occupies, safe-area included.
@@ -21,13 +23,13 @@ export function useBottomNavHeight(): number {
   return TAB_ROW + insets.bottom + space.lg;
 }
 
-// One bar, always the same five tabs: opening a router no longer swaps it for
-// another set, which used to hide Routers and Account until "Quitter" was found.
+// One bar, always the same five destinations. Selling is the most frequent
+// gesture, so it sits in the middle as the raised button, reachable one-handed.
 const TABS: Tab[] = [
   { key: 'home', labelKey: 'bottomNav.home', icon: 'home-outline', href: '/(tabs)' },
-  { key: 'tickets', labelKey: 'bottomNav.tickets', icon: 'ticket-outline', href: '/(tabs)/tickets' },
-  { key: 'routers', labelKey: 'bottomNav.routers', icon: 'hardware-chip-outline', href: '/(tabs)/routeurs' },
-  { key: 'report', labelKey: 'bottomNav.report', icon: 'bar-chart-outline', href: '/(tabs)/rapport' },
+  { key: 'network', labelKey: 'bottomNav.network', icon: 'git-network-outline', href: '/(tabs)/routeurs' },
+  { key: 'sell', labelKey: 'bottomNav.sell', icon: 'add', href: '/(tabs)/tickets' },
+  { key: 'sales', labelKey: 'bottomNav.sales', icon: 'bar-chart-outline', href: '/(tabs)/rapport' },
   { key: 'account', labelKey: 'bottomNav.account', icon: 'person-outline', href: '/(tabs)/account' },
 ];
 
@@ -55,6 +57,8 @@ export const BottomNav = memo(function BottomNav({ active }: { active?: string }
         right: 0,
         bottom: 0,
         backgroundColor: theme.surface,
+        borderTopWidth: 1,
+        borderTopColor: theme.border,
         paddingBottom: space.sm + insets.bottom,
         paddingTop: space.sm - 2,
         flexDirection: 'row',
@@ -63,6 +67,7 @@ export const BottomNav = memo(function BottomNav({ active }: { active?: string }
       {TABS.map((tab) => {
         const on = tab.key === current;
         const label = t(tab.labelKey);
+        const isSell = tab.key === 'sell';
         return (
           <Pressable
             key={tab.key}
@@ -70,12 +75,37 @@ export const BottomNav = memo(function BottomNav({ active }: { active?: string }
             accessibilityState={{ selected: on }}
             accessibilityLabel={label}
             onPress={() => navigateTo(tab)}
-            style={{ flex: 1, alignItems: 'center', gap: 2, minHeight: 44, justifyContent: 'center' }}
+            style={{ flex: 1, alignItems: 'center', gap: 2, minHeight: 44, justifyContent: 'flex-end' }}
           >
-            <Ionicons name={tab.icon} size={icon.md} color={on ? theme.primary : theme.textMuted} />
+            {isSell ? (
+              <View
+                style={{
+                  width: SELL_SIZE,
+                  height: SELL_SIZE,
+                  marginTop: -SELL_LIFT,
+                  borderRadius: 16,
+                  backgroundColor: theme.primary,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  elevation: 6,
+                  shadowColor: '#000',
+                  shadowOpacity: 0.3,
+                  shadowRadius: 10,
+                  shadowOffset: { width: 0, height: 6 },
+                }}
+              >
+                <Ionicons name={tab.icon} size={30} color={theme.primaryText} />
+              </View>
+            ) : (
+              <Ionicons name={tab.icon} size={icon.md} color={on ? theme.primary : theme.textMuted} />
+            )}
             <Text
               numberOfLines={1}
-              style={{ fontSize: type.micro, fontWeight: on ? '800' : '600', color: on ? theme.primary : theme.textMuted }}
+              style={{
+                fontSize: type.micro,
+                fontWeight: on || isSell ? '700' : '500',
+                color: isSell ? theme.text : on ? theme.primary : theme.textMuted,
+              }}
             >
               {label}
             </Text>
