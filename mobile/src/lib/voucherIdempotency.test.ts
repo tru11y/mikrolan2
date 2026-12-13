@@ -385,3 +385,51 @@ test('stored payload contains no password, token, credential, or voucher code', 
   assert.doesNotMatch(persisted, /credential/i);
   assert.doesNotMatch(persisted, /voucher.{0,6}code/i);
 });
+
+// ── acknowledgeBlock (regression audit-p1 idempotency) ───────────────────
+
+test('acknowledgeBlock KEY : l\'intention expirée bloquante est retirée, une nouvelle clé devient possible (regression audit-p1 idempotency)', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A, KEY_B));
+  const first = await repo.ensureKeyFor(INTENTION, new Date('2026-01-01T00:00:00Z'));
+  assert.equal(first.kind, 'VALID');
+  const later = new Date(Date.parse('2026-01-01T00:00:00Z') + INTENTION_TTL_MS + 1);
+  const blocked = await repo.ensureKeyFor(INTENTION, later);
+  assert.equal(blocked.kind, 'EXPIRED');
+
+  await repo.acknowledgeBlock({ kind: 'KEY', key: KEY_A });
+
+  const after = await repo.ensureKeyFor(INTENTION, later);
+  assert.equal(after.kind, 'VALID');
+  assert.equal(after.kind === 'VALID' && after.intention.key, KEY_B);
+});
+
+test('acknowledgeBlock LIMIT : libère la plus ancienne intention seulement (regression audit-p1 idempotency)', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A, KEY_B, KEY_C, KEY_D, KEY_E, KEY_F));
+  for (let q = 1; q <= MAX_INTENTIONS; q += 1) {
+    await repo.ensureKeyFor({ routerId: 'r1', planId: 'p1', quantity: q });
+  }
+  const limited = await repo.ensureKeyFor({ routerId: 'r1', planId: 'p1', quantity: 99 });
+  assert.equal(limited.kind, 'LIMIT_REACHED');
+
+  await repo.acknowledgeBlock({ kind: 'LIMIT' });
+
+  const oldest = await repo.lookup({ routerId: 'r1', planId: 'p1', quantity: 1 });
+  assert.equal(oldest.kind, 'EMPTY');
+  const newest = await repo.lookup({ routerId: 'r1', planId: 'p1', quantity: MAX_INTENTIONS });
+  assert.equal(newest.kind, 'VALID');
+  const next = await repo.ensureKeyFor({ routerId: 'r1', planId: 'p1', quantity: 99 });
+  assert.equal(next.kind, 'VALID');
+});
+
+test('acknowledgeBlock CORRUPTED : repart d\'un stockage vide (regression audit-p1 idempotency)', async () => {
+  const storage = makeStorage();
+  storage.map.set(STORAGE_KEY, '{{{{ not json');
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+  assert.equal((await repo.ensureKeyFor(INTENTION)).kind, 'CORRUPTED');
+
+  await repo.acknowledgeBlock({ kind: 'CORRUPTED' });
+
+  assert.equal((await repo.ensureKeyFor(INTENTION)).kind, 'VALID');
+});

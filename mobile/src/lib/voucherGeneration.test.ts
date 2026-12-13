@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { finalGenerationOutcome, shouldPushViaLan } from './voucherGeneration.ts';
+import { confirmWithRetry, finalGenerationOutcome, shouldPushViaLan } from './voucherGeneration.ts';
 
 // Exécuté par le runtime TypeScript natif de Node (>=22), comme metricsCsvRows.test.ts :
 //   node --test src/lib/voucherGeneration.test.ts
@@ -42,4 +42,50 @@ test('issue finale REMOTE : mêmes règles, calculées sur les tickets provision
   assert.equal(finalGenerationOutcome(10, 10), 'SUCCESS');
   assert.equal(finalGenerationOutcome(10, 8), 'PARTIAL_SUCCESS');
   assert.equal(finalGenerationOutcome(10, 0), 'FAILED');
+});
+
+const noSleep = async () => undefined;
+
+test('confirmation LAN : un échec passager est réessayé puis réussit (regression audit-p1 confirm)', async () => {
+  let calls = 0;
+  const res = await confirmWithRetry(
+    async () => {
+      calls += 1;
+      if (calls < 3) throw new Error('network');
+      return 'ok';
+    },
+    { attempts: 3, delayMs: 0, isRetryable: () => true, sleep: noSleep },
+  );
+  assert.equal(res, 'ok');
+  assert.equal(calls, 3);
+});
+
+test('confirmation LAN : un refus métier n\'est pas réessayé (regression audit-p1 confirm)', async () => {
+  let calls = 0;
+  await assert.rejects(
+    confirmWithRetry(
+      async () => {
+        calls += 1;
+        throw new Error('409');
+      },
+      { attempts: 3, delayMs: 0, isRetryable: () => false, sleep: noSleep },
+    ),
+    /409/,
+  );
+  assert.equal(calls, 1);
+});
+
+test('confirmation LAN : abandon après le nombre d\'essais prévu (regression audit-p1 confirm)', async () => {
+  let calls = 0;
+  await assert.rejects(
+    confirmWithRetry(
+      async () => {
+        calls += 1;
+        throw new Error('network');
+      },
+      { attempts: 3, delayMs: 0, isRetryable: () => true, sleep: noSleep },
+    ),
+    /network/,
+  );
+  assert.equal(calls, 3);
 });

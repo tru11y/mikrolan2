@@ -339,6 +339,9 @@
     "idempotencyUnavailable": "Protection anti-doublons indisponible sur l'appareil. Vérifiez le lot dans Fichiers ou contactez le support avant de réessayer.",
     "idempotencyIncoherent": "Protection anti-doublons incohérente sur l'appareil. Vérifiez le lot dans Fichiers ou contactez le support — ne régénérez pas aveuglément.",
     "idempotencyLimitReached": "Plusieurs lots sont encore en attente de résolution. Vérifiez-les dans Fichiers avant d'en créer un nouveau.",
+    "unblockAfterCheck": "J'ai vérifié mes lots — débloquer",
+    "unblockTitle": "Débloquer la création de tickets ?",
+    "unblockMessage": "Faites-le seulement après avoir vérifié dans Fichiers que le lot précédent est bien créé ou bien abandonné. Sinon, vous risquez de créer le même lot deux fois.",
     "viewFiles": "Voir Fichiers"
   },
   "verifyTicket": {
