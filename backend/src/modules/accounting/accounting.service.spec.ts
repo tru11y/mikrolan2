@@ -50,6 +50,18 @@ describe('AccountingService', () => {
       expect(result).toEqual([]);
     });
 
+    it('la fenêtre démarre le 1er du mois sans débordement de date (regression audit-p3 accounting)', async () => {
+      // Un 31 : setMonth AVANT setDate déborderait (« 31 nov » → 1er déc).
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-31T12:00:00Z'));
+      const spy = jest.spyOn(revenue, 'listActivations').mockResolvedValue([]);
+      await service.revenueByPeriod(1);
+      const from = spy.mock.calls[0][0].from as Date;
+      expect(from.getDate()).toBe(1);
+      // 1 mois avant décembre = novembre (mois index 10), jamais décembre.
+      expect(from.getMonth()).toBe(10);
+      jest.useRealTimers();
+    });
+
     it('throws when no tenant context is open', async () => {
       jest.spyOn(tenantCtx, 'getTenantContext').mockReturnValue(undefined);
       await expect(service.revenueByPeriod(6)).rejects.toThrow('Contexte tenant manquant');

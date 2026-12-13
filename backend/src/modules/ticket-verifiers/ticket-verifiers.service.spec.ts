@@ -465,6 +465,25 @@ describe('TicketVerifiersService', () => {
         svc.setStatus(CTX_A, 'V1', { status: 'ACTIVE' }),
       ).rejects.toBeInstanceOf(BusinessException);
     });
+
+    it('la réactivation repasse par la limite d\'utilisateurs (regression audit-p3 verifier-limit)', async () => {
+      const { db, state } = makeDb({ users: [{ ...base, status: UserStatus.SUSPENDED }] });
+      const limit = new BusinessException(403 as never, 'USER_LIMIT_REACHED' as never, 'limite');
+      const assertUserLimit = jest.fn().mockRejectedValue(limit);
+      const svc = new TicketVerifiersService(db as never, makeEvents() as never, { assertUserLimit } as never);
+      await expect(svc.setStatus(CTX_A, 'V1', { status: 'ACTIVE' })).rejects.toBe(limit);
+      expect(assertUserLimit).toHaveBeenCalledWith('T-A');
+      // Rien n'a changé : le vendeur reste suspendu.
+      expect(state.users[0]!['status']).toBe(UserStatus.SUSPENDED);
+    });
+
+    it('suspendre n\'appelle PAS la limite (regression audit-p3 verifier-limit)', async () => {
+      const { db } = makeDb({ users: [base], refreshTokens: [] });
+      const assertUserLimit = jest.fn();
+      const svc = new TicketVerifiersService(db as never, makeEvents() as never, { assertUserLimit } as never);
+      await svc.setStatus(CTX_A, 'V1', { status: 'SUSPENDED' });
+      expect(assertUserLimit).not.toHaveBeenCalled();
+    });
   });
 
   describe('revokeSessions / softDelete', () => {
