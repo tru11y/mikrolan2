@@ -5,6 +5,7 @@ import {
   isTransientError,
   bootstrapRestoreAction,
   interceptorRefreshOutcome,
+  isReauthChallenge,
 } from './authRestore.ts';
 
 const http = (status: number) => ({ response: { status } });
@@ -65,4 +66,14 @@ test('l’intercepteur ne vide pas la session quand le rafraîchissement échoue
   assert.equal(interceptorRefreshOutcome('transient', true), 'reject');
   assert.equal(interceptorRefreshOutcome(null, true), 'purge-and-reject');
   assert.equal(interceptorRefreshOutcome({ accessToken: 'a' }, false), 'retry');
+});
+
+test('un 401 de ré-authentification (mauvais mot de passe, 2FA) ne vaut pas session perdue', () => {
+  assert.equal(isReauthChallenge(401, 'AUTH_WRONG_PASSWORD'), true);
+  assert.equal(isReauthChallenge(401, 'AUTH_MFA_REQUIRED'), true);
+  assert.equal(isReauthChallenge(401, 'AUTH_MFA_INVALID'), true);
+  // Jeton expiré ou révoqué : toujours le chemin refresh / purge.
+  assert.equal(isReauthChallenge(401, 'AUTH_TOKEN_EXPIRED'), false);
+  assert.equal(isReauthChallenge(401, undefined), false);
+  assert.equal(isReauthChallenge(403, 'AUTH_MFA_REQUIRED'), false);
 });

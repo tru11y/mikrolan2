@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import Constants from 'expo-constants';
+import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
@@ -93,6 +94,11 @@ type AuthContextValue = {
   googleLogin: (idToken: string, nonce?: string) => Promise<void>;
   googleAuthAvailable: boolean;
   promptGoogleLogin: () => void;
+  /**
+   * Ré-authentification Google SANS connexion : renvoie le jeton d'identité
+   * (ex. pour confirmer la suppression du compte), ou null si annulé/échoué.
+   */
+  reauthenticateWithGoogle: () => Promise<string | null>;
   appleLogin: (
     identityToken: string,
     nonce?: string,
@@ -107,6 +113,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: PropsWithChildren) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [isReady, setIsReady] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
@@ -131,8 +138,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
     extraParams: nonceHash ? { nonce: nonceHash } : undefined,
   });
 
+  // Présent pendant une ré-authentification : la réponse Google lui revient au
+  // lieu d'ouvrir une session.
+  const googleReauthRef = useRef<((idToken: string | null) => void) | null>(null);
+
   useEffect(() => {
-    if (googleResponse?.type === 'success') {
+    if (!googleResponse) return;
+    const resolveReauth = googleReauthRef.current;
+    if (resolveReauth) {
+      googleReauthRef.current = null;
+      resolveReauth(googleResponse.type === 'success' ? googleResponse.params.id_token || null : null);
+      return;
+    }
+    if (googleResponse.type === 'success') {
       const idToken = googleResponse.params.id_token;
       if (idToken) {
         googleLogin(idToken, nonceRef.current).catch((e) => setError(extractErrorMessage(e)));
@@ -150,6 +168,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         setApiBaseUrlState(getApiBaseUrl());
         setApiEventHandlers({
           onUnauthorized: () => {
+            queryClient.clear();
             setMe(null);
             router.replace('/login');
           },
@@ -189,7 +208,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return () => {
       mounted = false;
     };
-  }, [router, bootAttempt]);
+  }, [router, queryClient, bootAttempt]);
 
   const retryBootstrap = (): void => {
     setBootFailed(false);
@@ -321,10 +340,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
     } finally {
       clearSeenNotifications();
       await clearAuthTokens();
+      // Les clés de requête ne portent pas l'identité du compte : sans purge, un
+      // autre compte connecté ensuite verrait les données de celui-ci.
+      queryClient.clear();
       setMe(null);
       setIsBusy(false);
       router.replace('/login');
     }
+  }
+
+  function reauthenticateWithGoogle(): Promise<string | null> {
+    // Une demande précédente restée sans réponse est abandonnée.
+    googleReauthRef.current?.(null);
+    return new Promise((resolve) => {
+      googleReauthRef.current = resolve;
+      promptGoogle().catch((e) => {
+        reportSilent('auth.google-reauth-prompt', e);
+        if (googleReauthRef.current === resolve) googleReauthRef.current = null;
+        resolve(null);
+      });
+    });
   }
 
   async function refreshProfile(): Promise<void> {
@@ -390,6 +425,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
       promptGoogleLogin: () => {
         promptGoogle().catch(swallow('auth.google-prompt'));
       },
+      reauthenticateWithGoogle,
       appleLogin,
       logout,
       refreshProfile,

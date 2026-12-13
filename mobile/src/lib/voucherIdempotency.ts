@@ -163,6 +163,11 @@ export interface VoucherIdempotencyRepo {
   clearIfTerminal(key: string): Promise<boolean>;
   /** Suppression explicite (déclenchée par un acquittement UI). */
   forceClear(key: string): Promise<void>;
+  /**
+   * Routeur supprimé : ses intentions ne peuvent plus être résolues depuis
+   * l'interface et occuperaient à vie des places de MAX_INTENTIONS.
+   */
+  forgetRouter(routerId: string): Promise<void>;
 }
 
 function emptyBundle(): { version: number; intentions: Record<string, StoredIntention>; recentOrder: string[] } {
@@ -312,6 +317,19 @@ export function createVoucherIdempotencyRepo(
         await storage.setItem(STORAGE_KEY, JSON.stringify(bundle));
         return;
       }
+    },
+
+    async forgetRouter(routerId) {
+      const state = await load();
+      if (state.kind !== 'LOADED') return;
+      const nextIntentions: Record<string, StoredIntention> = {};
+      for (const [fp, intention] of Object.entries(state.intentions)) {
+        if (intention.routerId !== routerId) nextIntentions[fp] = intention;
+      }
+      if (Object.keys(nextIntentions).length === Object.keys(state.intentions).length) return;
+      const nextOrder = state.recentOrder.filter((fp) => fp in nextIntentions);
+      const bundle = { version: CURRENT_VERSION, intentions: nextIntentions, recentOrder: nextOrder };
+      await storage.setItem(STORAGE_KEY, JSON.stringify(bundle));
     },
   };
 }
