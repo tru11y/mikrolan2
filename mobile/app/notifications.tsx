@@ -35,8 +35,57 @@ function timeAgo(iso: string, t: (key: string, opts?: Record<string, unknown>) =
 }
 
 function iconFor(type: string): keyof typeof Ionicons.glyphMap {
-  if (type === 'VOUCHER_ACTIVATED') return 'flash';
-  return 'notifications';
+  switch (type) {
+    case 'VOUCHER_ACTIVATED':
+      return 'flash';
+    case 'SESSION_ENDED':
+      return 'log-out-outline';
+    case 'ROUTER_OFFLINE':
+      return 'cloud-offline-outline';
+    case 'ROUTER_ONLINE':
+      return 'cloud-done-outline';
+    default:
+      return 'notifications';
+  }
+}
+
+/** Couleur d'accent par type : la carte se lit d'un coup d'œil. */
+function accentFor(type: string, theme: ReturnType<typeof useTheme>): string {
+  switch (type) {
+    case 'VOUCHER_ACTIVATED':
+      return theme.success;
+    case 'ROUTER_OFFLINE':
+      return theme.danger;
+    case 'ROUTER_ONLINE':
+      return theme.success;
+    case 'SESSION_ENDED':
+      return theme.warning;
+    default:
+      return theme.primary;
+  }
+}
+
+const STAMP_FMT: Intl.DateTimeFormatOptions = {
+  day: '2-digit',
+  month: '2-digit',
+  year: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+};
+
+/** `13/12/26 14:05:32` depuis la date serveur de la notif. */
+function formatStamp(iso: string): string {
+  return new Date(iso).toLocaleString('fr-FR', STAMP_FMT).replace(',', '');
+}
+
+/** Lignes du corps hors date (la date est présentée à part, en pied de carte). */
+function bodyLines(body: string): string[] {
+  return body
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^\d{2}\/\d{2}\/\d{2}/.test(l));
 }
 
 /** Petit voyant : dit si le fil tourne, sans jargon technique. */
@@ -137,26 +186,42 @@ export default function NotificationsScreen() {
             text={t('notifications.noNotification')}
           />
         ) : (
-          items.map((n, index) => (
+          items.map((n, index) => {
+            const accent = accentFor(n.type, theme);
+            const lines = bodyLines(n.body);
+            return (
             <FadeIn key={n.id} delay={index * 40}>
               <Press accessibilityLabel={n.title} onPress={() => markRead(n)} scaleTo={0.99}>
                 <Row
                   style={{
                     gap: space.md,
                     padding: 14,
+                    paddingLeft: 14 + 4,
                     borderRadius: radius.lg,
                     backgroundColor: n.read ? theme.surface : theme.surfaceAlt,
-                    borderWidth: n.read ? 0 : 1,
-                    borderColor: n.read ? 'transparent' : withAlpha(theme.primary, 0.25),
+                    borderWidth: 1,
+                    borderColor: n.read ? theme.border : withAlpha(accent, 0.35),
                     alignItems: 'flex-start',
+                    overflow: 'hidden',
                   }}
                 >
+                  {/* Barre d'accent latérale, colorée par type */}
+                  <View
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      bottom: 0,
+                      width: 4,
+                      backgroundColor: n.read ? withAlpha(accent, 0.45) : accent,
+                    }}
+                  />
                   <IconChip
                     name={iconFor(n.type)}
-                    color={n.read ? theme.textMuted : theme.primary}
+                    color={n.read ? theme.textMuted : accent}
                     size="md"
                   />
-                  <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ flex: 1, gap: 4 }}>
                     <Row style={{ gap: space.sm }}>
                       <Text
                         style={{
@@ -170,30 +235,32 @@ export default function NotificationsScreen() {
                       </Text>
                       {!n.read ? (
                         <View
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: 4,
-                            backgroundColor: theme.primary,
-                          }}
+                          style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: accent }}
                         />
                       ) : null}
                     </Row>
-                    <Text style={{ color: theme.textMuted, fontSize: type.body }}>
-                      {n.body}
-                    </Text>
-                    <Text
-                      style={{ color: theme.textMuted, fontSize: type.micro, marginTop: 2 }}
-                    >
-                      {new Date(n.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                      {'  ·  '}
-                      {timeAgo(n.createdAt, t)}
-                    </Text>
+                    {lines.map((line, i) => (
+                      <Text
+                        key={i}
+                        style={{ color: theme.textMuted, fontSize: type.body, lineHeight: type.body + 5 }}
+                      >
+                        {line}
+                      </Text>
+                    ))}
+                    <Row style={{ gap: 5, justifyContent: 'flex-start', marginTop: 4 }}>
+                      <Ionicons name="time-outline" size={type.micro + 1} color={theme.textFaint} />
+                      <Text style={{ color: theme.textFaint, fontSize: type.micro }}>
+                        {formatStamp(n.createdAt)}
+                        {'  ·  '}
+                        {timeAgo(n.createdAt, t)}
+                      </Text>
+                    </Row>
                   </View>
                 </Row>
               </Press>
             </FadeIn>
-          ))
+            );
+          })
         )}
       </ScrollView>
       <BottomNav />
