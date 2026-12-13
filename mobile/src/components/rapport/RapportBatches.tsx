@@ -36,6 +36,13 @@ export function RapportBatches({ routerId }: { routerId?: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sort, batches.map((q) => q.dataUpdatedAt).join(',')],
   );
+  // « Voir les autres lots » ouvre les lots du routeur filtré, sinon de celui qui en a le plus.
+  const moreRouterId = (() => {
+    if (routerId) return routerId;
+    const counts = new Map<string, number>();
+    for (const r of rows) counts.set(r.routerId, (counts.get(r.routerId) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  })();
   const routerName = (id: string) => {
     const r = routers.data?.find((x) => x.id === id);
     return r ? r.alias || r.identity : '';
@@ -82,7 +89,7 @@ export function RapportBatches({ routerId }: { routerId?: string }) {
             return (
               <Press
                 key={r.id}
-                accessibilityLabel={`${t('rapport.batchTitle', { plan: r.planName, count: r.available })}, ${st.text(r)}`}
+                accessibilityLabel={`${t('rapport.batchTitle', { plan: r.planName, count: r.titleCount })}, ${st.text(r)}`}
                 onPress={() => router.push({ pathname: '/fichiers', params: { routerId: r.routerId } })}
               >
                 <View
@@ -98,7 +105,7 @@ export function RapportBatches({ routerId }: { routerId?: string }) {
                 >
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text numberOfLines={1} style={{ color: theme.text, fontSize: 15, fontWeight: '600' }}>
-                      {t('rapport.batchTitle', { plan: r.planName, count: r.available })}
+                      {t('rapport.batchTitle', { plan: r.planName, count: r.titleCount })}
                     </Text>
                     <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: 13 }}>
                       {[t('rapport.batchSeq', { seq: r.seq }), date(r.createdAt), routeId(routerId, r.routerId, routerName)]
@@ -115,9 +122,13 @@ export function RapportBatches({ routerId }: { routerId?: string }) {
             );
           })}
           {rows.length > SHOWN ? (
-            <Text style={{ color: theme.textMuted, fontSize: 13, paddingTop: 8 }}>
-              {t('rapport.batchMore', { count: rows.length - SHOWN })}
-            </Text>
+            <Press accessibilityRole="link" onPress={() => router.push({ pathname: '/fichiers', params: { routerId: moreRouterId } })}>
+              <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>
+                  {t('rapport.batchMore', { count: rows.length - SHOWN })}
+                </Text>
+              </View>
+            </Press>
           ) : null}
         </View>
       )}
