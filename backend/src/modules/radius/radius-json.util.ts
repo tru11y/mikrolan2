@@ -213,19 +213,22 @@ export function registerRadiusStrictParsing(
     });
     payload.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
+      // IMPORTANT : on ne renvoie PAS les octets bruts. Fastify re-parse le flux
+      // rendu ici avec le content-type parser natif (JSON.parse, last-key-wins),
+      // qui ÉCRASERAIT req.body posé en preParsing → la garde deviendrait un
+      // no-op. On renvoie donc le corps STRICT re-sérialisé : le parser natif
+      // reconstruit exactement l'objet vetté (sans clé dupliquée). Une injection
+      // de clé dupliquée (ou un JSON invalide) devient un corps que Zod rejette.
+      let vetted: unknown;
       try {
-        (req as unknown as { body?: unknown }).body = raw.length
-          ? parseStrictJson(raw)
-          : {};
+        vetted = raw.length ? parseStrictJson(raw) : {};
       } catch (err) {
-        // Clé dupliquée (injection) ou JSON invalide : corps vidé → la
-        // validation Zod du contrôleur rejette, aucune résolution de tenant.
-        (req as unknown as { body?: unknown }).body =
+        vetted =
           err instanceof DuplicateJsonKeyError
             ? { __rejected: 'duplicate-key' }
             : {};
       }
-      done(null, makeStream(raw));
+      done(null, makeStream(JSON.stringify(vetted)));
     });
     payload.on('error', (err: Error) => done(err));
   });
