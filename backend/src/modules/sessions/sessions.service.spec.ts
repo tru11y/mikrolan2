@@ -175,6 +175,30 @@ describe('SessionsService — snapshot du prix à l\'activation (audit/51, audit
   });
 });
 
+describe('reconcileActive — ne touche QUE les sessions non-RADIUS (regression audit-p3 radius-quota)', () => {
+  it('la détection des sessions terminées est scopée acctSessionId: null', async () => {
+    mockPrisma.voucher.findMany.mockResolvedValue([]);
+    await buildService().syncFromLan('router-1', activeSession());
+    expect(mockPrisma.session.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ routerId: 'router-1', acctSessionId: null }),
+      }),
+    );
+  });
+
+  it('le rafraîchissement de session ne vise que la ligne non-RADIUS la plus récente', async () => {
+    mockPrisma.voucher.findMany.mockResolvedValue([
+      { ...GENERATED_VOUCHER, status: VoucherStatus.ACTIVE, sessions: [{ id: 'lan-sess' }] },
+    ]);
+    await buildService().syncFromLan('router-1', activeSession());
+    const findManyCall = mockPrisma.voucher.findMany.mock.calls[0][0];
+    expect(findManyCall.select.sessions.where).toEqual({ routerId: 'router-1', acctSessionId: null });
+    expect(mockPrisma.session.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'lan-sess' } }),
+    );
+  });
+});
+
 describe('syncLanSessionsSchema — validation des compteurs d\'octets', () => {
   const row = (over: Record<string, unknown>) => ({
     active: [
