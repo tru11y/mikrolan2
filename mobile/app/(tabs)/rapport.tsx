@@ -33,6 +33,7 @@ import { RapportHourlyHeatmap } from '@/src/components/rapport/RapportHourlyHeat
 import { RapportDateRangeModal } from '@/src/components/rapport/RapportDateRangeModal';
 import { RapportPeriodBar, RapportRouterBars } from '@/src/components/rapport/RapportV3';
 import { RapportPlanTable, RapportRevenueCard, type ChartPoint } from '@/src/components/rapport/RapportBi';
+import { RapportPlanPieChart } from '@/src/components/rapport/RapportPlanPieChart';
 import { fmtDay, fmtXof } from '@/src/components/rapport/shared';
 import {
   addDays,
@@ -288,6 +289,13 @@ export default function RapportScreen() {
                 {overview.isLoading ? (
                   <Skeleton height={100} />
                 ) : planRows.length ? (
+                  <>
+                  <RapportPlanPieChart
+                    plans={planRows.map((p) => ({ planId: p.id, name: p.name, salesCount: p.tickets }))}
+                    othersLabel={t('rapport.otherPlans')}
+                    totalLabel={(n) => t('rapport.ticketsSoldShort', { count: n })}
+                    a11ySummary={(top, percent) => t('rapport.planPieA11y', { plan: top, percent })}
+                  />
                   <RapportPlanTable
                     rows={planRows}
                     days={days}
@@ -298,6 +306,7 @@ export default function RapportScreen() {
                       perDay: (n) => t('rapport.perDay', { n }),
                     }}
                   />
+                  </>
                 ) : (
                   <Empty icon="pricetags-outline" text={t('rapport.noPlanSales')} />
                 )}

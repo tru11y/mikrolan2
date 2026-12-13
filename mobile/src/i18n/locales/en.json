@@ -223,6 +223,8 @@
     "openFailed": "Could not open the download link. Please try again."
   },
   "home": {
+    "redoLastBatch": "Repeat the last batch",
+    "redoLastBatchSub": "{{plan}} × {{count}} on {{router}}",
     "todayTitle": "Today",
     "salesToday": "Today's sales",
     "myNetwork": "My network",
@@ -279,6 +281,21 @@
     "noRouter": "No routers yet. Add one to get started."
   },
   "tickets": {
+    "routerLabel": "Router",
+    "changeRouter": "Change",
+    "planLabel": "Plan",
+    "managePlans": "Manage",
+    "quantityLabel": "Quantity",
+    "quantityHint": "Tap a number or type one, up to {{max}}.",
+    "formatLabel": "Format",
+    "formatPdf": "A4 PDF",
+    "formatScreen": "On screen",
+    "printTemplate": "Print template",
+    "summaryLine": "{{count}} {{plan}} tickets",
+    "batchValue": "Batch value",
+    "viewCodes": "Show the {{count}} codes",
+    "hideCodes": "Hide the codes",
+    "anotherBatch": "Create another batch",
     "title": "Create tickets",
     "createFor": "Create tickets · {{name}}",
     "otherRouter": "Or choose another router",
@@ -428,6 +445,10 @@
     "expiredShort": "Expired"
   },
   "rapport": {
+    "otherPlans": "Other plans",
+    "ticketsSoldShort_one": "sold",
+    "ticketsSoldShort_other": "sold",
+    "planPieA11y": "Tickets sold by plan. {{plan}} leads with {{percent}}%.",
     "title": "Report & performance",
     "subtitle": "WiFi ticket sales, revenue, and business health.",
     "today": "Today",
