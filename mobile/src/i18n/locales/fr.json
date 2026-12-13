@@ -1114,7 +1114,22 @@
     "resetHotspotConfirm2": "Les sessions actives seront interrompues. Confirmer ?",
     "resetHotspotSuccess": "Service hotspot redémarré.",
     "resetHotspotFailed": "Échec du redémarrage hotspot.",
-    "dangerousAction": "Action sensible"
+    "dangerousAction": "Action sensible",
+    "todayTitle": "Aujourd'hui",
+    "soldToday": "tickets vendus",
+    "createdToday": "tickets créés",
+    "sellHere": "Vendre sur ce routeur",
+    "manageTitle": "Gérer",
+    "manageClients": "Clients connectés",
+    "manageClientsSub": "Voir et déconnecter les appareils",
+    "plansCount_one": "{{count}} forfait",
+    "plansCount_other": "{{count}} forfaits",
+    "wifiTitle": "Wi-Fi et routeur",
+    "routerSettingsSub": "Nom, identifiants, alertes, suppression",
+    "salesTitle": "Ventes de ce routeur",
+    "sharingTitle": "Partage de connexion",
+    "connectionTitle": "Connexion",
+    "screenTitle": "Routeur"
   },
   "routerSettings": {
     "screenTitle": "Paramètres routeur",
@@ -1699,5 +1714,21 @@
   "emailVerification": {
     "required": "Vérifiez votre adresse e-mail pour pouvoir effectuer cette action.",
     "action": "Vérifier maintenant"
+  },
+  "network": {
+    "count_one": "{{count}} routeur",
+    "count_other": "{{count}} routeurs",
+    "online": "En ligne",
+    "unknown": "État inconnu",
+    "offline": "Hors ligne",
+    "offlineSince": "Hors ligne depuis {{time}}",
+    "modeLocal": "Wi-Fi local",
+    "modeRemote": "accès distant",
+    "clients_one": "connecté",
+    "clients_other": "connectés",
+    "revenueToday": "FCFA ce jour",
+    "ready": "tickets prêts",
+    "quota": "{{count}} routeurs sur {{limit}} dans votre formule",
+    "quotaFull": "Limite de votre formule atteinte ({{limit}} routeurs)"
   }
 }

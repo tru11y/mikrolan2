@@ -38,7 +38,6 @@ import {
   Card,
   Field,
   icon,
-  IconChip,
   Label,
   Mono,
   Press,
@@ -55,6 +54,8 @@ import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 import { RouterStatusDot } from '@/src/components/RouterStatusDot';
+import { useRevenuePrivacy } from '@/src/hooks/useRevenuePrivacy';
+import { formatNumber } from '@/src/lib/format';
 import { RemoteAccessConsentModal } from '@/src/components/RemoteAccessConsentModal';
 
 // Perfs du routeur et sessions actives : 15 s (temps réel ressenti).
@@ -125,46 +126,56 @@ function Gauge({
   );
 }
 
-function StatSquare({
+function TodayStat({ value, label, onPress }: { value: string; label: string; onPress?: () => void }) {
+  const theme = useTheme();
+  const body = (
+    <View style={{ minHeight: 44 }}>
+      <Text style={{ color: theme.text, fontSize: type.h2, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}</Text>
+      <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: type.caption }}>{label}</Text>
+    </View>
+  );
+  return onPress ? (
+    <Press accessibilityRole="button" accessibilityLabel={`${value} ${label}`} onPress={onPress} style={{ width: '50%' }}>
+      {body}
+    </Press>
+  ) : (
+    <View style={{ width: '50%' }}>{body}</View>
+  );
+}
+
+function ManageRow({
   icon: iconName,
-  color,
-  value,
-  label,
+  title,
+  sub,
   onPress,
+  last,
 }: {
   icon: IoniconName;
-  color: string;
-  value: string;
-  label: string;
+  title: string;
+  sub?: string;
   onPress: () => void;
+  last?: boolean;
 }) {
-  // `flex: 1` et non une largeur en pourcentage : quatre tuiles à 23 % dans un
-  // Row en space-between laissaient un reliquat réparti dans les gouttières,
-  // qui devenaient inégales.
   const theme = useTheme();
   return (
-    <Press
-      onPress={onPress}
-      style={{
-        flex: 1,
-        backgroundColor: theme.surface,
-        borderRadius: radius.lg,
-        paddingVertical: space.md,
-        paddingHorizontal: space.xs,
-        alignItems: 'center',
-        gap: space.xs,
-      }}
-    >
-      <IconChip name={iconName} color={color} size="sm" />
-      <Text style={{ color: theme.text, fontSize: type.title, fontWeight: '800' }}>
-        {value}
-      </Text>
-      <Text
-        style={{ color: theme.textMuted, fontSize: type.micro }}
-        numberOfLines={1}
+    <Press accessibilityRole="button" accessibilityLabel={sub ? `${title}, ${sub}` : title} onPress={onPress}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space.md,
+          minHeight: 56,
+          borderBottomWidth: last ? 0 : 1,
+          borderBottomColor: theme.border,
+        }}
       >
-        {label}
-      </Text>
+        <Ionicons name={iconName} size={icon.md} color={theme.primary} />
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: theme.text, fontSize: type.body, fontWeight: '600' }}>{title}</Text>
+          {sub ? <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: type.caption }}>{sub}</Text> : null}
+        </View>
+        <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
+      </View>
     </Press>
   );
 }
@@ -188,7 +199,8 @@ function StatusLine({ label, state, text }: { label: string; state: 'ok' | 'warn
 export default function RouterDetailScreen() {
   const theme = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const revenue = useRevenuePrivacy();
   const router = useRouter();
   const qc = useQueryClient();
   const { hasRemote, me } = useAuth();
@@ -229,13 +241,6 @@ export default function RouterDetailScreen() {
     queryFn: () => api.routers.remoteStatus(id),
     enabled: Boolean(id) && hasRemote,
     refetchInterval: sseLive ? 30_000 : POLL_MS,
-    placeholderData: keepPreviousData,
-  });
-
-  const salesQuery = useQuery({
-    queryKey: ['router-metrics', id],
-    queryFn: () => api.metrics.summary('30d', id),
-    enabled: Boolean(id),
     placeholderData: keepPreviousData,
   });
 
@@ -303,6 +308,11 @@ export default function RouterDetailScreen() {
     },
   });
 
+  const todayQuery = useQuery({
+    queryKey: ['metrics', 'today', id],
+    queryFn: () => api.metrics.summary('today', id),
+    enabled: Boolean(id),
+  });
   const plansQuery = useQuery({
     queryKey: ['plans', id],
     queryFn: () => api.plans.list(id),
@@ -712,7 +722,7 @@ export default function RouterDetailScreen() {
   if (query.isLoading) {
     return (
       <View style={{ flex: 1, backgroundColor: theme.bg }}>
-        <AppHeader title={t('bottomNav.home')} />
+        <AppHeader title={t('bottomNav.network')} back />
         <Screen>
           <Subtitle>{t('common.loading')}</Subtitle>
         </Screen>
@@ -722,7 +732,7 @@ export default function RouterDetailScreen() {
   if (query.isError || !query.data) {
     return (
       <View style={{ flex: 1, backgroundColor: theme.bg }}>
-        <AppHeader title={t('bottomNav.home')} />
+        <AppHeader title={t('bottomNav.network')} back />
         <Screen>
           <Banner tone="danger">{extractErrorMessage(query.error)}</Banner>
         </Screen>
@@ -736,7 +746,7 @@ export default function RouterDetailScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title={t('bottomNav.home')} />
+      <AppHeader title={t('routerDetail.screenTitle')} back />
       <ScrollView
         contentContainerStyle={{
           gap: space.lg,
@@ -763,8 +773,179 @@ export default function RouterDetailScreen() {
             </View>
           </Banner>
         ) : null}
+        {/* Identité et état : ce qu'on vérifie en premier en ouvrant un routeur. */}
+        <Card style={{ gap: space.xs }}>
+          <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
+            <RouterStatusDot health={probeHealth} />
+            <Text style={{ color: probeHealth === 'OFFLINE' ? theme.danger : theme.text, fontSize: type.bodyLg, fontWeight: '700' }}>
+              {probeHealth === 'ONLINE'
+                ? t('network.online')
+                : probeHealth === 'OFFLINE'
+                  ? r.lastHeartbeat
+                    ? t('network.offlineSince', {
+                        time: new Date(r.lastHeartbeat).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }),
+                      })
+                    : t('network.offline')
+                  : t('network.unknown')}
+            </Text>
+          </Row>
+          <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+            {r.mode === 'REMOTE' ? t('network.modeRemote') : t('network.modeLocal')}
+            {r.model ? ` · ${r.model}` : ''}
+            {r.localAddress ? ` · ${r.localAddress}` : ''}
+          </Text>
+          <Mono style={{ color: theme.textFaint, fontSize: type.caption }}>{r.identity}</Mono>
+        </Card>
+
+        {/* Aujourd'hui sur ce routeur. */}
+        <Card style={{ gap: space.md }}>
+          <Label>{t('routerDetail.todayTitle')}</Label>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: space.md }}>
+            <TodayStat
+              value={(() => {
+                const n = live.data?.sessionCount ?? (remoteActive ? undefined : activeSessionsQuery.data);
+                return n == null ? '—' : `${n}`;
+              })()}
+              label={t('network.clients', { count: live.data?.sessionCount ?? activeSessionsQuery.data ?? 0 })}
+              onPress={() => {
+              if (!remoteActive && activeSessionsQuery.isError) {
+                const described = describeError(activeSessionsQuery.error);
+                toast.error(described.message);
+                if (
+                  described.errorCode === 'ROUTER_CREDS_MISSING' ||
+                  described.errorCode === 'ROUTER_CREDS_INVALID' ||
+                  described.errorCode === 'ROUTER_AUTH_FAILED'
+                ) {
+                  setShowCreds(true);
+                }
+                return;
+              }
+              router.push({ pathname: '/sessions', params: { routerId: id } });
+            }}
+            />
+            <TodayStat
+              value={revenue.hidden ? '•••' : todayQuery.data ? formatNumber(todayQuery.data.revenueXof, i18n.language) : '—'}
+              label={t('network.revenueToday')}
+            />
+            <TodayStat value={todayQuery.data ? `${todayQuery.data.ticketsUsed}` : '—'} label={t('routerDetail.soldToday')} />
+            <TodayStat value={todayQuery.data ? `${todayQuery.data.ticketsGenerated}` : '—'} label={t('routerDetail.createdToday')} />
+          </View>
+        </Card>
+
+        <Button
+          title={t('routerDetail.sellHere')}
+          onPress={() => router.push({ pathname: '/generate-vouchers', params: { routerId: id } })}
+        />
+
+        {!isOffline && (resource || live.data) ? (
+          <Card>
+            <Row style={{ gap: space.xs + 2, justifyContent: 'flex-start' }}>
+              <Ionicons name="pulse-outline" size={icon.sm} color={theme.primaryMuted} />
+              <Label>{t('routerDetail.performanceMonitor')}</Label>
+            </Row>
+            {resourceVia === 'remote' && live.ageSec != null ? (
+              <Subtitle>
+                {live.data?.stale ? (
+                  <Ionicons name="warning" size={type.caption} color={theme.warning} />
+                ) : null}
+                {live.data?.stale ? ' ' : ''}
+                {t('routerDetail.updatedAgo', { s: live.ageSec })}
+                {live.data?.refreshing || live.isFetching ? (
+                  <>
+                    {' · '}
+                    <Ionicons name="refresh" size={type.caption} color={theme.primaryMuted} />
+                    {' '}
+                    {t('routerDetail.refreshing')}
+                  </>
+                ) : null}
+                {live.data?.stale ? ` · ${t('routerDetail.dataNotRefreshed')}` : ''}
+              </Subtitle>
+            ) : null}
+            <Row style={{ gap: space.sm + 2, alignItems: 'stretch' }}>
+              <Gauge
+                label={t('routerDetail.cpu')}
+                value={cpuValue(resource?.['cpu-load'])}
+                color={theme.primaryMuted}
+              />
+              <Gauge
+                label={t('routerDetail.memory')}
+                value={resource ? memPercent(resource) : null}
+                color={theme.gold}
+              />
+            </Row>
+          </Card>
+        ) : null}
+
+
+        {/* Tout ce qu'on gère sur ce routeur, au même endroit. */}
+        <Card style={{ gap: 0 }}>
+          <Label>{t('routerDetail.manageTitle')}</Label>
+          <ManageRow icon="people-outline" title={t('routerDetail.manageClients')} sub={t('routerDetail.manageClientsSub')} onPress={() => {
+              if (!remoteActive && activeSessionsQuery.isError) {
+                const described = describeError(activeSessionsQuery.error);
+                toast.error(described.message);
+                if (
+                  described.errorCode === 'ROUTER_CREDS_MISSING' ||
+                  described.errorCode === 'ROUTER_CREDS_INVALID' ||
+                  described.errorCode === 'ROUTER_AUTH_FAILED'
+                ) {
+                  setShowCreds(true);
+                }
+                return;
+              }
+              router.push({ pathname: '/sessions', params: { routerId: id } });
+            }} />
+          <ManageRow
+            icon="pricetags-outline"
+            title={t('plans.screenTitle')}
+            sub={plansQuery.data ? t('routerDetail.plansCount', { count: plansQuery.data.length }) : undefined}
+            onPress={() => router.push({ pathname: '/plans', params: { routerId: id } })}
+          />
+          <ManageRow
+            icon="documents-outline"
+            title={t('fichiers.screenTitle')}
+            onPress={() => router.push({ pathname: '/fichiers', params: { routerId: id } })}
+          />
+          <ManageRow
+            icon="search-outline"
+            title={t('routerDetail.verifyTicket')}
+            onPress={() => router.push({ pathname: '/verify-ticket', params: { routerId: id } })}
+          />
+          <ManageRow
+            icon="bar-chart-outline"
+            title={t('routerDetail.salesTitle')}
+            sub={t('routerDetail.salesAnalysisDesc')}
+            onPress={() => router.push({ pathname: '/(tabs)/rapport', params: { routerId: id } })}
+            last
+          />
+        </Card>
+
+        <Card style={{ gap: 0 }}>
+          <Label>{t('routerDetail.wifiTitle')}</Label>
+          <ManageRow
+            icon="wifi-outline"
+            title={t('routerDetail.wifiNetwork')}
+            sub={t('routerDetail.routerHotspot')}
+            onPress={() => router.push({ pathname: '/hotspot-setup', params: { routerId: id } })}
+          />
+          <ManageRow
+            icon="shield-outline"
+            title={t('routerDetail.sharingTitle')}
+            sub={t('routerDetail.sharingBlockedDesc')}
+            onPress={() => router.push({ pathname: '/internet-sharing', params: { routerId: id } })}
+          />
+          <ManageRow
+            icon="settings-outline"
+            title={t('routerDetail.routerSettings')}
+            sub={t('routerDetail.routerSettingsSub')}
+            onPress={() => router.push({ pathname: '/router-settings', params: { routerId: id } })}
+            last
+          />
+        </Card>
+
         {hasRemote ? (
           <Card>
+            <Label>{t('routerDetail.connectionTitle')}</Label>
             <StatusLine
               label={t('routerDetail.statusCredentials')}
               state={
@@ -848,103 +1029,6 @@ export default function RouterDetailScreen() {
             ) : null}
           </Card>
         ) : null}
-        <Card>
-          <Row style={{ gap: space.md, alignItems: 'flex-start' }}>
-            <IconChip name="hardware-chip" size="xl" outlined />
-            <View style={{ flex: 1 }}>
-              <Row
-                style={{
-                  justifyContent: 'flex-start',
-                  gap: space.sm,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <Text
-                  style={{ color: theme.text, fontSize: type.title, fontWeight: '800' }}
-                >
-                  {r.alias || r.identity}
-                </Text>
-                <RouterStatusDot health={probeHealth} />
-              </Row>
-              <Mono
-                style={{
-                  color: theme.textMuted,
-                  fontSize: type.caption,
-                  marginTop: space.xs - 1,
-                }}
-              >
-                {r.identity}
-              </Mono>
-              {!hasRemote ? (
-                <Row style={{ justifyContent: 'flex-start', marginTop: space.xs + 2 }}>
-                  <Badge
-                    label={r.mode === 'REMOTE' ? t('routerDetail.remote') : t('routerDetail.local')}
-                    tone={r.mode === 'REMOTE' ? 'gold' : 'secondary'}
-                  />
-                </Row>
-              ) : null}
-            </View>
-            <Press
-              accessibilityLabel={t('routerDetail.routerSettings')}
-              onPress={() =>
-                router.push({
-                  pathname: '/router-settings',
-                  params: { routerId: id },
-                })
-              }
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: radius.md,
-                backgroundColor: theme.surfaceAlt,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Ionicons name="settings-outline" size={icon.md} color={theme.text} />
-            </Press>
-          </Row>
-        </Card>
-
-        {!isOffline && (resource || live.data) ? (
-          <Card>
-            <Row style={{ gap: space.xs + 2, justifyContent: 'flex-start' }}>
-              <Ionicons name="pulse-outline" size={icon.sm} color={theme.primaryMuted} />
-              <Label>{t('routerDetail.performanceMonitor')}</Label>
-            </Row>
-            {resourceVia === 'remote' && live.ageSec != null ? (
-              <Subtitle>
-                {live.data?.stale ? (
-                  <Ionicons name="warning" size={type.caption} color={theme.warning} />
-                ) : null}
-                {live.data?.stale ? ' ' : ''}
-                {t('routerDetail.updatedAgo', { s: live.ageSec })}
-                {live.data?.refreshing || live.isFetching ? (
-                  <>
-                    {' · '}
-                    <Ionicons name="refresh" size={type.caption} color={theme.primaryMuted} />
-                    {' '}
-                    {t('routerDetail.refreshing')}
-                  </>
-                ) : null}
-                {live.data?.stale ? ` · ${t('routerDetail.dataNotRefreshed')}` : ''}
-              </Subtitle>
-            ) : null}
-            <Row style={{ gap: space.sm + 2, alignItems: 'stretch' }}>
-              <Gauge
-                label={t('routerDetail.cpu')}
-                value={cpuValue(resource?.['cpu-load'])}
-                color={theme.primaryMuted}
-              />
-              <Gauge
-                label={t('routerDetail.memory')}
-                value={resource ? memPercent(resource) : null}
-                color={theme.gold}
-              />
-            </Row>
-          </Card>
-        ) : null}
-
         {/* Accès à distance — masqué pour PRO (automatique) */}
         {!hasRemote ? (
           <Card>
@@ -1048,184 +1132,6 @@ export default function RouterDetailScreen() {
           </>
         ) : null}
 
-        {/* Rangée de 4 tuiles carrées (réf) */}
-        <Row
-          style={{
-            gap: space.sm,
-            alignItems: 'stretch',
-            justifyContent: 'flex-start',
-          }}
-        >
-          <StatSquare
-            icon="people"
-            color={theme.success}
-            value={(() => {
-              const n = live.data?.sessionCount ?? (remoteActive ? undefined : activeSessionsQuery.data);
-              return n == null ? '—' : `${n}`;
-            })()}
-            label={t('routerDetail.actifs')}
-            onPress={() => {
-              if (!remoteActive && activeSessionsQuery.isError) {
-                const described = describeError(activeSessionsQuery.error);
-                toast.error(described.message);
-                if (
-                  described.errorCode === 'ROUTER_CREDS_MISSING' ||
-                  described.errorCode === 'ROUTER_CREDS_INVALID' ||
-                  described.errorCode === 'ROUTER_AUTH_FAILED'
-                ) {
-                  setShowCreds(true);
-                }
-                return;
-              }
-              router.push({ pathname: '/sessions', params: { routerId: id } });
-            }}
-          />
-          <StatSquare
-            icon="ticket"
-            color={theme.primary}
-            value={`${salesQuery.data?.ticketsGenerated ?? 0}`}
-            label={t('home.tickets')}
-            onPress={() =>
-              router.push({ pathname: '/generate-vouchers', params: { routerId: id } })
-            }
-          />
-          <StatSquare
-            icon="layers"
-            color={theme.gold}
-            value={`${plansQuery.data?.length ?? 0}`}
-            label={t('plans.screenTitle')}
-            onPress={() =>
-              router.push({ pathname: '/plans', params: { routerId: id } })
-            }
-          />
-          <StatSquare
-            icon="globe"
-            color={theme.primaryMuted}
-            value={`${salesQuery.data?.ticketsUsed ?? 0}`}
-            label={t('routerDetail.used')}
-            onPress={() =>
-              router.push({ pathname: '/generate-vouchers', params: { routerId: id } })
-            }
-          />
-        </Row>
-
-        {/* Réseau Sans Fil (SSID) */}
-        <Card>
-          <Row>
-            <Row style={{ gap: space.md, flex: 1, justifyContent: 'flex-start' }}>
-              <IconChip name="wifi" size="md" />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                  {t('routerDetail.wifiNetwork')}
-                </Text>
-                <Text
-                  style={{
-                    color: theme.text,
-                    fontSize: type.bodyLg,
-                    fontWeight: '700',
-                    marginTop: 1,
-                  }}
-                >
-                  {t('routerDetail.routerHotspot')}
-                </Text>
-              </View>
-            </Row>
-            <Press
-              onPress={() =>
-                router.push({ pathname: '/hotspot-setup', params: { routerId: id } })
-              }
-            >
-              <Text
-                style={{
-                  color: theme.primaryMuted,
-                  fontSize: type.body,
-                  fontWeight: '600',
-                }}
-              >
-                {t('common.modify')}
-              </Text>
-            </Press>
-          </Row>
-        </Card>
-
-        {/* Cartes astuce — `flex: 1` sur la Card elle-même, pas seulement sur
-            le Pressable : sinon `alignItems: stretch` n'étire que le parent et
-            les deux cartes finissent à des hauteurs différentes. */}
-        <Row style={{ gap: space.md, alignItems: 'stretch' }}>
-          <Press
-            style={{ flex: 1 }}
-            onPress={() =>
-              router.push({ pathname: '/internet-sharing', params: { routerId: id } })
-            }
-          >
-            <Card style={{ flex: 1, gap: space.xs + 2 }}>
-              <Row style={{ gap: space.xs + 2, justifyContent: 'flex-start' }}>
-                <Ionicons name="shield-outline" size={icon.sm} color={theme.warning} />
-                <Text
-                  style={{
-                    color: theme.warning,
-                    fontSize: type.micro,
-                    fontWeight: '700',
-                  }}
-                >
-                  {t('routerDetail.sharingBlocked')}
-                </Text>
-              </Row>
-              <Text style={{ color: theme.text, fontSize: type.caption }}>
-                {t('routerDetail.sharingBlockedDesc')}
-              </Text>
-              <Text
-                style={{
-                  color: theme.primary,
-                  fontSize: type.micro,
-                  fontWeight: '600',
-                  marginTop: 'auto',
-                }}
-              >
-                {t('routerDetail.configure')}
-              </Text>
-            </Card>
-          </Press>
-          <Press
-            style={{ flex: 1 }}
-            onPress={() =>
-              router.push({ pathname: '/(tabs)/rapport', params: { routerId: id } })
-            }
-          >
-            <Card style={{ flex: 1, gap: space.xs + 2 }}>
-              <Row style={{ gap: space.xs + 2, justifyContent: 'flex-start' }}>
-                <Ionicons
-                  name="trending-up-outline"
-                  size={icon.sm}
-                  color={theme.primaryMuted}
-                />
-                <Text
-                  style={{
-                    color: theme.primaryMuted,
-                    fontSize: type.micro,
-                    fontWeight: '700',
-                  }}
-                >
-                  {t('routerDetail.salesAnalysis')}
-                </Text>
-              </Row>
-              <Text style={{ color: theme.text, fontSize: type.caption }}>
-                {t('routerDetail.salesAnalysisDesc')}
-              </Text>
-              <Text
-                style={{
-                  color: theme.primary,
-                  fontSize: type.micro,
-                  fontWeight: '600',
-                  marginTop: 'auto',
-                }}
-              >
-                {t('routerDetail.viewReport')}
-              </Text>
-            </Card>
-          </Press>
-        </Row>
-
         {/* ── Mode Diagnostic ── */}
         <Card>
           <Row>
@@ -1276,22 +1182,6 @@ export default function RouterDetailScreen() {
           ) : null}
         </Card>
 
-        <Button
-          title={t('routerDetail.createTickets')}
-          onPress={() =>
-            router.push({
-              pathname: '/generate-vouchers',
-              params: { routerId: id },
-            })
-          }
-        />
-        <Button
-          title={t('routerDetail.verifyTicket')}
-          variant="ghost"
-          onPress={() =>
-            router.push({ pathname: '/verify-ticket', params: { routerId: id } })
-          }
-        />
       </ScrollView>
       <BottomNav active="index" />
       <RemoteAccessConsentModal
