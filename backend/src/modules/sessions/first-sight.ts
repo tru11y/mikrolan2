@@ -1,4 +1,5 @@
 import { NotificationType, VoucherStatus } from '@prisma/client';
+import { formatNotifDate } from '../../common/format/datetime';
 import type { PrismaService } from '../../prisma/prisma.service';
 import type { EventsService } from '../events/events.service';
 import type { NotificationsService } from '../notifications/notifications.service';
@@ -66,10 +67,10 @@ export async function firstSightActivation(
   });
   const routerName = router?.alias || router?.identity;
 
-  const title = 'Ticket activé';
-  const body = routerName
-    ? `Le ticket ${args.code} vient de se connecter au hotspot ${routerName}.`
-    : `Le ticket ${args.code} vient de se connecter au hotspot.`;
+  const title = `Ticket ${args.code} activé`;
+  const body = [routerName && `Routeur ${routerName}`, formatNotifDate(args.now)]
+    .filter(Boolean)
+    .join('\n');
   const notification = await deps.prisma.notification.create({
     data: {
       tenantId: args.tenantId,

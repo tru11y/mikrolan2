@@ -17,6 +17,7 @@ import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EventLogService } from '../events/event-log.service';
 import { assertObservedRouterIdentity } from '../../common/routeros/router-identity.guard';
+import { formatNotifDate } from '../../common/format/datetime';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { listActive, removeActive } from '../../common/routeros/hotspot.ops';
 import type { ApiRow } from '../../common/routeros/routeros-api.client';
@@ -121,10 +122,10 @@ export class SessionsService {
       for (const session of ended) {
         this.events.publish(tenantId, {
           type: NotificationType.SESSION_ENDED,
-          title: 'Session terminée',
-          body: routerName
-            ? `Le ticket ${session.voucher.code} s'est déconnecté de ${routerName}.`
-            : `Le ticket ${session.voucher.code} s'est déconnecté.`,
+          title: `Ticket ${session.voucher.code} déconnecté`,
+          body: [routerName && `Routeur ${routerName}`, formatNotifDate(now)]
+            .filter(Boolean)
+            .join('\n'),
           data: { routerId, sessionId: session.id, code: session.voucher.code },
         });
       }
