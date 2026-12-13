@@ -7,6 +7,7 @@ const NAS = { routerId: 'router-1', tenantId: 'tenant-1' };
 const mockPrisma: Record<string, any> = {
   voucher: { findFirst: jest.fn(), updateMany: jest.fn() },
   notification: { create: jest.fn() },
+  router: { findUnique: jest.fn() },
   session: {
     findUnique: jest.fn(),
     upsert: jest.fn(),

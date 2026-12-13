@@ -111,13 +111,20 @@ export class SessionsService {
         where: { id: { in: ended.map((s) => s.id) } },
         data: { status: SessionStatus.TERMINATED, terminatedAt: now },
       });
+      const router = await this.prisma.router.findUnique({
+        where: { id: routerId },
+        select: { alias: true, identity: true },
+      });
+      const routerName = router?.alias || router?.identity;
       // Poussé sur le flux mais pas persisté en notification : une fin de
       // session est un fait de tableau de bord, pas une alerte à relire.
       for (const session of ended) {
         this.events.publish(tenantId, {
           type: NotificationType.SESSION_ENDED,
           title: 'Session terminée',
-          body: `Le ticket ${session.voucher.code} s'est déconnecté.`,
+          body: routerName
+            ? `Le ticket ${session.voucher.code} s'est déconnecté de ${routerName}.`
+            : `Le ticket ${session.voucher.code} s'est déconnecté.`,
           data: { routerId, sessionId: session.id, code: session.voucher.code },
         });
       }
