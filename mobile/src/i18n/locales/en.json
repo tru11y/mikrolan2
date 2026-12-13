@@ -299,7 +299,8 @@
     "stepDone": "Done",
     "emptySalesHint": "Your sales will appear here as soon as the first ticket is used.",
     "helpTitle": "Need help getting started?",
-    "helpSub": "Write to our support team"
+    "helpSub": "Write to our support team",
+    "dismissAlert": "Hide this alert"
   },
   "routers": {
     "title": "Routers",
@@ -908,7 +909,13 @@
     "justNow": "just now",
     "minutesAgo": "{{count}} min ago",
     "hoursAgo": "{{count}}h ago",
-    "daysAgo": "{{count}}d ago"
+    "daysAgo": "{{count}}d ago",
+    "all": "All",
+    "unread": "Unread ({{count}})",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "noUnread": "No unread notifications.",
+    "unreadA11y": "Unread"
   },
   "hotspotSetup": {
     "title": "Configure hotspot",
@@ -1709,7 +1716,9 @@
     "createdFound": "The seller was created.",
     "createAbsent": "No seller with this email was found: you can try again.",
     "uncertainOther": "The server response was not received. The state was refreshed: check it before retrying.",
-    "uncertainReset": "The server response was not received. Check the seller state before retrying: the typed password was cleared."
+    "uncertainReset": "The server response was not received. Check the seller state before retrying: the typed password was cleared.",
+    "statusSetup": "To set up",
+    "openHint": "Show actions"
   },
   "emailVerification": {
     "required": "Verify your email address to perform this action.",

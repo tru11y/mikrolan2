@@ -1,15 +1,15 @@
-export { ScreenErrorBoundary as ErrorBoundary } from "@/src/components/ScreenErrorBoundary";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
-import { useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { useTranslation } from "react-i18next";
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import { api, extractErrorMessage, type RouterItem } from "@/src/lib/api";
-import { useAuth } from "@/src/providers/auth-provider";
-import { useSseLive } from "@/src/providers/live-events-provider";
-import { formatNumber } from "@/src/lib/format";
-import { orderForAttention } from "@/src/lib/homeNetwork";
-import { readyTickets, routerQuota } from "@/src/lib/networkList";
+export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useTranslation } from 'react-i18next';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
+import { api, extractErrorMessage, type RouterItem } from '@/src/lib/api';
+import { useAuth } from '@/src/providers/auth-provider';
+import { useSseLive } from '@/src/providers/live-events-provider';
+import { formatNumber } from '@/src/lib/format';
+import { orderForAttention } from '@/src/lib/homeNetwork';
+import { readyTickets, routerQuota } from '@/src/lib/networkList';
 import {
   Banner,
   Card,
@@ -23,13 +23,14 @@ import {
   space,
   type,
   weight,
-} from "@/src/components/ui";
-import { useTheme } from "@/src/providers/theme-provider";
-import { BottomNav, useBottomNavHeight } from "@/src/components/BottomNav";
-import { AppHeader } from "@/src/components/AppHeader";
-import { RouterStatusDot } from "@/src/components/RouterStatusDot";
-import { useBackToDashboard } from "@/src/hooks/use-back-to-dashboard";
-import { useRevenuePrivacy } from "@/src/hooks/useRevenuePrivacy";
+} from '@/src/components/ui';
+import { useTheme } from '@/src/providers/theme-provider';
+import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
+import { AppHeader } from '@/src/components/AppHeader';
+import { RouterStatusDot } from '@/src/components/RouterStatusDot';
+import { useBackToDashboard } from '@/src/hooks/use-back-to-dashboard';
+import { useRevenuePrivacy } from '@/src/hooks/useRevenuePrivacy';
+import { useConnectedClients } from '@/src/hooks/useConnectedClients';
 
 type Stats = {
   clients: number | null;
@@ -46,15 +47,12 @@ function Stat({ value, label }: { value: string; label: string }) {
           color: theme.text,
           fontSize: type.title,
           fontWeight: weight.bold,
-          fontVariant: ["tabular-nums"],
+          fontVariant: ['tabular-nums'],
         }}
       >
         {value}
       </Text>
-      <Text
-        numberOfLines={1}
-        style={{ color: theme.textMuted, fontSize: type.caption }}
-      >
+      <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: type.caption }}>
         {label}
       </Text>
     </View>
@@ -71,7 +69,7 @@ export default function RouteursScreen() {
   const sseLive = useSseLive();
   const revenue = useRevenuePrivacy();
   const query = useQuery({
-    queryKey: ["routers"],
+    queryKey: ['routers'],
     queryFn: api.routers.list,
     refetchInterval: sseLive ? false : 30_000,
     placeholderData: keepPreviousData,
@@ -81,71 +79,49 @@ export default function RouteursScreen() {
 
   // Même clé que l'Accueil : un seul appel pour le revenu du jour de tous les routeurs.
   const overview = useQuery({
-    queryKey: [
-      "analytics",
-      "overview",
-      "today",
-      undefined,
-      undefined,
-      undefined,
-    ],
-    queryFn: () => api.analytics.overview({ period: "today" }),
+    queryKey: ['analytics', 'overview', 'today', undefined, undefined, undefined],
+    queryFn: () => api.analytics.overview({ period: 'today' }),
     placeholderData: keepPreviousData,
   });
-  const summaries = useQueries({
-    queries: list.map((r) => ({
-      queryKey: ["metrics", "today", r.id],
-      queryFn: () => api.metrics.summary("today", r.id),
-    })),
-  });
+  const connected = useConnectedClients(list);
   const batches = useQueries({
     queries: list.map((r) => ({
-      queryKey: ["batches", r.id],
+      queryKey: ['batches', r.id],
       queryFn: () => api.routers.listBatches(r.id),
     })),
   });
 
   function statsOf(r: RouterItem): Stats {
     const i = list.indexOf(r);
-    const perRouter = overview.data?.routersSummary.find(
-      (s) => s.routerId === r.id,
-    );
+    const perRouter = overview.data?.routersSummary.find((s) => s.routerId === r.id);
     return {
-      clients: summaries[i]?.data?.activeSessions ?? null,
+      clients: connected.byRouter.get(r.id) ?? null,
       revenue: overview.data ? (perRouter?.revenueXof ?? 0) : null,
       ready: readyTickets(batches[i]?.data),
     };
   }
 
   function statusLine(r: RouterItem): string {
-    if (r.health === "OFFLINE") {
-      if (!r.lastHeartbeat) return t("network.offline");
+    if (r.health === 'OFFLINE') {
+      if (!r.lastHeartbeat) return t('network.offline');
       const time = new Date(r.lastHeartbeat).toLocaleTimeString(i18n.language, {
-        hour: "2-digit",
-        minute: "2-digit",
+        hour: '2-digit',
+        minute: '2-digit',
       });
-      return t("network.offlineSince", { time });
+      return t('network.offlineSince', { time });
     }
-    const mode =
-      r.mode === "REMOTE" ? t("network.modeRemote") : t("network.modeLocal");
-    return r.health === "ONLINE"
-      ? `${t("network.online")} · ${mode}`
-      : `${t("network.unknown")} · ${mode}`;
+    const mode = r.mode === 'REMOTE' ? t('network.modeRemote') : t('network.modeLocal');
+    return r.health === 'ONLINE' ? `${t('network.online')} · ${mode}` : `${t('network.unknown')} · ${mode}`;
   }
 
-  const num = (n: number | null) =>
-    n == null ? "—" : formatNumber(n, i18n.language);
+  const num = (n: number | null) => (n == null ? '—' : formatNumber(n, i18n.language));
   const quota = routerQuota(list.length, entitlement.routerLimit);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader
-        title={t("bottomNav.network")}
-        subtitle={
-          query.isSuccess
-            ? t("network.count", { count: list.length })
-            : undefined
-        }
+        title={t('bottomNav.network')}
+        subtitle={query.isSuccess ? t('network.count', { count: list.length }) : undefined}
       />
       {query.isLoading ? (
         <View style={{ padding: space.lg, gap: space.md }}>
@@ -171,35 +147,33 @@ export default function RouteursScreen() {
               onRefresh={() => {
                 query.refetch();
                 overview.refetch();
-                summaries.forEach((q) => q.refetch());
+                connected.refetch();
                 batches.forEach((q) => q.refetch());
               }}
               tintColor={theme.primary}
             />
           }
         >
-          {query.isError ? (
-            <Banner tone="danger">{extractErrorMessage(query.error)}</Banner>
-          ) : null}
+          {query.isError ? <Banner tone="danger">{extractErrorMessage(query.error)}</Banner> : null}
           {list.length === 0 ? (
             <Empty
-              text={t("routers.noRouter")}
+              text={t('routers.noRouter')}
               icon="git-network-outline"
               action={{
-                label: t("routers.addRouter"),
-                onPress: () => router.push("/add-router"),
+                label: t('routers.addRouter'),
+                onPress: () => router.push('/add-router'),
               }}
             />
           ) : (
             ordered.map((r) => {
               const s = statsOf(r);
-              const offline = r.health === "OFFLINE";
+              const offline = r.health === 'OFFLINE';
               return (
                 <Press
                   key={r.id}
                   accessibilityRole="button"
                   accessibilityLabel={`${r.alias || r.identity}, ${statusLine(r)}`}
-                  accessibilityHint={t("routers.openDashboard")}
+                  accessibilityHint={t('routers.openDashboard')}
                   onPress={() => router.push(`/router/${r.id}`)}
                 >
                   <Card
@@ -232,30 +206,20 @@ export default function RouteursScreen() {
                           {statusLine(r)}
                         </Text>
                       </View>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={icon.sm}
-                        color={theme.textMuted}
-                      />
+                      <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
                     </Row>
                     <View
                       style={{
-                        flexDirection: "row",
+                        flexDirection: 'row',
                         gap: space.md,
                         borderTopWidth: 1,
                         borderTopColor: theme.border,
                         paddingTop: space.md,
                       }}
                     >
-                      <Stat
-                        value={num(s.clients)}
-                        label={t("network.clients", { count: s.clients ?? 0 })}
-                      />
-                      <Stat
-                        value={revenue.hidden ? "•••" : num(s.revenue)}
-                        label={t("network.revenueToday")}
-                      />
-                      <Stat value={num(s.ready)} label={t("network.ready")} />
+                      <Stat value={num(s.clients)} label={t('network.clients', { count: s.clients ?? 0 })} />
+                      <Stat value={revenue.hidden ? '•••' : num(s.revenue)} label={t('network.revenueToday')} />
+                      <Stat value={num(s.ready)} label={t('network.ready')} />
                     </View>
                   </Card>
                 </Press>
@@ -264,20 +228,17 @@ export default function RouteursScreen() {
           )}
 
           {list.length > 0 ? (
-            <Press
-              accessibilityRole="button"
-              onPress={() => router.push("/add-router")}
-            >
+            <Press accessibilityRole="button" onPress={() => router.push('/add-router')}>
               <View
                 style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   gap: space.sm,
                   minHeight: 52,
                   borderRadius: radius.md,
                   borderWidth: 1,
-                  borderStyle: "dashed",
+                  borderStyle: 'dashed',
                   borderColor: theme.border,
                 }}
               >
@@ -289,7 +250,7 @@ export default function RouteursScreen() {
                     fontWeight: weight.semibold,
                   }}
                 >
-                  {t("routers.addRouter")}
+                  {t('routers.addRouter')}
                 </Text>
               </View>
             </Press>
@@ -299,12 +260,12 @@ export default function RouteursScreen() {
               style={{
                 color: quota.full ? theme.warning : theme.textMuted,
                 fontSize: type.caption,
-                textAlign: "center",
+                textAlign: 'center',
               }}
             >
               {quota.full
-                ? t("network.quotaFull", { limit: quota.limit })
-                : t("network.quota", {
+                ? t('network.quotaFull', { limit: quota.limit })
+                : t('network.quota', {
                     count: quota.count,
                     limit: quota.limit,
                   })}
