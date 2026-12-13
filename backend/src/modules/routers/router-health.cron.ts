@@ -27,6 +27,7 @@ export class RouterHealthCron {
         id: true,
         tenantId: true,
         identity: true,
+        alias: true,
         health: true,
         lastHeartbeat: true,
         syncFailCount: true,
@@ -46,6 +47,8 @@ export class RouterHealthCron {
 
       if (newHealth === router.health) continue;
 
+      const routerName = router.alias || router.identity;
+
       await this.prisma.router.update({
         where: { id: router.id },
         data: { health: newHealth },
@@ -55,8 +58,8 @@ export class RouterHealthCron {
         await this.notifications.createAndPush(
           router.tenantId,
           'ROUTER_OFFLINE',
-          `Routeur ${router.identity} hors ligne`,
-          `Le routeur ${router.identity} ne répond plus depuis 5 minutes.`,
+          `Routeur ${routerName} hors ligne`,
+          `Le routeur ${routerName} ne répond plus depuis 5 minutes.`,
           router.id,
         );
         this.logger.warn(`Router ${router.identity} → OFFLINE`);
@@ -66,8 +69,8 @@ export class RouterHealthCron {
         await this.notifications.createAndPush(
           router.tenantId,
           'ROUTER_ONLINE',
-          `Routeur ${router.identity} en ligne`,
-          `Le routeur ${router.identity} est de nouveau joignable.`,
+          `Routeur ${routerName} en ligne`,
+          `Le routeur ${routerName} est de nouveau joignable.`,
           router.id,
         );
         this.logger.log(`Router ${router.identity} → ONLINE`);
