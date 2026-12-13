@@ -770,6 +770,8 @@ export type VoucherBatch = {
   voucherCount: number;
   /** Tickets confirmés côté RouterOS = réellement disponibles. */
   provisionedCount: number;
+  /** Tickets confirmés et jamais utilisés : il en reste à vendre. Absent sur un serveur plus ancien. */
+  sellableCount?: number;
   status: VoucherBatchStatus;
   createdAt: string;
   completedAt: string | null;

@@ -1,6 +1,6 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import axios from 'axios';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
 import {
@@ -22,11 +22,11 @@ import { finalGenerationOutcome, shouldPushViaLan } from '@/src/lib/voucherGener
 import { reportSilent, swallow } from '@/src/lib/report';
 import { TicketCard } from '@/src/components/TicketCard';
 import { printTickets, printTicketsDirect } from '@/src/lib/ticketsPdf';
+import { LAST_BATCH_KEY, parseLastBatch, serializeLastBatch } from '@/src/lib/lastBatch';
 import {
   Banner,
   Button,
   ErrorState,
-  FadeIn,
   Press,
   Skeleton,
   useToast,
@@ -46,8 +46,9 @@ function FieldLabel({ children }: { children: string }) {
       style={{
         color: theme.textMuted,
         fontSize: 12,
-        fontWeight: '500',
-        marginBottom: 4,
+        fontWeight: '600',
+        letterSpacing: 0.8,
+        textTransform: 'uppercase',
       }}
     >
       {children}
@@ -92,10 +93,9 @@ function Row({
 }
 
 /**
- * Résumé compact post-génération : pas de dizaines/centaines de TicketCard
- * affichées d'office (ça surcharge l'écran pour un lot de 100) — juste le
- * verdict, la valeur du lot, et les actions immédiates. Le détail des tickets
- * reste un tap volontaire ("Voir").
+ * Écran de résultat (V2) : remplace le formulaire une fois le lot créé. Le
+ * verdict en tête, la valeur, puis les actions immédiates ; le détail des
+ * tickets reste un tap volontaire.
  */
 function BatchResult({
   theme,
@@ -103,6 +103,7 @@ function BatchResult({
   outcome,
   batchSeq,
   plan,
+  routerName,
   quantity,
   pushed,
   total,
@@ -124,6 +125,7 @@ function BatchResult({
   outcome: 'SUCCESS' | 'PARTIAL_SUCCESS' | 'FAILED';
   batchSeq: number | null;
   plan: Plan | null;
+  routerName: string;
   quantity: number;
   pushed: number;
   total: number;
@@ -142,96 +144,89 @@ function BatchResult({
 }) {
   const failed = outcome === 'FAILED';
   const partial = outcome === 'PARTIAL_SUCCESS';
-  const tone = failed ? 'danger' : partial ? 'warning' : 'success';
+  const tone = failed ? theme.danger : partial ? theme.warning : theme.success;
   const title = uncertain
     ? t('tickets.generateTimeout')
     : failed
-    ? t('tickets.failedTitle')
-    : partial
-      ? t('tickets.partialTitle', { pushed, total, failed: total - pushed })
-      : t('tickets.completedTitle', { count: quantity });
+      ? t('tickets.failedTitle')
+      : partial
+        ? t('tickets.partialTitle', { pushed, total, failed: total - pushed })
+        : t('tickets.completedTitle', { count: quantity });
+  const sub = [plan?.name, routerName].filter(Boolean).join(' · ');
 
   return (
-    <Banner tone={tone}>
-      <View style={{ gap: 10 }}>
-        <Text style={{ color: theme.text, fontSize: 14, fontWeight: '700' }}>{title}</Text>
-        {failed && !uncertain && failureMessage ? (
-          <Text style={{ color: theme.textMuted, fontSize: 12 }}>{failureMessage}</Text>
-        ) : null}
-        {failed && !uncertain && total > 0 ? (
-          <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-            {t('tickets.availableOfTotal', { available: pushed, total })}
-          </Text>
-        ) : null}
-        {!failed ? (
-          <View style={{ gap: 4 }}>
-            {batchSeq != null ? (
-              <Row label={t('tickets.batchLabel', { seq: batchSeq })} value="" theme={theme} />
-            ) : null}
-            <Row label={t('tickets.wifiPlan')} value={plan?.name ?? ''} theme={theme} />
-            <Row label={t('tickets.quantity')} value={String(quantity)} theme={theme} />
-            <Row
-              label={t('tickets.totalValue')}
-              value={`${((plan?.priceXof ?? 0) * quantity).toLocaleString('fr-FR')} FCFA`}
-              theme={theme}
-              emphasis
-            />
-          </View>
-        ) : null}
-        {!failed && warningMessage ? (
-          <View
-            style={{
-              backgroundColor: theme.surfaceAlt,
-              borderLeftWidth: 3,
-              borderLeftColor: theme.warning,
-              borderRadius: 8,
-              padding: 10,
-            }}
-          >
-            <Text style={{ color: theme.textMuted, fontSize: 12 }}>{warningMessage}</Text>
-          </View>
-        ) : null}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {failed ? (
-            <>
-              <View style={{ flex: 1 }}>
-                <Button title={t('tickets.viewFiles')} onPress={onOpenFiles} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title={t('common.close')} variant="ghost" onPress={onNewBatch} />
-              </View>
-            </>
-          ) : (
-            <>
-              <View style={{ flex: 1, minWidth: '30%' }}>
-                <Button
-                  title={showTickets ? t('tickets.hideTickets') : t('tickets.viewTickets')}
-                  variant="ghost"
-                  onPress={onToggleTickets}
-                />
-              </View>
-              <View style={{ flex: 1, minWidth: '30%' }}>
-                <Button title={t('tickets.pdfFile')} variant="ghost" onPress={onPrintPdf} loading={printBusy} />
-              </View>
-              <View style={{ flex: 1, minWidth: '30%' }}>
-                <Button title={t('common.share')} variant="ghost" onPress={onShare} />
-              </View>
-              <View style={{ flex: 1, minWidth: '30%' }}>
-                <Button
-                  title={t('tickets.printDirect')}
-                  variant="ghost"
-                  onPress={onPrintDirect}
-                  loading={printDirectBusy}
-                />
-              </View>
-              <View style={{ flex: 1, minWidth: '30%' }}>
-                <Button title={t('tickets.newBatch')} onPress={onNewBatch} />
-              </View>
-            </>
-          )}
+    <View style={{ gap: 16 }}>
+      <View
+        accessibilityLiveRegion="polite"
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 14,
+          padding: 16,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: tone,
+          backgroundColor: withAlpha(tone, 0.12),
+        }}
+      >
+        <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: tone, alignItems: 'center', justifyContent: 'center' }}>
+          <Ionicons name={failed ? 'close' : partial ? 'alert' : 'checkmark'} size={26} color={theme.bg} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ color: theme.text, fontSize: 17, fontWeight: '700' }}>{title}</Text>
+          {!failed && sub ? <Text style={{ color: theme.textMuted, fontSize: 14 }}>{sub}</Text> : null}
         </View>
       </View>
-    </Banner>
+
+      {failed && !uncertain && failureMessage ? (
+        <Text style={{ color: theme.textMuted, fontSize: 14, lineHeight: 20 }}>{failureMessage}</Text>
+      ) : null}
+      {failed && !uncertain && total > 0 ? (
+        <Text style={{ color: theme.textMuted, fontSize: 14 }}>
+          {t('tickets.availableOfTotal', { available: pushed, total })}
+        </Text>
+      ) : null}
+
+      {!failed ? (
+        <View style={{ borderRadius: 12, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface, padding: 16, gap: 10 }}>
+          {batchSeq != null ? <Row label={t('tickets.batchLabel', { seq: batchSeq })} value="" theme={theme} /> : null}
+          <Row
+            label={t('tickets.batchValue')}
+            value={`${((plan?.priceXof ?? 0) * quantity).toLocaleString('fr-FR')} FCFA`}
+            theme={theme}
+            emphasis
+          />
+        </View>
+      ) : null}
+
+      {!failed && warningMessage ? <Banner tone="warning">{warningMessage}</Banner> : null}
+
+      {failed ? (
+        <View style={{ gap: 8 }}>
+          <Button title={t('tickets.viewFiles')} onPress={onOpenFiles} />
+          <Button title={t('common.close')} variant="ghost" onPress={onNewBatch} />
+        </View>
+      ) : (
+        <>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Button title={t('common.share')} variant="ghost" onPress={onShare} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title={t('tickets.printDirect')} variant="ghost" onPress={onPrintDirect} loading={printDirectBusy} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title={t('tickets.formatPdf')} variant="ghost" onPress={onPrintPdf} loading={printBusy} />
+            </View>
+          </View>
+          <Press accessibilityRole="button" onPress={onToggleTickets} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: theme.primary, fontSize: 15, fontWeight: '600' }}>
+              {showTickets ? t('tickets.hideCodes') : t('tickets.viewCodes', { count: quantity })}
+            </Text>
+          </Press>
+        </>
+      )}
+    </View>
   );
 }
 
@@ -257,7 +252,6 @@ export default function GenerateVouchersScreen() {
   const [planId, setPlanId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [outputFormat, setOutputFormat] = useState<OutputFormat>('screen');
-  const [formatOpen, setFormatOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [justGenerated, setJustGenerated] = useState<VoucherItem[] | null>(null);
   const [lastBatchSeq, setLastBatchSeq] = useState<number | null>(null);
@@ -297,6 +291,27 @@ export default function GenerateVouchersScreen() {
   // n'est mis à jour qu'après un rendu React — insuffisant pour bloquer deux
   // taps rapprochés sans attendre un nouveau rendu.
   const generateLock = useRef(false);
+
+  // « Refaire le dernier lot » : on reprend forfait, quantité et format du
+  // dernier lot réussi sur CE routeur, tant que l'utilisateur n'a rien choisi.
+  const plans = plansQuery.data;
+  useEffect(() => {
+    if (!plans?.length) return;
+    let cancelled = false;
+    AsyncStorage.getItem(LAST_BATCH_KEY)
+      .then((raw) => {
+        const last = parseLastBatch(raw);
+        if (cancelled || !last || last.routerId !== routerId) return;
+        if (!plans.some((p) => p.id === last.planId)) return;
+        setPlanId((cur) => cur ?? last.planId);
+        setQuantity(last.quantity);
+        setOutputFormat(last.format);
+      })
+      .catch(swallow('generate-vouchers.last-batch-read'));
+    return () => {
+      cancelled = true;
+    };
+  }, [plans, routerId]);
 
   const selectedPlan = plansQuery.data?.find((p) => p.id === planId) ?? null;
   const totalValueXof = (selectedPlan?.priceXof ?? 0) * quantity;
@@ -596,6 +611,12 @@ export default function GenerateVouchersScreen() {
     );
     // Jamais de ticket non provisionné dans les actions de distribution (partage, PDF, impression).
     setJustGenerated(usable);
+    if (outcome !== 'FAILED' && planId) {
+      AsyncStorage.setItem(
+        LAST_BATCH_KEY,
+        serializeLastBatch({ routerId, planId, quantity, format: outputFormat }),
+      ).catch(swallow('generate-vouchers.last-batch'));
+    }
     await qc.invalidateQueries({ queryKey: ['vouchers', routerId] });
     await qc.invalidateQueries({ queryKey: ['batches', routerId] });
 
@@ -642,478 +663,293 @@ export default function GenerateVouchersScreen() {
   }
 
   const r = routerQuery.data;
+  const routerName = r ? r.alias || r.identity : '';
+  const quickQuantities = [10, 20, 50, 100];
+  const customQuantity = !quickQuantities.includes(quantity);
+  const showResult = lastOutcome != null;
+
+  function choice(selected: boolean) {
+    return {
+      minHeight: 48,
+      borderRadius: 10,
+      borderWidth: selected ? 1.5 : 1,
+      borderColor: selected ? theme.primary : theme.border,
+      backgroundColor: selected ? withAlpha(theme.primary, 0.14) : theme.surface,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      justifyContent: 'center' as const,
+    };
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title={t('bottomNav.tickets')} back />
-      <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: navHeight }}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-          }}
-        >
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.text, fontSize: 20, fontWeight: '700' }}>
-              {t('tickets.createTickets')}
-            </Text>
-            <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 2 }}>
-              {t('tickets.generateSubtitle')}
-            </Text>
-          </View>
-          <Press
-            accessibilityLabel={t('tickets.ticketSettings')}
-            onPress={() =>
-              router.push({ pathname: '/ticket-settings', params: { routerId } })
-            }
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 12,
-              backgroundColor: theme.surfaceAlt,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="settings-outline" size={20} color={theme.textMuted} />
-          </Press>
-        </View>
-
-        <Press
-          accessibilityRole="button"
-          accessibilityLabel={t('tickets.verifyTicket')}
-          onPress={() => router.push({ pathname: '/verify-ticket', params: { routerId } })}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            backgroundColor: theme.surface,
-            borderRadius: 12,
-            padding: 14,
-          }}
-        >
-          <View
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 12,
-              backgroundColor: withAlpha(theme.primary, 0.13),
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons name="shield-checkmark-outline" size={20} color={theme.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.text, fontWeight: '700' }}>{t('tickets.verifyTicket')}</Text>
-            <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-              {t('tickets.verifySubtitle')}
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
-        </Press>
-
-        <View style={{ gap: 16 }}>
-          {/* Serveur Hotspot (routeur déjà sélectionné) */}
-          <View>
-            <FieldLabel>{t('tickets.hotspotServer')}</FieldLabel>
-            <View
-              style={{
-                backgroundColor: theme.surfaceAlt,
-                borderRadius: 12,
-                paddingHorizontal: 14,
-                paddingVertical: 12,
-              }}
-            >
-              <Text style={{ color: theme.text, fontSize: 14, fontWeight: '600' }}>
-                {r ? r.alias || r.identity : '…'}
-              </Text>
-            </View>
-          </View>
-
-          {/* Forfait / Plan WiFi */}
-          <View>
-            <FieldLabel>{t('tickets.wifiPlan')}</FieldLabel>
-            {plansQuery.isLoading ? (
-              <View style={{ gap: 8 }}>
-                {[0, 1, 2].map((i) => (
-                  <Skeleton key={i} height={46} radius={12} />
+      <AppHeader title={t('bottomNav.sell')} back />
+      <ScrollView
+        contentContainerStyle={{
+          gap: 20,
+          padding: 16,
+          paddingBottom: navHeight + (showResult ? 120 : 170),
+        }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {showResult && lastOutcome ? (
+          <>
+            <BatchResult
+              theme={theme}
+              t={t}
+              outcome={lastOutcome}
+              batchSeq={lastBatchSeq}
+              plan={selectedPlan}
+              routerName={routerName}
+              quantity={lastOutcome === 'PARTIAL_SUCCESS' ? lastPushed : (justGenerated?.length ?? quantity)}
+              pushed={lastPushed}
+              total={lastTotal}
+              failureMessage={lastFailureMessage}
+              warningMessage={lastWarningMessage}
+              uncertain={lastUncertain}
+              onOpenFiles={() => router.push({ pathname: '/fichiers', params: { routerId } })}
+              showTickets={showTickets}
+              onToggleTickets={() => setShowTickets((v) => !v)}
+              onPrintPdf={() => justGenerated && selectedPlan && printBatch(justGenerated, selectedPlan)}
+              onPrintDirect={() => justGenerated && selectedPlan && printDirect(justGenerated, selectedPlan)}
+              onShare={() => justGenerated && shareCodes(justGenerated)}
+              onNewBatch={newBatch}
+              printBusy={printBusy}
+              printDirectBusy={printDirectBusy}
+            />
+            {showTickets && justGenerated?.length ? (
+              <View style={{ gap: 12 }}>
+                {justGenerated.map((v, i) => (
+                  <TicketCard
+                    key={v.id}
+                    code={v.code}
+                    planName={selectedPlan?.name ?? ''}
+                    priceXof={selectedPlan?.priceXof ?? 0}
+                    durationLabel={selectedPlan ? fmtDuration(selectedPlan.durationMinutes) : ''}
+                    ticketNumber={i + 1}
+                    createdAt={new Date(v.createdAt)}
+                  />
                 ))}
               </View>
-            ) : plansQuery.isError ? (
-              <ErrorState
-                compact
-                message={describeError(plansQuery.error).message}
-                onRetry={() => plansQuery.refetch()}
-                retrying={plansQuery.isFetching}
-              />
-            ) : !plansQuery.data?.length ? (
-              <Press
-                accessibilityLabel={t('tickets.createPlan')}
-                onPress={() => router.push({ pathname: '/plans', params: { routerId } })}
-                style={{
-                  backgroundColor: withAlpha(theme.primary, 0.08),
-                  borderRadius: 12,
-                  padding: 14,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                }}
-              >
-                <Ionicons name="add-circle-outline" size={18} color={theme.primary} />
-                <Text style={{ color: theme.primary, fontSize: 13, fontWeight: '600' }}>
-                  {t('tickets.noPlan')}
-                </Text>
-              </Press>
-            ) : (
-              <View style={{ gap: 8 }}>
-                {plansQuery.data.map((p: Plan, i: number) => {
-                  const selected = p.id === planId;
-                  return (
-                    <FadeIn key={p.id} delay={i * 45}>
-                    <Press
-                      accessibilityRole="radio"
-                      accessibilityLabel={p.name}
-                      onPress={() => setPlanId(p.id)}
-                      style={{
-                        borderWidth: 1,
-                        borderColor: selected ? theme.primary : theme.border,
-                        backgroundColor: selected ? theme.surfaceAlt : 'transparent',
-                        borderRadius: 12,
-                        paddingHorizontal: 14,
-                        paddingVertical: 12,
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <Text style={{ color: theme.text, fontSize: 14, fontWeight: '500' }}>
-                        {p.name}
-                      </Text>
-                      <Text
-                        style={{ color: theme.success, fontSize: 12, fontWeight: '700' }}
-                      >
-                        {p.priceXof.toLocaleString('fr-FR')} FCFA
-                      </Text>
-                    </Press>
-                    </FadeIn>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-
-          {/* Résumé du forfait sélectionné */}
-          {selectedPlan ? (
-            <View
-              style={{
-                backgroundColor: theme.surfaceAlt,
-                borderRadius: 12,
-                padding: 12,
-                gap: 2,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <Text style={{ color: theme.text, fontSize: 12, fontWeight: '700' }}>
-                  {selectedPlan.name}
-                </Text>
-                <Text style={{ color: theme.success, fontSize: 12, fontWeight: '700' }}>
-                  {selectedPlan.priceXof.toLocaleString('fr-FR')} FCFA
-                </Text>
-              </View>
-              <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                {t('tickets.duration', { duration: fmtDuration(selectedPlan.durationMinutes) })}
-              </Text>
-            </View>
-          ) : null}
-
-          {/* Format de sortie */}
-          <View>
-            <FieldLabel>{t('tickets.outputFormat')}</FieldLabel>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {/* Routeur : visible et changeable, au lieu d'un champ figé. */}
             <Press
-              onPress={() => setFormatOpen((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('tickets.routerLabel')} : ${routerName}. ${t('tickets.changeRouter')}`}
+              onPress={() => router.navigate('/(tabs)/tickets')}
               style={{
-                backgroundColor: theme.surfaceAlt,
-                borderRadius: 12,
+                minHeight: 56,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.border,
+                backgroundColor: theme.surface,
                 paddingHorizontal: 14,
-                paddingVertical: 12,
                 flexDirection: 'row',
                 alignItems: 'center',
-                justifyContent: 'space-between',
+                gap: 12,
               }}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Ionicons
-                  name={outputFormat === 'screen' ? 'phone-portrait-outline' : 'document-text-outline'}
-                  size={18}
-                  color={outputFormat === 'screen' ? theme.primaryMuted : theme.primary}
-                />
-                <Text style={{ color: theme.text, fontSize: 14, fontWeight: '600' }}>
-                  {outputFormat === 'screen' ? t('tickets.screenTicket') : t('tickets.pdfFile')}
-                </Text>
+              <Ionicons name="git-network-outline" size={20} color={theme.textMuted} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.textMuted, fontSize: 12 }}>{t('tickets.routerLabel')}</Text>
+                <Text style={{ color: theme.text, fontSize: 16, fontWeight: '600' }}>{routerName || '…'}</Text>
               </View>
-              <Ionicons name="chevron-down" size={16} color={theme.textMuted} />
+              <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.changeRouter')}</Text>
             </Press>
 
-            {formatOpen ? (
-              <View style={{ gap: 8, marginTop: 8 }}>
-                {(
-                  [
-                    {
-                      value: 'screen' as const,
-                      icon: 'phone-portrait-outline' as const,
-                      color: theme.primaryMuted,
-                      title: t('tickets.screenTicket'),
-                      desc: t('tickets.screenTicketDesc'),
-                    },
-                    {
-                      value: 'pdf' as const,
-                      icon: 'document-text-outline' as const,
-                      color: theme.primary,
-                      title: t('tickets.pdfFile'),
-                      desc: t('tickets.pdfFileDesc'),
-                    },
-                  ]
-                ).map((opt) => {
-                  const active = outputFormat === opt.value;
-                  return (
-                    <Press
-                      key={opt.value}
-                      onPress={() => {
-                        setOutputFormat(opt.value);
-                        setFormatOpen(false);
-                      }}
-                      style={{
-                        borderWidth: 1,
-                        borderColor: active ? theme.primary : theme.border,
-                        backgroundColor: active ? withAlpha(theme.primary, 0.09) : theme.surfaceAlt,
-                        borderRadius: 14,
-                        padding: 12,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <View
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}
-                      >
-                        <Ionicons name={opt.icon} size={18} color={opt.color} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700' }}>
-                            {opt.title}
+            {/* Forfait */}
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <FieldLabel>{t('tickets.planLabel')}</FieldLabel>
+                <Press
+                  accessibilityRole="button"
+                  onPress={() => router.push({ pathname: '/plans', params: { routerId } })}
+                >
+                  <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                    <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.managePlans')}</Text>
+                  </View>
+                </Press>
+              </View>
+              {plansQuery.isLoading ? (
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Skeleton height={56} radius={10} style={{ flex: 1 }} />
+                  <Skeleton height={56} radius={10} style={{ flex: 1 }} />
+                </View>
+              ) : plansQuery.isError ? (
+                <ErrorState
+                  compact
+                  message={describeError(plansQuery.error).message}
+                  onRetry={() => plansQuery.refetch()}
+                  retrying={plansQuery.isFetching}
+                />
+              ) : !plansQuery.data?.length ? (
+                <Press
+                  accessibilityLabel={t('tickets.createPlan')}
+                  onPress={() => router.push({ pathname: '/plans', params: { routerId } })}
+                  style={{ ...choice(false), flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                >
+                  <Ionicons name="add-circle-outline" size={18} color={theme.primary} />
+                  <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.noPlan')}</Text>
+                </Press>
+              ) : (
+                <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {plansQuery.data.map((p: Plan) => {
+                    const selected = p.id === planId;
+                    return (
+                      <View key={p.id} style={{ width: '48.5%' }}>
+                        <Press
+                          accessibilityRole="radio"
+                          selected={selected}
+                          accessibilityLabel={`${p.name}, ${p.priceXof} FCFA`}
+                          onPress={() => setPlanId(p.id)}
+                          style={choice(selected)}
+                        >
+                          <Text numberOfLines={1} style={{ color: theme.text, fontSize: 15, fontWeight: '600' }}>{p.name}</Text>
+                          <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                            {p.priceXof.toLocaleString('fr-FR')} FCFA · {fmtDuration(p.durationMinutes)}
                           </Text>
-                          <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-                            {opt.desc}
-                          </Text>
-                        </View>
+                        </Press>
                       </View>
-                      {active ? (
-                        <Ionicons name="checkmark" size={18} color={theme.primary} />
-                      ) : null}
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+
+            {/* Quantité : raccourcis, saisie libre seulement sur demande. */}
+            <View style={{ gap: 8 }}>
+              <FieldLabel>{t('tickets.quantityLabel')}</FieldLabel>
+              <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 8 }}>
+                {quickQuantities.map((n) => (
+                  <View key={n} style={{ flex: 1 }}>
+                    <Press
+                      accessibilityRole="radio"
+                      selected={quantity === n}
+                      accessibilityLabel={`${n} tickets`}
+                      onPress={() => setQuantity(n)}
+                      style={{ ...choice(quantity === n), alignItems: 'center' }}
+                    >
+                      <Text style={{ color: theme.text, fontSize: 16, fontWeight: '600' }}>{n}</Text>
                     </Press>
-                  );
-                })}
+                  </View>
+                ))}
+              </View>
+              <View style={{ ...choice(customQuantity), flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Press
+                  accessibilityLabel={t('tickets.qtyDecreaseA11y')}
+                  onPress={() => setQuantity((q) => Math.max(1, q - 1))}
+                  disabled={quantity <= 1}
+                >
+                  <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="remove" size={20} color={theme.text} />
+                  </View>
+                </Press>
+                <TextInput
+                  accessibilityLabel={t('tickets.qtyInputA11y')}
+                  value={String(quantity)}
+                  onChangeText={(v) => {
+                    const digits = v.replace(/[^0-9]/g, '').slice(0, 3);
+                    setQuantity(digits === '' ? 0 : Math.min(MAX_QUANTITY, Number.parseInt(digits, 10)));
+                  }}
+                  onBlur={() => setQuantity((q) => Math.max(1, q))}
+                  keyboardType="number-pad"
+                  inputMode="numeric"
+                  selectTextOnFocus
+                  style={{ flex: 1, color: theme.text, fontSize: 18, fontWeight: '700', textAlign: 'center', paddingVertical: 4 }}
+                />
+                <Press
+                  accessibilityLabel={t('tickets.qtyIncreaseA11y')}
+                  onPress={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
+                  disabled={quantity >= MAX_QUANTITY}
+                >
+                  <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="add" size={20} color={theme.text} />
+                  </View>
+                </Press>
+              </View>
+              <Text style={{ color: theme.textMuted, fontSize: 12 }}>{t('tickets.quantityHint', { max: MAX_QUANTITY })}</Text>
+            </View>
+
+            {/* Format, avec le modèle d'impression juste à côté. */}
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <FieldLabel>{t('tickets.formatLabel')}</FieldLabel>
+                <Press
+                  accessibilityRole="button"
+                  onPress={() => router.push({ pathname: '/ticket-settings', params: { routerId } })}
+                >
+                  <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                    <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.printTemplate')}</Text>
+                  </View>
+                </Press>
+              </View>
+              <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 8 }}>
+                {(['pdf', 'screen'] as const).map((f) => (
+                  <View key={f} style={{ flex: 1 }}>
+                    <Press
+                      accessibilityRole="radio"
+                      selected={outputFormat === f}
+                      onPress={() => setOutputFormat(f)}
+                      style={{ ...choice(outputFormat === f), alignItems: 'center' }}
+                    >
+                      <Text style={{ color: theme.text, fontSize: 15, fontWeight: '600' }}>
+                        {f === 'pdf' ? t('tickets.formatPdf') : t('tickets.formatScreen')}
+                      </Text>
+                    </Press>
+                  </View>
+                ))}
+              </View>
+              <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+                {outputFormat === 'pdf' ? t('tickets.pdfFileDesc') : t('tickets.screenTicketDesc')}
+              </Text>
+            </View>
+          </>
+        )}
+      </ScrollView>
+
+      {/* Action principale fixée au-dessus de la barre, avec son total. */}
+      <View
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          bottom: navHeight - 16,
+          paddingHorizontal: 16,
+          paddingTop: 12,
+          // Laisse la place au bouton Vendre surélevé de la barre.
+          paddingBottom: 36,
+          gap: 8,
+          backgroundColor: theme.bg,
+          borderTopWidth: 1,
+          borderTopColor: theme.border,
+        }}
+      >
+        {showResult ? (
+          <Button title={t('tickets.anotherBatch')} onPress={newBatch} />
+        ) : (
+          <>
+            {selectedPlan ? (
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={{ color: theme.textMuted, fontSize: 14 }}>
+                  {t('tickets.summaryLine', { count: quantity, plan: selectedPlan.name })}
+                </Text>
+                <Text style={{ color: theme.text, fontSize: 14, fontWeight: '700' }}>
+                  {totalValueXof.toLocaleString('fr-FR')} FCFA
+                </Text>
               </View>
             ) : null}
-          </View>
-
-          <View>
-            <FieldLabel>{t('tickets.quantity')}</FieldLabel>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                backgroundColor: theme.surfaceAlt,
-                borderRadius: 12,
-                padding: 6,
-              }}
-            >
-              <Press
-                accessibilityLabel={t('tickets.qtyDecreaseA11y')}
-                onPress={() => setQuantity((q) => Math.max(1, q - 1))}
-                disabled={quantity <= 1}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 10,
-                  backgroundColor: theme.surface,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  opacity: quantity <= 1 ? 0.4 : 1,
-                }}
-              >
-                <Ionicons name="remove" size={20} color={theme.text} />
-              </Press>
-              {/* Saisie directe : générer 200 tickets ne peut pas passer par
-                  200 appuis sur « + ». */}
-              <TextInput
-                accessibilityLabel={t('tickets.qtyInputA11y')}
-                value={String(quantity)}
-                onChangeText={(v) => {
-                  const digits = v.replace(/[^0-9]/g, '').slice(0, 3);
-                  setQuantity(
-                    digits === ''
-                      ? 0
-                      : Math.min(MAX_QUANTITY, Number.parseInt(digits, 10)),
-                  );
-                }}
-                onBlur={() => setQuantity((q) => Math.max(1, q))}
-                keyboardType="number-pad"
-                inputMode="numeric"
-                selectTextOnFocus
-                style={{
-                  color: theme.text,
-                  fontSize: 20,
-                  fontWeight: '800',
-                  minWidth: 70,
-                  textAlign: 'center',
-                  paddingVertical: 4,
-                }}
-              />
-              <Press
-                accessibilityLabel={t('tickets.qtyIncreaseA11y')}
-                onPress={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
-                disabled={quantity >= MAX_QUANTITY}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 10,
-                  backgroundColor: theme.surface,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  opacity: quantity >= MAX_QUANTITY ? 0.4 : 1,
-                }}
-              >
-                <Ionicons name="add" size={20} color={theme.text} />
-              </Press>
-            </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-              {[1, 5, 10, 20, 50, 100].map((n) => (
-                <Press
-                  key={n}
-                  accessibilityLabel={`${n} tickets`}
-                  onPress={() => setQuantity(n)}
-                  style={{
-                    flexBasis: '30%',
-                    flexGrow: 1,
-                    borderWidth: 1,
-                    borderColor: quantity === n ? theme.primary : theme.border,
-                    backgroundColor:
-                      quantity === n ? withAlpha(theme.primary, 0.1) : 'transparent',
-                    borderRadius: 10,
-                    paddingVertical: 8,
-                    alignItems: 'center',
-                  }}
-                >
-                  <Text
-                    style={{
-                      color: quantity === n ? theme.primary : theme.textMuted,
-                      fontSize: 13,
-                      fontWeight: '700',
-                    }}
-                  >
-                    {n}
-                  </Text>
-                </Press>
-              ))}
-            </View>
-          </View>
-
-          {selectedPlan ? (
-            <View
-              style={{
-                backgroundColor: theme.surfaceAlt,
-                borderRadius: 12,
-                padding: 14,
-                gap: 8,
-              }}
-            >
-              <Text style={{ color: theme.textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' }}>
-                {t('tickets.summaryTitle')}
-              </Text>
-              <Row label={t('tickets.hotspotServer')} value={r ? r.alias || r.identity : '—'} theme={theme} />
-              <Row label={t('tickets.wifiPlan')} value={selectedPlan.name} theme={theme} />
-              <Row
-                label={t('tickets.unitPrice')}
-                value={`${selectedPlan.priceXof.toLocaleString('fr-FR')} FCFA`}
-                theme={theme}
-              />
-              <Row label={t('tickets.quantity')} value={String(quantity)} theme={theme} />
-              <View
-                style={{
-                  height: 1,
-                  backgroundColor: theme.border,
-                  marginVertical: 2,
-                }}
-              />
-              <Row
-                label={t('tickets.totalValue')}
-                value={`${totalValueXof.toLocaleString('fr-FR')} FCFA`}
-                theme={theme}
-                emphasis
-              />
-            </View>
-          ) : null}
-
-          <Button
-            title={t('tickets.createButton', { count: quantity })}
-            onPress={generate}
-            loading={busy}
-            disabled={!selectedPlan}
-          />
-        </View>
-
-        {lastOutcome ? (
-          <BatchResult
-            theme={theme}
-            t={t}
-            outcome={lastOutcome}
-            batchSeq={lastBatchSeq}
-            plan={selectedPlan}
-            quantity={lastOutcome === 'PARTIAL_SUCCESS' ? lastPushed : (justGenerated?.length ?? quantity)}
-            pushed={lastPushed}
-            total={lastTotal}
-            failureMessage={lastFailureMessage}
-            warningMessage={lastWarningMessage}
-            uncertain={lastUncertain}
-            onOpenFiles={() => router.push({ pathname: '/fichiers', params: { routerId } })}
-            showTickets={showTickets}
-            onToggleTickets={() => setShowTickets((v) => !v)}
-            onPrintPdf={() => justGenerated && selectedPlan && printBatch(justGenerated, selectedPlan)}
-            onPrintDirect={() => justGenerated && selectedPlan && printDirect(justGenerated, selectedPlan)}
-            onShare={() => justGenerated && shareCodes(justGenerated)}
-            onNewBatch={newBatch}
-            printBusy={printBusy}
-            printDirectBusy={printDirectBusy}
-          />
-        ) : null}
-
-        {showTickets && justGenerated?.length ? (
-          <View style={{ gap: 12 }}>
-            {justGenerated.map((v, i) => (
-              <TicketCard
-                key={v.id}
-                code={v.code}
-                planName={selectedPlan?.name ?? ''}
-                priceXof={selectedPlan?.priceXof ?? 0}
-                durationLabel={
-                  selectedPlan ? fmtDuration(selectedPlan.durationMinutes) : ''
-                }
-                ticketNumber={i + 1}
-                createdAt={new Date(v.createdAt)}
-              />
-            ))}
-          </View>
-        ) : null}
-      </ScrollView>
+            <Button
+              title={t('tickets.createButton', { count: quantity })}
+              onPress={generate}
+              loading={busy}
+              disabled={!selectedPlan || quantity < 1}
+            />
+          </>
+        )}
+      </View>
       <BottomNav active="tickets" />
     </View>
   );

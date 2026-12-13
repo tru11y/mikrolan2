@@ -95,6 +95,42 @@ export default function TicketsScreen() {
         <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
       </Press>
 
+      {direct ? (
+        <Press
+          accessibilityRole="button"
+          accessibilityLabel={t('tickets.files')}
+          onPress={() => router.push({ pathname: '/fichiers', params: { routerId: direct.id } })}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.md,
+            backgroundColor: theme.surface,
+            borderRadius: radius.md,
+            padding: space.md,
+          }}
+        >
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 12,
+              backgroundColor: withAlpha(theme.primary, 0.13),
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="folder-outline" size={20} color={theme.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: theme.text, fontWeight: '700' }}>{t('tickets.files')}</Text>
+            <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+              {t('tickets.filesSubtitle', { name: direct.alias || direct.identity })}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+        </Press>
+      ) : null}
+
       {routers.isLoading ? (
         <View style={{ gap: space.sm }}>
           <Skeleton height={64} radius={radius.md} />
@@ -161,6 +197,23 @@ export default function TicketsScreen() {
                       label={routerHealth(t, r.health).label}
                       tone={routerHealth(t, r.health).tone}
                     />
+                    <Press
+                      onPress={() =>
+                        router.push({ pathname: '/fichiers', params: { routerId: r.id } })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={t('tickets.filesForRouter')}
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: radius.sm,
+                        backgroundColor: theme.surfaceAlt,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Ionicons name="folder-outline" size={16} color={theme.text} />
+                    </Press>
                     <Press
                       onPress={() =>
                         router.push({
