@@ -1,6 +1,7 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent } from '@/src/lib/report';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BackHandler, RefreshControl, ScrollView, StyleSheet, View, Text, Pressable } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -14,6 +15,7 @@ import { resolveVerifiedLanRoute } from '@/src/lib/lanRouting';
 import { formatNumber } from '@/src/lib/format';
 import { RouterStatusDot } from '@/src/components/RouterStatusDot';
 import { useRevenuePrivacy } from '@/src/hooks/useRevenuePrivacy';
+import { useConnectedClients } from '@/src/hooks/useConnectedClients';
 import {
   Banner,
   Card,
@@ -34,6 +36,13 @@ import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 import { orderForAttention } from '@/src/lib/homeNetwork';
+import {
+  dismissOfflineAlert,
+  isOfflineAlertDismissed,
+  OFFLINE_DISMISS_KEY,
+  parseDismissMap,
+  type DismissMap,
+} from '@/src/lib/offlineAlertDismiss';
 import { firstName, greetingKey, hourlySales, startSteps } from '@/src/lib/homeWelcome';
 import { LastSales } from '@/src/components/home/LastSales';
 import { GettingStarted } from '@/src/components/home/GettingStarted';
@@ -92,6 +101,8 @@ export default function MaisonScreen() {
     placeholderData: keepPreviousData,
   });
   const revenue = useRevenuePrivacy();
+  const connected = useConnectedClients(routers.data ?? []);
+  const connectedNow = connected.total ?? metrics.data?.activeSessions ?? 0;
 
   async function toggleRevenue() {
     if (revenue.hidden) await revenue.reveal(t('home.revenueUnlock'));
@@ -144,7 +155,23 @@ export default function MaisonScreen() {
 
   const ordered = orderForAttention(list, healthOf);
   const online = list.filter((r) => healthOf(r) === 'ONLINE').length;
-  const firstOffline = ordered.find((r) => healthOf(r) === 'OFFLINE');
+  const [dismissed, setDismissed] = useState<DismissMap>({});
+  useEffect(() => {
+    AsyncStorage.getItem(OFFLINE_DISMISS_KEY)
+      .then((raw) => setDismissed(parseDismissMap(raw)))
+      .catch((e) => reportSilent('home.offline-dismiss-read', e));
+  }, []);
+  const firstOffline = ordered.find(
+    (r) => healthOf(r) === 'OFFLINE' && !isOfflineAlertDismissed(dismissed, r.id, r.lastHeartbeat),
+  );
+
+  function closeOfflineAlert(r: RouterItem) {
+    const next = dismissOfflineAlert(dismissed, r.id, r.lastHeartbeat);
+    setDismissed(next);
+    AsyncStorage.setItem(OFFLINE_DISMISS_KEY, JSON.stringify(next)).catch((e) =>
+      reportSilent('home.offline-dismiss-write', e),
+    );
+  }
   const trial = entitlement.tier === 'TRIAL' ? entitlement.daysLeft : null;
 
   const lastSales = (recent.data ?? []).filter((c) => c.redeemedAt != null);
@@ -207,6 +234,7 @@ export default function MaisonScreen() {
     routers.refetch();
     metrics.refetch();
     overview.refetch();
+    connected.refetch();
     recent.refetch();
     me.refetch();
   }
@@ -236,29 +264,51 @@ export default function MaisonScreen() {
 
         {/* Ce qui demande une action passe avant les chiffres. */}
         {firstOffline ? (
-          <Press
-            accessibilityRole="button"
-            accessibilityLabel={`${offlineAlertText(firstOffline)}. ${t('home.see')}`}
-            onPress={() => router.push(`/router/${firstOffline.id}`)}
+          <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              gap: space.md,
-              minHeight: 48,
-              paddingHorizontal: space.md + 2,
-              paddingVertical: space.sm + 2,
               borderRadius: radius.md,
               borderWidth: 1,
               borderColor: theme.danger,
               backgroundColor: withAlpha(theme.danger, 0.1),
             }}
           >
-            <Ionicons name="warning-outline" size={icon.md} color={theme.danger} />
-            <Text style={{ flex: 1, color: theme.text, fontSize: type.body, fontWeight: weight.medium }}>
-              {offlineAlertText(firstOffline)}
-            </Text>
-            <Text style={{ color: theme.primary, fontSize: type.body, fontWeight: weight.semibold }}>{t('home.see')}</Text>
-          </Press>
+            <Press
+              accessibilityRole="button"
+              accessibilityLabel={`${offlineAlertText(firstOffline)}. ${t('home.see')}`}
+              onPress={() => router.push(`/router/${firstOffline.id}`)}
+              style={{ flex: 1 }}
+            >
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: space.md,
+                  minHeight: 48,
+                  paddingLeft: space.md + 2,
+                  paddingVertical: space.sm + 2,
+                }}
+              >
+                <Ionicons name="warning-outline" size={icon.md} color={theme.danger} />
+                <Text style={{ flex: 1, color: theme.text, fontSize: type.body, fontWeight: weight.medium }}>
+                  {offlineAlertText(firstOffline)}
+                </Text>
+                <Text style={{ color: theme.primary, fontSize: type.body, fontWeight: weight.semibold }}>
+                  {t('home.see')}
+                </Text>
+              </View>
+            </Press>
+            <Press
+              accessibilityRole="button"
+              accessibilityLabel={t('home.dismissAlert')}
+              onPress={() => closeOfflineAlert(firstOffline)}
+            >
+              <View style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="close" size={icon.md} color={theme.textMuted} />
+              </View>
+            </Press>
+          </View>
         ) : null}
 
         {me.data?.user.emailVerified === false ? (
@@ -395,14 +445,14 @@ export default function MaisonScreen() {
               <View style={{ flex: 1 }}>
                 <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
                   <Text style={{ color: theme.text, fontSize: type.h2, fontWeight: weight.bold, fontVariant: ['tabular-nums'] }}>
-                    {formatNumber(metrics.data?.activeSessions ?? 0, i18n.language)}
+                    {formatNumber(connectedNow, i18n.language)}
                   </Text>
-                  {(metrics.data?.activeSessions ?? 0) > 0 ? (
+                  {connectedNow > 0 ? (
                     <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.success }} />
                   ) : null}
                 </Row>
                 <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                  {t('home.connectedNow', { count: metrics.data?.activeSessions ?? 0 })}
+                  {t('home.connectedNow', { count: connectedNow })}
                 </Text>
               </View>
             </View>
