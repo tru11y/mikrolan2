@@ -97,6 +97,8 @@ export const deleteAccountSchema = z
     googleIdToken: z.string().min(20).max(4000).optional(),
     appleIdentityToken: z.string().min(20).max(4000).optional(),
     appleNonce: z.string().min(1).max(200).optional(),
+    // Requis si la MFA est activée (même contrat que requestEmailChange).
+    totpCode: z.string().regex(/^\d{6}$/).optional(),
   })
   .strict()
   .refine(
