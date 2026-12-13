@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,6 +35,7 @@ import type {
   Page,
   SubscriptionPlan,
   TenantStatus,
+  Tier,
 } from '@/components/admin/types';
 
 const DIAG_LABELS: Record<string, string> = {
@@ -524,12 +525,28 @@ function SubscriptionModal({
   const [status, setStatus] = useState(current?.status ?? 'ACTIVE');
   const [billingPeriod, setBillingPeriod] = useState<BillingPeriod>(current?.billingPeriod ?? 'MONTHLY');
 
+  const tiers = useQuery({
+    queryKey: ['admin', 'tiers'],
+    queryFn: () => apiGet<Tier[]>('/admin/tiers'),
+    enabled: open,
+  });
+  const tierList = tiers.data ?? [];
+  const [tierId, setTierId] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const match = current?.tier ? tierList.find((t) => t.key === current.tier!.key) : undefined;
+    setTierId(match?.id ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, current, tiers.data]);
+
   const mut = useMutation({
     mutationFn: () =>
       apiPatch(`/admin/tenants/${tenantId}/subscription`, {
         plan,
         status: status as 'ACTIVE' | 'PAST_DUE' | 'CANCELED',
         billingPeriod,
+        ...(plan === 'PRO' ? { tierId } : {}),
       }),
     onSuccess: onDone,
   });
@@ -541,6 +558,18 @@ function SubscriptionModal({
           <option value="FREE">{planLabel('FREE')}</option>
           <option value="PRO">{planLabel('PRO')}</option>
         </Select>
+        {plan === 'PRO' && (
+          <Select label="Formule" value={tierId} onChange={(e) => setTierId(e.target.value)}>
+            <option value="">— Choisir une formule —</option>
+            {tierList
+              .filter((t) => t.active || t.id === tierId)
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} · {xof(t.monthlyXof)}/mois{t.active ? '' : ' (archivée)'}
+                </option>
+              ))}
+          </Select>
+        )}
         <Select label="Statut" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="ACTIVE">{subscriptionStatusLabel('ACTIVE')}</option>
           <option value="PAST_DUE">{subscriptionStatusLabel('PAST_DUE')}</option>
@@ -557,7 +586,7 @@ function SubscriptionModal({
         {mut.error && <ErrorBox message={extractErrorMessage(mut.error)} />}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Annuler</Button>
-          <Button loading={mut.isPending} onClick={() => mut.mutate()}>Enregistrer</Button>
+          <Button loading={mut.isPending} disabled={plan === 'PRO' && !tierId} onClick={() => mut.mutate()}>Enregistrer</Button>
         </div>
       </div>
     </Modal>

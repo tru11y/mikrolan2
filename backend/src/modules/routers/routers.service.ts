@@ -265,6 +265,25 @@ export class RoutersService {
     };
   }
 
+  /**
+   * Nom d'utilisateur SEUL (jamais le mot de passe) pour préremplir un
+   * formulaire côté console web. Ne déchiffre que pour extraire `username`, ne
+   * renvoie aucun secret et n'écrit aucun audit DOWNLOAD.
+   */
+  async getCredentialUsername(id: string): Promise<{ username: string } | null> {
+    const tenantId = getTenantContext()?.tenantId;
+    const router = tenantId
+      ? await this.prisma.router.findFirst({
+          where: { id, tenantId, deletedAt: null },
+          select: { id: true, credEncrypted: true },
+        })
+      : null;
+    if (!router) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.ROUTER_NOT_FOUND, 'Routeur introuvable.');
+    if (!router.credEncrypted) return null;
+    const creds = JSON.parse(this.crypto.decrypt(router.credEncrypted)) as { username: string };
+    return { username: creds.username };
+  }
+
   remove(id: string) {
     return this.eventLog.track(
       { action: AuditAction.DELETE, entityType: 'Router', entityId: id },

@@ -93,6 +93,7 @@ export default function PlansScreen() {
   const [showForm, setShowForm] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [planRemoving, setPlanRemoving] = useState<Plan | null>(null);
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   // Vide à la création : le nombre d'appareils simultanés est obligatoire, sans valeur par défaut.
@@ -597,7 +598,7 @@ export default function PlansScreen() {
                   onEdit={() => startEdit(p)}
                   onDelete={() => {
                     setMenuFor(null);
-                    remove(p.id);
+                    setPlanRemoving(p);
                   }}
                 />
               </FadeIn>
@@ -626,6 +627,19 @@ export default function PlansScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <ConfirmDialog
+        visible={planRemoving != null}
+        icon="trash-outline"
+        title={t('plans.deletePlanTitle')}
+        message={t('plans.deletePlanMessage', { name: planRemoving?.name ?? '' })}
+        confirmLabel={t('common.delete')}
+        onConfirm={async () => {
+          if (planRemoving) await remove(planRemoving.id);
+          setPlanRemoving(null);
+        }}
+        onCancel={() => setPlanRemoving(null)}
+      />
 
       <ConfirmDialog
         visible={deviceRemoving != null}

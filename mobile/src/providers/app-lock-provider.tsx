@@ -54,6 +54,8 @@ export function AppLockProvider({ children }: PropsWithChildren) {
   const [enabled, setEnabledState] = useState(true);
   const backgroundedAt = useRef<number | null>(null);
   const appState = useRef<AppStateStatus>(AppState.currentState);
+  // Vrai tant que le verrou n'a pas été armé une fois dans ce process.
+  const coldStart = useRef(true);
 
   useEffect(() => {
     let mounted = true;
@@ -113,7 +115,16 @@ export function AppLockProvider({ children }: PropsWithChildren) {
   }, [active]);
 
   useEffect(() => {
-    if (!active) setLocked(false);
+    if (!active) {
+      setLocked(false);
+      return;
+    }
+    // Démarrage à froid (kill + relance) : si le verrou est actif, exiger la
+    // biométrie d'emblée au lieu de démarrer déverrouillé (contournement).
+    if (coldStart.current) {
+      coldStart.current = false;
+      setLocked(true);
+    }
   }, [active]);
 
   async function unlock(): Promise<void> {

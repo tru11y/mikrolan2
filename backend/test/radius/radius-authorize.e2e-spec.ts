@@ -162,6 +162,22 @@ describe('Autorisation RADIUS — authorize (e2e)', () => {
       expect(res.body['control:Auth-Type']).toBe('Reject');
     });
 
+    it('REJETTE une injection de NAS-IP-Address dupliqué via un champ antérieur (regression audit-p2 radius-inject)', async () => {
+      // Charge DISCRIMINANTE : la 1re NAS-IP est inconnue (rejetterait seule),
+      // la 2e (injectée via Calling-Station-Id) est IP_A, un NAS VALIDE qui
+      // ACCEPTERAIT. Sans garde, JSON.parse last-wins garde IP_A → Accept (faille).
+      // Avec la garde (parse strict + re-sérialisation), la clé dupliquée rend le
+      // corps invalide → Zod rejette → jamais d'Accept. Ce cas échoue si la garde
+      // est un no-op (ex. octets bruts re-parsés par Fastify).
+      const injected = `{"User-Name":"${seed.acceptCode}","NAS-IP-Address":"203.0.113.9","Calling-Station-Id":"x","NAS-IP-Address":"${IP_A}"}`;
+      const res = await request(app.getHttpServer())
+        .post(AUTHORIZE_PATH)
+        .set('X-Radius-Token', RADIUS_TEST_TOKEN)
+        .set('Content-Type', 'application/json')
+        .send(injected);
+      expect(res.body['control:Auth-Type']).not.toBe('Accept');
+    });
+
     it('REJETTE un NAS cross-tenant (NAS inconnu du tenant du voucher)', async () => {
       const res = await authorize({ 'User-Name': seed.acceptCode, 'NAS-IP-Address': IP_CROSS_TENANT });
       expect(res.status).toBe(200);

@@ -545,6 +545,24 @@ describe('deactivateLink', () => {
       data: { radiusDistributable: false },
     });
   });
+
+  it('conserve use-radius sur un membre encore dans un autre lien RADIUS actif (regression audit-p3 radius-link)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLinkMember.findMany.mockResolvedValue([
+      { id: 'm1', routerId: 'r1', radiusReadyAt: new Date(), router: { mode: ManagementMode.REMOTE } },
+    ]);
+    prisma.routerLinkMember.count.mockResolvedValue(1); // r1 sert un autre lien actif
+    const remote = { run: jest.fn().mockResolvedValue(undefined) };
+
+    await build(prisma, remote).deactivateLink('link-1');
+
+    expect(remote.run).not.toHaveBeenCalled();
+    // le lien est tout de même démantelé en base pour r1
+    expect(prisma.routerLinkMember.update).toHaveBeenCalledWith({
+      where: { id: 'm1' },
+      data: { radiusReadyAt: null },
+    });
+  });
 });
 
 describe('removeMember', () => {
@@ -573,6 +591,25 @@ describe('removeMember', () => {
     // clients.conf re-poussé (NAS retiré de FreeRADIUS) + distribuabilité recalculée
     expect(clientsSync.sync).toHaveBeenCalled();
     expect(prisma.voucher.updateMany).toHaveBeenCalled();
+  });
+
+  it('ne coupe PAS use-radius si le routeur sert un autre lien RADIUS actif (regression audit-p3 radius-link)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue(RADIUS_ACTIVE);
+    prisma.router.findFirst.mockResolvedValue({ mode: ManagementMode.REMOTE });
+    prisma.routerLinkMember.findMany.mockResolvedValue([{ routerId: 'r2', radiusReadyAt: new Date() }]);
+    // r1 est encore membre d'un AUTRE lien RADIUS actif.
+    prisma.routerLinkMember.count.mockResolvedValue(1);
+    const remote = { run: jest.fn().mockResolvedValue(undefined) };
+
+    await build(prisma, remote).removeMember('t1', 'actor', 'link-1', 'r1');
+
+    // use-radius NON coupé sur l'appareil (il sert un autre lien)…
+    expect(remote.run).not.toHaveBeenCalled();
+    // …mais le membre est bien retiré de CE lien.
+    expect(prisma.routerLinkMember.deleteMany).toHaveBeenCalledWith({
+      where: { linkId: 'link-1', tenantId: 't1', routerId: 'r1' },
+    });
   });
 
   it('ne touche ni au routeur ni à FreeRADIUS pour un lien DIRECT', async () => {
