@@ -39,6 +39,25 @@ describe('validateEnv (production)', () => {
   it('déclare TENANT_EXPORT_DIR avec un défaut relatif writable', () => {
     expect(validateEnv(base).TENANT_EXPORT_DIR).toBe('./exports');
   });
+  it('refuse SASPAY_WEBHOOK_SECRET vide quand SASPAY_ENABLED en production (regression audit-p2 env)', () => {
+    expect(() =>
+      validateEnv({ ...base, SASPAY_ENABLED: 'true', SASPAY_API_KEY: 'sk_live_x', SASPAY_WEBHOOK_SECRET: '' }),
+    ).toThrow(/SASPAY_WEBHOOK_SECRET/);
+  });
+  it('refuse SASPAY_API_KEY vide quand SASPAY_ENABLED (regression audit-p2 env)', () => {
+    expect(() =>
+      validateEnv({ ...base, SASPAY_ENABLED: 'true', SASPAY_API_KEY: '', SASPAY_WEBHOOK_SECRET: 'whsec_x' }),
+    ).toThrow(/SASPAY_API_KEY/);
+  });
+  it('tolère SasPay off sans secret (module non activé) (regression audit-p2 env)', () => {
+    expect(() => validateEnv({ ...base, SASPAY_WEBHOOK_SECRET: '' })).not.toThrow();
+  });
+  it('refuse WG_SERVER_PUBLIC_KEY / VPS_PUBLIC_IP vides quand WG_ENABLED (regression audit-p2 env)', () => {
+    expect(() =>
+      validateEnv({ ...base, WG_ENABLED: 'true', WG_SERVER_PUBLIC_KEY: '', VPS_PUBLIC_IP: '' }),
+    ).toThrow(/WG_SERVER_PUBLIC_KEY/);
+  });
+
   it('tolère les valeurs d\'exemple hors production', () => {
     expect(() =>
       validateEnv({ ...base, NODE_ENV: 'development', ROUTER_CRED_KEY: '0'.repeat(64) }),

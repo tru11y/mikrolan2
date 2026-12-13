@@ -213,8 +213,12 @@ export class VouchersController {
   }
 
   @Get('batches/:batchId/vault')
-  listBatchPdfs(@Param('batchId', ParseUUIDPipe) batchId: string) {
-    return this.vault.listByBatch(batchId);
+  @Roles(UserRole.ADMIN)
+  listBatchPdfs(
+    @CurrentUser() user: TenantContext,
+    @Param('batchId', ParseUUIDPipe) batchId: string,
+  ) {
+    return this.vault.listByBatch(batchId, user.tenantId);
   }
 
   @Get('vault/:vaultId')

@@ -28,6 +28,7 @@ const TENANT_MODELS = new Set<Prisma.ModelName>([
   'SupportTicket',
   'ReleaseDownload',
   'TicketVerifierAssignment',
+  'TicketVault',
 ]);
 
 /**
