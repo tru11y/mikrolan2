@@ -775,6 +775,9 @@ export default function RouterDetailScreen() {
         ) : null}
         {/* Identité et état : ce qu'on vérifie en premier en ouvrant un routeur. */}
         <Card style={{ gap: space.xs }}>
+          <Text accessibilityRole="header" numberOfLines={2} style={{ color: theme.text, fontSize: type.h2, fontWeight: '800' }}>
+            {r.alias || r.identity}
+          </Text>
           <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
             <RouterStatusDot health={probeHealth} />
             <Text style={{ color: probeHealth === 'OFFLINE' ? theme.danger : theme.text, fontSize: type.bodyLg, fontWeight: '700' }}>
