@@ -3,7 +3,7 @@ import { SessionsService } from './sessions.service';
 import { syncLanSessionsSchema } from './dto/session.schemas';
 
 const mockPrisma: Record<string, any> = {
-  router: { findFirst: jest.fn(), findMany: jest.fn() },
+  router: { findFirst: jest.fn(), findMany: jest.fn(), findUnique: jest.fn() },
   voucher: { findMany: jest.fn(), updateMany: jest.fn() },
   session: { findMany: jest.fn(), updateMany: jest.fn(), create: jest.fn(), update: jest.fn() },
   notification: { create: jest.fn() },

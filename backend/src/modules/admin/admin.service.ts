@@ -1457,6 +1457,27 @@ export class AdminService {
     return { rebooted: true };
   }
 
+  /**
+   * Redémarre le process API. systemd est en `Restart=on-failure` : un
+   * `process.exit(1)` suffit à le relancer (budget StartLimitBurst=5/120s).
+   * On audite AVANT de sortir pour que la trace soit persistée, puis on
+   * répond au client ; le `exit` est différé pour laisser la réponse partir.
+   */
+  async restartApi(actor: { userId: string; tenantId: string }): Promise<{
+    scheduled: true;
+    delayMs: number;
+  }> {
+    const delayMs = 1000;
+    await this.audit(actor.tenantId, actor.userId, AuditAction.REBOOT, 'Api', String(process.pid), {
+      reason: 'manual-restart',
+      pid: process.pid,
+      at: new Date().toISOString(),
+    });
+    this.logger.warn(`Redémarrage API demandé par user=${actor.userId} — exit(1) dans ${delayMs}ms`);
+    setTimeout(() => process.exit(1), delayMs).unref();
+    return { scheduled: true, delayMs };
+  }
+
   private audit(
     tenantId: string,
     userId: string,
