@@ -3,6 +3,7 @@
 import { RADIUS_TEST_TOKEN } from '../helpers/radius-authz-env';
 import request from 'supertest';
 import {
+  RemotePeerStatus,
   RouterLinkAuthMode,
   RouterLinkStatus,
   SessionStatus,
@@ -35,8 +36,8 @@ import { PrismaService } from '../../src/prisma/prisma.service';
  */
 const AUTHORIZE_PATH = '/api/internal/radius/authorize';
 
-// IPs LAN distinctes (aucune n'est préfixe d'une autre) → resolveNas déterministe
-// via Router.localAddress. Ce sont les %{Packet-Src-IP-Address} de confiance.
+// IPs de tunnel distinctes : resolveNas ne fait confiance qu'au RemotePeer.wgIp
+// (l'IP source authentifiée par FreeRADIUS), jamais à Router.localAddress.
 const IP_A = '10.80.1.11';
 const IP_B = '10.80.2.22';
 const IP_HORS_LIEN = '10.80.3.33';
@@ -237,10 +238,29 @@ async function seedScenario(
   const otherUser = await prisma.user.findUniqueOrThrow({ where: { email: other.email } });
   const otherTenantId = otherUser.tenantId;
 
-  const mkRouter = (tid: string, identity: string, ip: string) =>
-    prisma.router.create({
+  let peerSeq = 0;
+  const mkRouter = async (tid: string, identity: string, ip: string) => {
+    const router = await prisma.router.create({
       data: { tenantId: tid, identity, localAddress: `${ip}:8728` },
     });
+    peerSeq += 1;
+    await prisma.remotePeer.create({
+      data: {
+        routerId: router.id,
+        tenantId: tid,
+        wgPublicKey: `pk-${identity}`,
+        wgIp: ip,
+        allocatedPort: 31000 + (Date.now() % 20000) + peerSeq,
+        serverPublicKey: 'srv',
+        endpoint: 'vps:51820',
+        // resolveNas ne filtre pas le statut. REVOKED et non ACTIVE : la base e2e
+        // est partagée, et un peer ACTIVE sans handshake déclencherait l'alerte
+        // « WireGuard stale » d'une autre suite (ops-health).
+        status: RemotePeerStatus.REVOKED,
+      },
+    });
+    return router;
+  };
 
   const routerA = await mkRouter(tenantId, `nas-a-${stamp}`, IP_A);
   const routerB = await mkRouter(tenantId, `nas-b-${stamp}`, IP_B);
