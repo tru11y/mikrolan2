@@ -148,6 +148,23 @@ describe('AccountingService', () => {
       expect(item.totalXof).toBe(5000);
       expect(item.number).toMatch(/^INV-2026-/);
       expect(item.createdAt).toBe(created.toISOString());
+      // Période ACHETÉE : du createdAt au createdAt + periodDays (jamais avant).
+      expect(item.periodStart).toBe(created.toISOString());
+      const expectedEnd = new Date(created);
+      expectedEnd.setDate(expectedEnd.getDate() + 30);
+      expect(item.periodEnd).toBe(expectedEnd.toISOString());
+    });
+
+    it('mappe les statuts honnêtement : REFUNDED/FAILED non masqués (regression audit-p3 accounting-status)', async () => {
+      const created = new Date('2026-06-15');
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        { id: 'r', amount: 5000, status: 'REFUNDED', paidAt: created, createdAt: created, billingPeriod: 'MONTHLY', periodDays: 30, idempotencyKey: 'k' },
+        { id: 'f', amount: 5000, status: 'FAILED', paidAt: null, createdAt: created, billingPeriod: 'MONTHLY', periodDays: 30, idempotencyKey: 'k2' },
+      ]);
+      mockPrisma.invoice.count.mockResolvedValue(2);
+      const result = await service.invoices(1, 20);
+      expect(result.items.find((i) => i.id === 'r')!.status).toBe('REFUNDED');
+      expect(result.items.find((i) => i.id === 'f')!.status).toBe('FAILED');
     });
 
     it('scopes queries to the ambient tenant and never selects/exposes idempotencyKey', async () => {
