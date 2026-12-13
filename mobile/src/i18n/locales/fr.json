@@ -223,6 +223,8 @@
     "openFailed": "Impossible d'ouvrir le lien de téléchargement. Réessayez."
   },
   "home": {
+    "redoLastBatch": "Refaire le dernier lot",
+    "redoLastBatchSub": "{{plan}} × {{count}} sur {{router}}",
     "todayTitle": "Aujourd'hui",
     "salesToday": "Ventes du jour",
     "myNetwork": "Mon réseau",
@@ -279,6 +281,21 @@
     "noRouter": "Aucun routeur pour l'instant. Ajoutez-en un pour commencer."
   },
   "tickets": {
+    "routerLabel": "Routeur",
+    "changeRouter": "Changer",
+    "planLabel": "Forfait",
+    "managePlans": "Gérer",
+    "quantityLabel": "Quantité",
+    "quantityHint": "Touchez un nombre ou saisissez-en un, jusqu'à {{max}}.",
+    "formatLabel": "Format",
+    "formatPdf": "PDF A4",
+    "formatScreen": "À l'écran",
+    "printTemplate": "Modèle d'impression",
+    "summaryLine": "{{count}} tickets {{plan}}",
+    "batchValue": "Valeur du lot",
+    "viewCodes": "Voir les {{count}} codes",
+    "hideCodes": "Masquer les codes",
+    "anotherBatch": "Créer un autre lot",
     "title": "Créer des tickets",
     "createFor": "Créer des tickets · {{name}}",
     "otherRouter": "Ou choisir un autre routeur",
@@ -428,6 +445,10 @@
     "expiredShort": "Expiré"
   },
   "rapport": {
+    "otherPlans": "Autres forfaits",
+    "ticketsSoldShort_one": "vendu",
+    "ticketsSoldShort_other": "vendus",
+    "planPieA11y": "Tickets vendus par forfait. {{plan}} en tête avec {{percent}} %.",
     "title": "Rapport & performance",
     "subtitle": "Ventes de tickets WiFi, revenu, et santé de votre activité.",
     "today": "Aujourd'hui",

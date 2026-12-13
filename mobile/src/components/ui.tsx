@@ -453,6 +453,7 @@ export function Press({
   accessibilityLabel,
   accessibilityHint,
   accessibilityRole = 'button',
+  selected,
   hitSlop,
 }: PropsWithChildren<{
   onPress?: () => void;
@@ -463,6 +464,8 @@ export function Press({
   accessibilityLabel?: string;
   accessibilityHint?: string;
   accessibilityRole?: 'button' | 'link' | 'radio' | 'tab';
+  /** Annoncé aux lecteurs d'écran pour les rôles radio et tab. */
+  selected?: boolean;
   hitSlop?: number;
 }>) {
   const reduced = useReduceMotion();
@@ -488,7 +491,7 @@ export function Press({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: Boolean(disabled) }}
+      accessibilityState={{ disabled: Boolean(disabled), selected }}
       onPress={onPress}
       onLongPress={onLongPress}
       onPressIn={() => animate(scaleTo)}
