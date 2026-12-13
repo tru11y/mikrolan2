@@ -60,8 +60,16 @@ export async function firstSightActivation(
   });
   if (promoted.count === 0) return false; // un autre tick/compte est arrivé avant
 
+  const router = await deps.prisma.router.findUnique({
+    where: { id: args.routerId },
+    select: { alias: true, identity: true },
+  });
+  const routerName = router?.alias || router?.identity;
+
   const title = 'Ticket activé';
-  const body = `Le ticket ${args.code} vient de se connecter au hotspot.`;
+  const body = routerName
+    ? `Le ticket ${args.code} vient de se connecter au hotspot ${routerName}.`
+    : `Le ticket ${args.code} vient de se connecter au hotspot.`;
   const notification = await deps.prisma.notification.create({
     data: {
       tenantId: args.tenantId,
