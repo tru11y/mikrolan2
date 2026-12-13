@@ -299,7 +299,8 @@
     "stepDone": "Fait",
     "emptySalesHint": "Vos ventes apparaîtront ici dès le premier ticket utilisé.",
     "helpTitle": "Besoin d'aide pour démarrer ?",
-    "helpSub": "Écrivez à notre support"
+    "helpSub": "Écrivez à notre support",
+    "dismissAlert": "Masquer cette alerte"
   },
   "routers": {
     "title": "Routeurs",
@@ -908,7 +909,13 @@
     "justNow": "à l'instant",
     "minutesAgo": "il y a {{count}} min",
     "hoursAgo": "il y a {{count}} h",
-    "daysAgo": "il y a {{count}} j"
+    "daysAgo": "il y a {{count}} j",
+    "all": "Toutes",
+    "unread": "Non lues ({{count}})",
+    "today": "Aujourd'hui",
+    "yesterday": "Hier",
+    "noUnread": "Aucune notification non lue.",
+    "unreadA11y": "Non lue"
   },
   "hotspotSetup": {
     "title": "Configurer le hotspot",
@@ -1709,7 +1716,9 @@
     "createdFound": "Le vendeur a été créé.",
     "createAbsent": "Aucun vendeur avec cet e-mail n'a été trouvé : vous pouvez réessayer.",
     "uncertainOther": "La réponse du serveur n'a pas été reçue. L'état a été actualisé : vérifiez-le avant de réessayer.",
-    "uncertainReset": "La réponse du serveur n'a pas été reçue. Vérifiez l'état du vendeur avant un nouvel essai : le mot de passe saisi a été effacé."
+    "uncertainReset": "La réponse du serveur n'a pas été reçue. Vérifiez l'état du vendeur avant un nouvel essai : le mot de passe saisi a été effacé.",
+    "statusSetup": "À configurer",
+    "openHint": "Afficher les actions"
   },
   "emailVerification": {
     "required": "Vérifiez votre adresse e-mail pour pouvoir effectuer cette action.",
