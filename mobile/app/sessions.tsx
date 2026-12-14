@@ -1,6 +1,6 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, ScrollView, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,59 +13,29 @@ import { useRouterLive } from '@/src/hooks/use-router-live';
 import { reportLanSessions } from '@/src/lib/sessionSync';
 import { lanBlockMessageKey, resolveVerifiedLanRoute, type LanState } from '@/src/lib/lanRouting';
 import { fmtDurationHMS, parseRouterOsUptime } from '@/src/lib/format';
-import {
-  listActiveLan,
-  terminateActiveLan,
-} from '@/src/services/mikrotik-lan/hotspotLan';
+import { listActiveLan, terminateActiveLan } from '@/src/services/mikrotik-lan/hotspotLan';
 import {
   Banner,
   Card,
   ConfirmDialog,
   Empty,
-  FadeIn,
-  Mono,
+  icon,
   Press,
+  radius,
   Row,
+  Skeleton,
   space,
   type,
   weight,
-  withAlpha,
 } from '@/src/components/ui';
+import { ClientRow, fmtBytes } from '@/src/components/sessions/ClientRow';
 import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 
-function PulseDot({ color }: { color: string }) {
-  const theme = useTheme();
-  const scale = useRef(new Animated.Value(1)).current;
-  const opacity = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.parallel([
-          Animated.timing(scale, { toValue: 1.6, duration: 900, useNativeDriver: true }),
-          Animated.timing(opacity, { toValue: 0, duration: 900, useNativeDriver: true }),
-        ]),
-        Animated.parallel([
-          Animated.timing(scale, { toValue: 1, duration: 0, useNativeDriver: true }),
-          Animated.timing(opacity, { toValue: 1, duration: 0, useNativeDriver: true }),
-        ]),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [opacity, scale]);
-
-  return (
-    <View style={{ position: 'absolute', right: -1, bottom: -1, width: 12, height: 12, alignItems: 'center', justifyContent: 'center' }}>
-      <Animated.View style={{ position: 'absolute', width: 12, height: 12, borderRadius: 6, backgroundColor: color, opacity, transform: [{ scale }] }} />
-      <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: color, borderWidth: 2, borderColor: theme.surface }} />
-    </View>
-  );
-}
-
 const POLL_MS = 15_000;
+/** En deçà, l'œil retrouve un client plus vite que la recherche. */
+const SEARCH_FROM = 8;
 
 type SortKey = 'name' | 'data' | 'uptime';
 
@@ -79,25 +49,7 @@ function parseBytes(v: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function fmtBytes(v: string): string {
-  const n = parseBytes(v);
-  if (n < 1024) return `${n} o`;
-  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} Ko`;
-  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} Mo`;
-  return `${(n / 1024 ** 3).toFixed(2)} Go`;
-}
-
 const parseUptime = parseRouterOsUptime;
-
-function DataBar({ value, max, color }: { value: number; max: number; color: string }) {
-  const theme = useTheme();
-  const pct = max > 0 ? Math.min((value / max) * 100, 100) : 0;
-  return (
-    <View style={{ height: 4, borderRadius: 2, backgroundColor: withAlpha(color, 0.15), flex: 1 }}>
-      <View style={{ height: 4, borderRadius: 2, backgroundColor: color, width: `${pct}%` }} />
-    </View>
-  );
-}
 
 export default function SessionsScreen() {
   const theme = useTheme();
@@ -111,6 +63,7 @@ export default function SessionsScreen() {
   const [sortBy, setSortBy] = useState<SortKey>('data');
   const [confirmTarget, setConfirmTarget] = useState<LiveSession | null>(null);
   const [terminating, setTerminating] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
 
   // REMOTE (pas sur le Wi-Fi du routeur) : source unique mutualisée, partagée
   // avec l'écran Routeur (même queryKey `['router-live', id]`) — plus de
@@ -197,22 +150,9 @@ export default function SessionsScreen() {
   }
 
   const stats = useMemo(() => {
-    let totalIn = 0, totalOut = 0, totalUptime = 0;
-    for (const s of sessions) {
-      totalIn += parseBytes(s.bytesIn);
-      totalOut += parseBytes(s.bytesOut);
-      totalUptime += parseUptime(s.uptime);
-    }
-    const avgUptime = sessions.length > 0 ? Math.round(totalUptime / sessions.length) : 0;
-    const avgH = Math.floor(avgUptime / 3600);
-    const avgM = Math.floor((avgUptime % 3600) / 60);
-    return {
-      count: sessions.length,
-      totalIn,
-      totalOut,
-      totalTraffic: totalIn + totalOut,
-      avgUptimeLabel: avgH > 0 ? `${avgH}h${avgM.toString().padStart(2, '0')}` : `${avgM}min`,
-    };
+    let totalTraffic = 0;
+    for (const s of sessions) totalTraffic += parseBytes(s.bytesIn) + parseBytes(s.bytesOut);
+    return { count: sessions.length, totalTraffic };
   }, [sessions]);
 
   const maxTraffic = useMemo(() => {
@@ -237,7 +177,7 @@ export default function SessionsScreen() {
 
     list.sort((a, b) => {
       if (sortBy === 'data') {
-        return (parseBytes(b.bytesIn) + parseBytes(b.bytesOut)) - (parseBytes(a.bytesIn) + parseBytes(a.bytesOut));
+        return parseBytes(b.bytesIn) + parseBytes(b.bytesOut) - (parseBytes(a.bytesIn) + parseBytes(a.bytesOut));
       }
       if (sortBy === 'uptime') return parseUptime(b.uptime) - parseUptime(a.uptime);
       return (a.user ?? '').localeCompare(b.user ?? '');
@@ -247,139 +187,16 @@ export default function SessionsScreen() {
 
   const unreliableEmpty = !filtered.length && localCredsPresentQuery.isSuccess && !localCredsPresentQuery.data;
 
-  const SORT_OPTIONS: { key: SortKey; icon: keyof typeof Ionicons.glyphMap; label: string }[] = [
-    { key: 'data', icon: 'swap-vertical', label: t('sessions.sortData') },
-    { key: 'uptime', icon: 'time-outline', label: t('sessions.sortUptime') },
-    { key: 'name', icon: 'person-outline', label: t('sessions.sortName') },
+  const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+    { key: 'data', label: t('sessions.sortData') },
+    { key: 'uptime', label: t('sessions.sortUptime') },
+    { key: 'name', label: t('sessions.sortName') },
   ];
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title={t('sessions.title')} back />
-      <ScrollView
-        contentContainerStyle={{ gap: space.md, padding: space.lg, paddingBottom: navHeight }}
-      >
-        {/* KPI Summary */}
-        <FadeIn>
-          <Row style={{ gap: space.sm }}>
-            <Card style={{ flex: 1, alignItems: 'center', gap: 4, paddingVertical: space.md }}>
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: withAlpha(theme.success, 0.12), alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="people" size={16} color={theme.success} />
-              </View>
-              <Text style={{ color: theme.text, fontSize: type.h2, fontWeight: weight.heavy }}>{stats.count}</Text>
-              <Text style={{ color: theme.textMuted, fontSize: 10, textAlign: 'center' }}>{t('sessions.activeLabel')}</Text>
-            </Card>
-            <Card style={{ flex: 1, alignItems: 'center', gap: 4, paddingVertical: space.md }}>
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: withAlpha(theme.primary, 0.12), alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="swap-vertical" size={16} color={theme.primary} />
-              </View>
-              <Mono style={{ color: theme.text, fontSize: type.bodyLg, fontWeight: weight.heavy }}>{fmtBytes(String(stats.totalTraffic))}</Mono>
-              <Text style={{ color: theme.textMuted, fontSize: 10, textAlign: 'center' }}>{t('sessions.totalTraffic')}</Text>
-            </Card>
-            <Card style={{ flex: 1, alignItems: 'center', gap: 4, paddingVertical: space.md }}>
-              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: withAlpha(theme.warning, 0.12), alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="time" size={16} color={theme.warning} />
-              </View>
-              <Text style={{ color: theme.text, fontSize: type.bodyLg, fontWeight: weight.heavy }}>{stats.avgUptimeLabel}</Text>
-              <Text style={{ color: theme.textMuted, fontSize: 10, textAlign: 'center' }}>{t('sessions.avgUptime')}</Text>
-            </Card>
-          </Row>
-        </FadeIn>
-
-        {/* Traffic summary bar */}
-        {stats.count > 0 ? (
-          <FadeIn delay={50}>
-            <Card style={{ gap: 8 }}>
-              <Row>
-                <Row style={{ gap: 6, justifyContent: 'flex-start' }}>
-                  <Ionicons name="arrow-down" size={14} color={theme.success} />
-                  <Mono style={{ color: theme.success, fontSize: 12, fontWeight: weight.bold }}>{fmtBytes(String(stats.totalIn))}</Mono>
-                </Row>
-                <Row style={{ gap: 6, justifyContent: 'flex-end' }}>
-                  <Ionicons name="arrow-up" size={14} color={theme.primary} />
-                  <Mono style={{ color: theme.primary, fontSize: 12, fontWeight: weight.bold }}>{fmtBytes(String(stats.totalOut))}</Mono>
-                </Row>
-              </Row>
-              <Row style={{ gap: 4 }}>
-                <View style={{ height: 6, borderRadius: 3, backgroundColor: theme.success, flex: stats.totalIn || 1 }} />
-                <View style={{ height: 6, borderRadius: 3, backgroundColor: theme.primary, flex: stats.totalOut || 1 }} />
-              </Row>
-              <Row>
-                <Text style={{ color: theme.textMuted, fontSize: 10 }}>{t('sessions.download')}</Text>
-                <Text style={{ color: theme.textMuted, fontSize: 10 }}>{t('sessions.upload')}</Text>
-              </Row>
-            </Card>
-          </FadeIn>
-        ) : null}
-
-        {/* Search + Sort */}
-        <FadeIn delay={80}>
-          <View style={{ gap: space.sm }}>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                backgroundColor: theme.surface,
-                borderRadius: 12,
-                paddingHorizontal: 12,
-              }}
-            >
-              <Ionicons name="search" size={16} color={theme.textMuted} />
-              <TextInput
-                value={search}
-                onChangeText={setSearch}
-                placeholder={t('sessions.searchPlaceholder')}
-                placeholderTextColor={theme.textMuted}
-                style={{ flex: 1, color: theme.text, paddingVertical: 11, fontSize: 12 }}
-              />
-              {search ? (
-                <Press onPress={() => setSearch('')} accessibilityLabel={t('common.close')}>
-                  <Ionicons name="close-circle" size={16} color={theme.textMuted} />
-                </Press>
-              ) : null}
-            </View>
-            <Row style={{ gap: 6 }}>
-              {SORT_OPTIONS.map((opt) => {
-                const active = sortBy === opt.key;
-                return (
-                  <Press
-                    key={opt.key}
-                    onPress={() => setSortBy(opt.key)}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 4,
-                      paddingVertical: 6,
-                      paddingHorizontal: 10,
-                      borderRadius: 8,
-                      backgroundColor: active ? theme.primary : theme.surface,
-                    }}
-                  >
-                    <Ionicons name={opt.icon} size={12} color={active ? theme.primaryText : theme.textMuted} />
-                    <Text style={{ color: active ? theme.primaryText : theme.textMuted, fontSize: 11, fontWeight: '600' }}>{opt.label}</Text>
-                  </Press>
-                );
-              })}
-              <View style={{ flex: 1 }} />
-              <Press
-                accessibilityLabel={t('common.refresh')}
-                onPress={() => qc.invalidateQueries({ queryKey: ['sessions', routerId] })}
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  backgroundColor: theme.surface,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Ionicons name="refresh" size={16} color={theme.text} />
-              </Press>
-            </Row>
-          </View>
-        </FadeIn>
-
+      <ScrollView contentContainerStyle={{ gap: space.md, padding: space.lg, paddingBottom: navHeight }}>
         {error ? <Banner tone="danger">{error}</Banner> : null}
         {remoteMode && sessionsError && lanBlockMessageKey(lanState) ? (
           <Banner tone="warning">{t(lanBlockMessageKey(lanState) as string)}</Banner>
@@ -387,115 +204,106 @@ export default function SessionsScreen() {
           <Banner tone="warning">{extractErrorMessage(sessionsErrorObj)}</Banner>
         ) : null}
         {unreliableEmpty ? <Banner tone="warning">{t('sessions.unreliableWarning')}</Banner> : null}
-        {remoteMode && sessionsAgeSec !== null ? (
-          <Text style={{ color: theme.textMuted, fontSize: 11, textAlign: 'center' }}>
-            {t('routerDetail.updatedAgo', { s: sessionsAgeSec })}
-          </Text>
+        {remoteMode && live.data?.stale && !sessionsUnknown ? (
+          <Banner tone="warning">{t('routerDetail.dataNotRefreshed')}</Banner>
         ) : null}
-        {remoteMode && live.data?.stale && !sessionsUnknown ? <Banner tone="warning">{t('routerDetail.dataNotRefreshed')}</Banner> : null}
+
+        {sessionsLoading || sessionsUnknown || !sessions.length ? null : (
+          <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+            {`${t('sessions.online', { count: stats.count })} · ${fmtBytes(stats.totalTraffic)}`}
+          </Text>
+        )}
+
+        {/* Recherche et tri : seulement quand la liste devient trop longue pour l'œil. */}
+        {sessions.length > SEARCH_FROM ? (
+          <View style={{ gap: space.sm }}>
+            <Row
+              style={{
+                gap: space.sm,
+                backgroundColor: theme.surface,
+                borderRadius: radius.md,
+                paddingHorizontal: space.md,
+              }}
+            >
+              <Ionicons name="search" size={icon.sm} color={theme.textMuted} />
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder={t('sessions.searchPlaceholder')}
+                placeholderTextColor={theme.textMuted}
+                style={{ flex: 1, color: theme.text, paddingVertical: space.md, fontSize: type.body }}
+              />
+              {search ? (
+                <Press onPress={() => setSearch('')} accessibilityLabel={t('common.close')}>
+                  <View style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+                    <Ionicons name="close-circle" size={icon.sm} color={theme.textMuted} />
+                  </View>
+                </Press>
+              ) : null}
+            </Row>
+            <Row style={{ gap: space.sm, justifyContent: 'flex-start' }}>
+              {SORT_OPTIONS.map((opt) => {
+                const active = sortBy === opt.key;
+                return (
+                  <Press key={opt.key} selected={active} accessibilityRole="button" onPress={() => setSortBy(opt.key)}>
+                    <View
+                      style={{
+                        minHeight: 36,
+                        justifyContent: 'center',
+                        paddingHorizontal: space.md,
+                        borderRadius: radius.sm,
+                        backgroundColor: active ? theme.primary : theme.surface,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: active ? theme.primaryText : theme.textMuted,
+                          fontSize: type.caption,
+                          fontWeight: weight.semibold,
+                        }}
+                      >
+                        {opt.label}
+                      </Text>
+                    </View>
+                  </Press>
+                );
+              })}
+            </Row>
+          </View>
+        ) : null}
 
         {/* Erreur sans aucune donnée : jamais « Aucune session active » en plus du bandeau d'erreur. */}
         {sessionsLoading || sessionsUnknown ? (
-          <Text style={{ color: theme.textMuted, fontSize: type.body, textAlign: 'center', paddingVertical: space.xl }}>{t('sessions.readingRouter')}</Text>
-        ) : sessionsError && !sessions.length ? null : !filtered.length ? (
-          <Empty icon="people-outline" text={t('sessions.noSession')} />
-        ) : (
-          <View style={{ gap: 10 }}>
-            {filtered.map((s: LiveSession, idx) => {
-              const totalBytes = parseBytes(s.bytesIn) + parseBytes(s.bytesOut);
-              return (
-                <FadeIn key={s.id} delay={idx * 30}>
-                  <View
-                    style={{
-                      backgroundColor: theme.surface,
-                      borderRadius: 14,
-                      padding: 14,
-                      gap: 10,
-                    }}
-                  >
-                    {/* Header: avatar + name + disconnect */}
-                    <Row>
-                      <Row style={{ gap: 10, flex: 1, justifyContent: 'flex-start' }}>
-                        <View>
-                          <View
-                            style={{
-                              width: 36,
-                              height: 36,
-                              borderRadius: 18,
-                              backgroundColor: withAlpha(theme.success, 0.13),
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Text style={{ color: theme.success, fontWeight: '700', fontSize: 12 }}>
-                              {(s.user ?? '??').substring(0, 2).toUpperCase()}
-                            </Text>
-                          </View>
-                          <PulseDot color={theme.success} />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ color: theme.text, fontWeight: '700', fontSize: 13 }} numberOfLines={1}>
-                            {s.user || '—'}
-                          </Text>
-                          <Mono style={{ color: theme.textMuted, fontSize: 10 }}>
-                            {s.ipAddress ?? '—'}
-                          </Mono>
-                        </View>
-                      </Row>
-                      <Row style={{ gap: 8 }}>
-                        {s.uptime ? (
-                          <View style={{ backgroundColor: withAlpha(theme.warning, 0.1), borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
-                            <Mono style={{ color: theme.warning, fontSize: 10, fontWeight: '700' }}>
-                              {fmtDurationHMS(parseRouterOsUptime(s.uptime))}
-                            </Mono>
-                          </View>
-                        ) : null}
-                        <Press
-                          accessibilityLabel={t('sessions.disconnect')}
-                          onPress={() => setConfirmTarget(s)}
-                          hitSlop={3}
-                          style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 10,
-                            backgroundColor: withAlpha(theme.danger, 0.09),
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Ionicons name="power" size={15} color={theme.danger} />
-                        </Press>
-                      </Row>
-                    </Row>
-
-                    {/* Data usage with progress bar */}
-                    <View style={{ gap: 6 }}>
-                      <Row>
-                        <Row style={{ gap: 4, justifyContent: 'flex-start' }}>
-                          <Ionicons name="arrow-down" size={12} color={theme.success} />
-                          <Mono style={{ color: theme.text, fontSize: 11, fontWeight: '600' }}>{fmtBytes(s.bytesIn)}</Mono>
-                        </Row>
-                        <Mono style={{ color: theme.textMuted, fontSize: 10 }}>{fmtBytes(String(totalBytes))}</Mono>
-                        <Row style={{ gap: 4, justifyContent: 'flex-end' }}>
-                          <Ionicons name="arrow-up" size={12} color={theme.primary} />
-                          <Mono style={{ color: theme.text, fontSize: 11, fontWeight: '600' }}>{fmtBytes(s.bytesOut)}</Mono>
-                        </Row>
-                      </Row>
-                      <DataBar value={totalBytes} max={maxTraffic} color={theme.primary} />
-                    </View>
-
-                    {/* MAC address footer */}
-                    {s.macAddress ? (
-                      <Mono style={{ color: theme.textMuted, fontSize: 9, letterSpacing: 0.5 }}>
-                        {s.macAddress}
-                      </Mono>
-                    ) : null}
-                  </View>
-                </FadeIn>
-              );
-            })}
+          <View style={{ gap: space.sm }}>
+            <Skeleton height={64} radius={radius.md} />
+            <Skeleton height={64} radius={radius.md} />
+            <Skeleton height={64} radius={radius.md} />
           </View>
+        ) : sessionsError && !sessions.length ? null : !filtered.length ? (
+          <Empty icon="people-outline" text={search ? t('sessions.noMatch') : t('sessions.noSession')} />
+        ) : (
+          <Card style={{ paddingVertical: 0 }}>
+            {filtered.map((s: LiveSession, idx) => (
+              <ClientRow
+                key={s.id}
+                session={s}
+                bytesIn={parseBytes(s.bytesIn)}
+                bytesOut={parseBytes(s.bytesOut)}
+                maxTraffic={maxTraffic}
+                open={openId === s.id}
+                onToggle={() => setOpenId(openId === s.id ? null : s.id)}
+                onDisconnect={() => setConfirmTarget(s)}
+                last={idx === filtered.length - 1}
+              />
+            ))}
+          </Card>
         )}
+
+        {remoteMode && sessionsAgeSec !== null ? (
+          <Text style={{ color: theme.textMuted, fontSize: type.caption, textAlign: 'center' }}>
+            {t('routerDetail.updatedAgo', { s: sessionsAgeSec })}
+          </Text>
+        ) : null}
       </ScrollView>
       <ConfirmDialog
         visible={confirmTarget != null}

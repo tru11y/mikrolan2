@@ -866,7 +866,7 @@
     "addressRequired": "Renseignez l'adresse du routeur"
   },
   "sessions": {
-    "title": "Utilisateurs actifs",
+    "title": "Clients connectés",
     "sessionCount_one": "{{count}} session en cours",
     "sessionCount_other": "{{count}} sessions en cours",
     "searchPlaceholder": "Rechercher nom, MAC, IP…",
@@ -886,7 +886,11 @@
     "terminateConfirmTitle": "Déconnecter cet utilisateur ?",
     "terminateConfirmTicket": "Ticket {{ticket}}",
     "terminateConfirmSince": "Connecté depuis {{duration}}",
-    "terminateConfirmBody": "Le ticket reste valide. Le client pourra se reconnecter avec le temps restant de son forfait."
+    "terminateConfirmBody": "Le ticket reste valide. Le client pourra se reconnecter avec le temps restant de son forfait.",
+    "online_one": "{{count}} en ligne",
+    "online_other": "{{count}} en ligne",
+    "rowHint": "Afficher la déconnexion",
+    "noMatch": "Aucun client ne correspond à cette recherche."
   },
   "forgotPassword": {
     "title": "Mot de passe oublié",
