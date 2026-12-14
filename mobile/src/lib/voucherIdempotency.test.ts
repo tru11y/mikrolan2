@@ -499,3 +499,36 @@ test('reconcileIntentions: libère la limite MAX_INTENTIONS', async () => {
   // La place est libérée : une nouvelle intention passe.
   assert.equal((await repo.ensureKeyFor({ routerId: 'r1', planId: 'p1', quantity: 99 })).kind, 'VALID');
 });
+
+const expiredEntry = (q: number) => {
+  const old = new Date(Date.now() - INTENTION_TTL_MS - 1000).toISOString();
+  const fp = intentionFingerprint({ routerId: 'r1', planId: 'p1', quantity: q });
+  return { fp, entry: { key: KEY_A, routerId: 'r1', planId: 'p1', quantity: q, createdAt: old } };
+};
+
+test('reconcileIntentions: purge une intention ORPHELINE expirée sans aucune trace serveur', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+  const { fp, entry } = expiredEntry(7);
+  storage.map.set(STORAGE_KEY, freshBundle([[fp, entry]]));
+  // Serveur : aucun lot pour ce routeur → push jamais abouti, aucun ticket créé.
+  const n = await reconcileIntentions(repo, 'r1', []);
+  assert.equal(n, 1);
+});
+
+test('reconcileIntentions: ne purge PAS une intention récente sans trace serveur (reprise encore possible)', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+  await repo.ensureKeyFor({ routerId: 'r1', planId: 'p1', quantity: 7 }); // fraîche
+  const n = await reconcileIntentions(repo, 'r1', []);
+  assert.equal(n, 0);
+});
+
+test('reconcileIntentions: ne purge PAS une intention expirée si un lot serveur in-flight correspond', async () => {
+  const storage = makeStorage();
+  const repo = createVoucherIdempotencyRepo(storage, uuidSeq(KEY_A));
+  const { fp, entry } = expiredEntry(7);
+  storage.map.set(STORAGE_KEY, freshBundle([[fp, entry]]));
+  const n = await reconcileIntentions(repo, 'r1', [batch({ id: 'bG', quantity: 7, status: 'GENERATING' })]);
+  assert.equal(n, 0);
+});
