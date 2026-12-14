@@ -30,8 +30,8 @@ export function PasswordSection() {
     e.preventDefault();
     setLocalError(null);
     setDone(false);
-    if (next.length < 8) {
-      setLocalError('Le nouveau mot de passe doit contenir au moins 8 caractères.');
+    if (next.length < 10) {
+      setLocalError('Le nouveau mot de passe doit contenir au moins 10 caractères.');
       return;
     }
     if (next !== confirm) {

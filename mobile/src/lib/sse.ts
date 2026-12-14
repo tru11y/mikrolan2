@@ -76,6 +76,10 @@ export function openSse(options: SseOptions): SseConnection {
 
   function scheduleReconnect() {
     if (closed) return;
+    // Une seule reconnexion en vol : RN peut émettre readystatechange(DONE)
+    // PUIS error pour la même coupure — sans ça, deux timers → deux XHR → le
+    // flux (toasts/vibrations/notifs) se dédoublait à chaque cycle hors-ligne.
+    if (retryTimer) clearTimeout(retryTimer);
     attempt += 1;
     options.onError?.(attempt);
     const delay = Math.min(BASE_RETRY_MS * 2 ** (attempt - 1), MAX_RETRY_MS);
@@ -94,6 +98,14 @@ export function openSse(options: SseOptions): SseConnection {
     xhr = request;
     let consumed = 0;
     let opened = false;
+    // Garde par requête : DONE et error ne doivent planifier qu'UNE reconnexion.
+    // Posée aussi avant un abort de recyclage (fermeture volontaire ≠ échec).
+    let settled = false;
+    const fail = () => {
+      if (settled) return;
+      settled = true;
+      scheduleReconnect();
+    };
 
     request.open('GET', url, true);
     request.setRequestHeader('Accept', 'text/event-stream');
@@ -130,6 +142,10 @@ export function openSse(options: SseOptions): SseConnection {
         // Recycle: responseText ne peut pas être libéré tant que le XHR est
         // ouvert. On ferme et on rouvre proprement pour relâcher la mémoire.
         if (text.length > RECYCLE_AFTER_BYTES) {
+          // Fermeture volontaire : le DONE synchrone de abort() ne doit pas être
+          // pris pour un échec (sinon reconnexion de recyclage + reconnexion
+          // d'échec en double).
+          settled = true;
           request.abort();
           xhr = null;
           // Petit délai pour ne pas boucler si le serveur renvoie un gros
@@ -140,12 +156,12 @@ export function openSse(options: SseOptions): SseConnection {
       }
 
       if (request.readyState === 4 /* DONE */) {
-        scheduleReconnect();
+        fail();
       }
     });
 
     request.addEventListener('error', () => {
-      if (!closed) scheduleReconnect();
+      if (!closed) fail();
     });
 
     request.send();

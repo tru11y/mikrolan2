@@ -45,6 +45,7 @@ const mockClient = {
 
 const mockSubscriptions = {
   activate: jest.fn(),
+  assertNotDowngrade: jest.fn(),
 };
 
 function buildService() {
@@ -70,6 +71,8 @@ function p2002(target = 'eventHash'): Prisma.PrismaClientKnownRequestError {
 beforeEach(() => {
   jest.clearAllMocks();
   mockConfig.get.mockImplementation((key: string) => CONFIG[key]);
+  mockSubscriptions.assertNotDowngrade.mockResolvedValue(undefined);
+  mockPrisma.paymentIntent.updateMany.mockResolvedValue({ count: 0 });
 });
 
 describe('SaspayService.createCheckout', () => {
@@ -175,6 +178,62 @@ describe('SaspayService.createCheckout', () => {
     expect(mockPrisma.paymentIntent.create).not.toHaveBeenCalled();
   });
 
+  it('ne ressert pas une session ouverte à un autre montant et annule les anciennes (regression audit-p1 checkout)', async () => {
+    mockPrisma.user.findFirst.mockResolvedValue({ email: 'a@b.c', name: 'Al' });
+    mockTiers.getByKeyOrThrow.mockResolvedValue(TIER);
+    mockPrisma.invoice.findFirst.mockResolvedValue({ id: 'inv-old', tenantId: 't-1', amount: 1000 });
+    mockPrisma.invoice.update.mockResolvedValue({ count: 1 });
+    mockPrisma.paymentIntent.findFirst.mockResolvedValue(null);
+    mockPrisma.paymentIntent.create.mockResolvedValue({ id: 'pi-new' });
+    mockClient.createCheckoutSession.mockResolvedValue({ id: 's', checkoutUrl: 'https://pay/new', expiresAt: null });
+    mockPrisma.paymentIntent.update.mockResolvedValue({ id: 'pi-new' });
+
+    const res = await buildService().createCheckout('t-1', 'u-1', dto);
+
+    expect(mockPrisma.paymentIntent.updateMany).toHaveBeenCalledWith({
+      where: {
+        invoiceId: 'inv-old',
+        status: PaymentIntentStatus.PENDING,
+        amountRequested: { not: res.amount },
+      },
+      data: { status: PaymentIntentStatus.CANCELLED },
+    });
+    expect(mockPrisma.paymentIntent.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ amountRequested: res.amount }) }),
+    );
+    expect(res.checkoutUrl).toBe('https://pay/new');
+  });
+
+  it('refuse un downgrade avant toute écriture (regression audit-p1 checkout)', async () => {
+    mockPrisma.user.findFirst.mockResolvedValue({ email: 'a@b.c', name: 'Al' });
+    mockTiers.getByKeyOrThrow.mockResolvedValue(TIER);
+    mockSubscriptions.assertNotDowngrade.mockRejectedValue(
+      new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.TIER_DOWNGRADE_NOT_ALLOWED, 'x'),
+    );
+
+    await expect(buildService().createCheckout('t-1', 'u-1', dto)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+    });
+    expect(mockPrisma.invoice.update).not.toHaveBeenCalled();
+    expect(mockPrisma.invoice.create).not.toHaveBeenCalled();
+  });
+
+  it('ignore les factures comptables sans formule (regression audit-p1 checkout)', async () => {
+    mockPrisma.user.findFirst.mockResolvedValue({ email: 'a@b.c', name: 'Al' });
+    mockTiers.getByKeyOrThrow.mockResolvedValue(TIER);
+    mockPrisma.invoice.findFirst.mockResolvedValue(null);
+    mockPrisma.invoice.create.mockResolvedValue({ id: 'inv-n' });
+    mockPrisma.paymentIntent.findFirst.mockResolvedValue({ id: 'pi', checkoutUrl: 'https://pay/x' });
+
+    await buildService().createCheckout('t-1', 'u-1', dto);
+
+    expect(mockPrisma.invoice.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { tenantId: 't-1', status: PaymentStatus.PENDING, tierId: { not: null } },
+      }),
+    );
+  });
+
   it('marks the intent FAILED and rethrows when the SasPay client errors', async () => {
     mockPrisma.user.findFirst.mockResolvedValue({ email: 'a@b.c', name: 'Al' });
     mockTiers.getByKeyOrThrow.mockResolvedValue(TIER);
@@ -277,6 +336,22 @@ describe('SaspayService.handleWebhookEvent', () => {
     const res = await svc.handleWebhookEvent(successEvent(), 'hash-4');
     expect(res).toEqual({ handled: true, reason: 'intent_not_found' });
     expect(mockSubscriptions.activate).not.toHaveBeenCalled();
+  });
+
+  beforeEach(() => {
+    mockPrisma.invoice.findFirst.mockResolvedValue({ amount: 5000 });
+  });
+
+  it('fail-closed si la facture a changé de prix depuis l’ouverture de la session (regression audit-p1 checkout)', async () => {
+    mockPrisma.webhookEventLog.create.mockResolvedValue({});
+    mockPrisma.paymentIntent.findFirst.mockResolvedValue(INTENT);
+    mockPrisma.invoice.findFirst.mockResolvedValue({ amount: 120000 });
+
+    const res = await buildService().handleWebhookEvent(successEvent(), 'hash-stale');
+
+    expect(res).toEqual({ handled: true, reason: 'amount_mismatch' });
+    expect(mockSubscriptions.activate).not.toHaveBeenCalled();
+    expect(mockPrisma.paymentIntent.update).not.toHaveBeenCalled();
   });
 
   it('activates atomically on transaction.success (pin reference → activate → activatedAt)', async () => {

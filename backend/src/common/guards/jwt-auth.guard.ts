@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -8,9 +9,12 @@ import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { UserRole } from '@prisma/client';
+import type Redis from 'ioredis';
+import { REDIS_CLIENT } from '../redis/redis.constants';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { setTenantContext, TenantContext } from '../context/tenant-context';
 import type { AppConfig } from '../../config/configuration';
+import { isUserAccessRevoked } from './access-revocation';
 
 interface AccessPayload {
   sub: string;
@@ -24,6 +28,7 @@ export class JwtAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly jwt: JwtService,
     private readonly config: ConfigService<AppConfig, true>,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -49,6 +54,12 @@ export class JwtAuthGuard implements CanActivate {
         algorithms: ['HS256'],
       });
     } catch {
+      throw new UnauthorizedException('Invalid or expired token');
+    }
+
+    // Compte supprimé : ses access tokens encore valides sont refusés tout de
+    // suite plutôt qu'à leur expiration (voir access-revocation.ts).
+    if (await isUserAccessRevoked(this.redis, payload.sub)) {
       throw new UnauthorizedException('Invalid or expired token');
     }
 

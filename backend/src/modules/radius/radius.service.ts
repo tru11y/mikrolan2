@@ -91,14 +91,11 @@ export class RadiusService {
     });
     if (peer) return { routerId: peer.routerId, tenantId: peer.tenantId };
 
-    const byLocal = await this.prisma.router.findMany({
-      where: { deletedAt: null, localAddress: { startsWith: nasIp } },
-      select: { id: true, tenantId: true, localAddress: true },
-    });
-    const exact = byLocal.filter((r) => (r.localAddress ?? '').split(':')[0] === nasIp);
-    if (exact.length === 1) return { routerId: exact[0].id, tenantId: exact[0].tenantId };
-
-    return null; // aucun match (ou ambigu) → fail-closed
+    // Pas de repli sur `Router.localAddress` (saisi librement par les tenants) :
+    // FreeRADIUS n'écoute que sur l'IP wg-mgmt, clients.conf ne contient que des
+    // wgIp et chaque peer WG est limité à son /32. Une IP source authentifiée
+    // sans RemotePeer est donc un état périmé → fail-closed.
+    return null;
   }
 
   /** Ouvre un contexte tenant système (OWNER) autour d'un traitement scopé. */
