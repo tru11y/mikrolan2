@@ -2,36 +2,75 @@
 
 ## Ce qui tourne réellement en production
 
-Chaque nuit à 03:00 UTC, `/etc/cron.d/mikrolan-backup` lance
-`sudo -n /usr/local/sbin/mikrolan-postgres-backup` (règle sudoers fixe, sans argument).
+Chaque nuit à 03:00 UTC, le timer systemd **`mikrolan-postgres-backup.timer`** lance
+`/usr/local/sbin/mikrolan-postgres-backup` (service oneshot `User=root`, sans argument).
 Ce script root est la version installée de **`mikrolan-postgres-backup.sh`** (ce dossier).
 
 Il fait, dans l'ordre :
 
-1. `pg_dump` du conteneur `mikrolan2-pg`, compressé, écrit en `.partial` ;
-2. refuse un dump vide ou sans l'en-tête `PostgreSQL database dump`
+1. refuse de démarrer si le fichier de destinataires age `/etc/mikrolan/backup-age.recipients`
+   est absent ou vide (on ne produit jamais une sauvegarde qu'on ne saurait pas chiffrer) ;
+2. `pg_dump` du conteneur `mikrolan2-pg`, compressé, écrit en `.plain` (clair, transitoire) ;
+3. refuse un dump vide ou sans l'en-tête `PostgreSQL database dump`
    (un `gzip` d'entrée vide fait ~20 octets : tester la taille ne suffit pas) ;
-3. renomme en `/opt/mikrolan2/backups/mikrolan-AAAAMMJJ-HHMMSS.sql.gz` (640, `mikrolan`) ;
-4. purge les dumps locaux de plus de 14 jours ;
-5. **copie vers `s3://mikrolan-backups`** et **vérifie** que le fichier y est avec la même taille.
+4. **chiffre** le dump avec `age` vers la/les clé(s) publique(s) du fichier de destinataires,
+   puis supprime immédiatement le clair ;
+5. renomme en `/opt/mikrolan2/backups/mikrolan-AAAAMMJJ-HHMMSS.sql.gz.age` (640, `mikrolan`) ;
+6. purge les dumps locaux (`.sql.gz` et `.sql.gz.age`) de plus de 14 jours ;
+7. **copie vers `s3://mikrolan-backups`** et **vérifie** que le fichier y est avec la même taille.
+
+Chiffrement au repos : la clé **privée** age reste **hors du VPS** — une compromission du
+serveur ne donne donc pas accès aux sauvegardes (ni locales, ni S3). Voir « Clé de
+chiffrement age » plus bas.
 
 Journal : `/var/log/mikrolan-backup.log`. Chaque nuit, la dernière ligne doit finir par
-`s3=OK`. `s3=FAIL` (et une ligne `S3 FAIL`) signale une copie hors site manquante : la
-sauvegarde locale reste valide, mais la copie hors site est à réparer.
+`s3=OK`. Un échec de copie hors site journalise `S3 FAIL` **et fait sortir le script en
+code non nul** → systemd déclenche `OnFailure=mikrolan-backup-alert@` (la sauvegarde locale
+chiffrée reste valide, mais la copie hors site est à réparer). Même alerte si `pg_dump` ou le
+chiffrement échoue.
 
 > `pg_backup.sh` (ancien script, avec cron utilisateur) n'est **plus utilisé** ; il est
-> conservé pour mémoire.
+> conservé pour mémoire. L'ancien `/etc/cron.d/mikrolan-backup` est remplacé par le timer
+> systemd ci-dessous : **le supprimer** lors de la migration pour éviter un double run.
+
+## Clé de chiffrement age (action manuelle, root — à faire AVANT le premier run)
+
+Générer la paire **hors du VPS** (poste de confiance) et n'y déposer que la clé **publique** :
+
+```bash
+# sur un poste de confiance, PAS le VPS
+age-keygen -o mikrolan-backup-age.key          # garder ce fichier en lieu sûr, hors VPS
+grep 'public key' mikrolan-backup-age.key       # -> age1... (destinataire)
+
+# sur le VPS : déposer la/les clé(s) publique(s), une par ligne, root-only
+sudo install -D -m 600 -o root -g root /dev/stdin /etc/mikrolan/backup-age.recipients <<'EOF'
+age1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+EOF
+```
+
+Restauration : le `.sql.gz.age` se déchiffre avec la clé privée (`age -d -i mikrolan-backup-age.key`).
+Sans elle, aucune sauvegarde n'est lisible — **ne pas la perdre**.
 
 ## Installer ou mettre à jour le script sur le VPS (action manuelle, root)
 
-Le dépôt ne déploie pas ce fichier : le CI ne touche pas `/usr/local/sbin`.
+Le dépôt ne déploie pas ces fichiers : le CI ne touche pas `/usr/local/sbin` ni systemd.
+Prérequis : `age` installé (`apt-get install -y age`).
 
 ```bash
 # depuis une copie à jour du dépôt, sur le VPS
 sudo install -o root -g root -m 0750 backend/deploy/backup/mikrolan-postgres-backup.sh \
   /usr/local/sbin/mikrolan-postgres-backup
-sudo /usr/local/sbin/mikrolan-postgres-backup     # essai immédiat
-sudo tail -3 /var/log/mikrolan-backup.log          # doit finir par s3=OK
+
+# timer + service systemd (remplacent le cron) + template d'alerte OnFailure
+sudo install -D -m 644 systemd/mikrolan-postgres-backup.service /etc/systemd/system/mikrolan-postgres-backup.service
+sudo install -D -m 644 systemd/mikrolan-postgres-backup.timer   /etc/systemd/system/mikrolan-postgres-backup.timer
+sudo install -D -m 644 'systemd/mikrolan-backup-alert@.service' '/etc/systemd/system/mikrolan-backup-alert@.service'
+sudo rm -f /etc/cron.d/mikrolan-backup          # retirer l'ancien déclencheur cron
+sudo systemctl daemon-reload
+sudo systemctl enable --now mikrolan-postgres-backup.timer
+
+sudo systemctl start mikrolan-postgres-backup.service   # essai immédiat
+sudo tail -3 /var/log/mikrolan-backup.log               # doit finir par s3=OK
 ```
 
 Identifiants S3 : profil `backup` de `/home/ubuntu/.aws/` (lu par root). L'utilisateur IAM
@@ -52,7 +91,9 @@ aws s3api put-bucket-lifecycle-configuration --bucket mikrolan-backups \
 `restore-test.sh` rejoue un dump dans un PostgreSQL **jetable** (jamais la production) :
 
 ```bash
-./backend/deploy/backup/restore-test.sh /chemin/mikrolan-AAAAMMJJ-HHMMSS.sql.gz
+# le dump nightly est chiffré : le déchiffrer d'abord (clé privée age, hors VPS)
+age -d -i mikrolan-backup-age.key mikrolan-AAAAMMJJ-HHMMSS.sql.gz.age > /tmp/dump.sql.gz
+./backend/deploy/backup/restore-test.sh /tmp/dump.sql.gz
 # → Restauration OK : N tables, ~M lignes
 ```
 
@@ -66,8 +107,9 @@ Le dump contient des données personnelles : le tester sur un poste de confiance
 ```bash
 sudo systemctl stop mikrolan-api
 # depuis S3 si le disque est perdu :
-aws s3 cp --profile backup s3://mikrolan-backups/mikrolan-<horodatage>.sql.gz /tmp/
-gunzip -c /tmp/mikrolan-<horodatage>.sql.gz | \
+aws s3 cp --profile backup s3://mikrolan-backups/mikrolan-<horodatage>.sql.gz.age /tmp/
+# déchiffrer avec la clé PRIVÉE age (conservée hors VPS), puis décompresser :
+age -d -i mikrolan-backup-age.key /tmp/mikrolan-<horodatage>.sql.gz.age | gunzip -c | \
   sudo docker exec -i mikrolan2-pg psql -U mikrolan -d mikrolan -h 127.0.0.1 -p 5544
 sudo systemctl start mikrolan-api
 ```
@@ -89,6 +131,8 @@ sudo install -D -m 755 restore-test.sh /usr/local/lib/mikrolan-backup/restore-te
 sudo install -D -m 755 mikrolan-restore-verify.sh /usr/local/lib/mikrolan-backup/mikrolan-restore-verify.sh
 sudo install -D -m 644 systemd/mikrolan-restore-verify.service /etc/systemd/system/mikrolan-restore-verify.service
 sudo install -D -m 644 systemd/mikrolan-restore-verify.timer   /etc/systemd/system/mikrolan-restore-verify.timer
+# L'échec de la vérification remonte désormais via OnFailure (template réutilisé) :
+sudo install -D -m 644 'systemd/mikrolan-backup-alert@.service' '/etc/systemd/system/mikrolan-backup-alert@.service'
 sudo systemctl daemon-reload
 sudo systemctl enable --now mikrolan-restore-verify.timer
 # Vérifier : échéance planifiée + premier run manuel
