@@ -3,7 +3,7 @@
     "name": "MikroLan",
     "slug": "mikrolan",
     "scheme": "mikrolan",
-    "version": "1.2.22",
+    "version": "1.2.25",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
