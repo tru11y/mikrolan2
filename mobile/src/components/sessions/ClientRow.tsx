@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import type { LiveSession } from '@/src/lib/api';
@@ -16,6 +18,35 @@ function fmtBytes(v: string | number): string {
 }
 
 export { fmtBytes };
+
+/** Une valeur technique entière, copiable d'une touche. */
+function CopyLine({ label, value }: { label: string; value: string }) {
+  const theme = useTheme();
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    await Clipboard.setStringAsync(value);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <Press accessibilityRole="button" accessibilityLabel={t('sessions.copyValue', { label })} onPress={copy}>
+      <Row style={{ minHeight: 44, gap: space.md }}>
+        <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{label}</Text>
+        <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-end' }}>
+          <Mono style={{ color: theme.text, fontSize: type.caption }}>{value}</Mono>
+        </View>
+        <Ionicons
+          name={copied ? 'checkmark' : 'copy-outline'}
+          size={icon.sm}
+          color={copied ? theme.success : theme.textMuted}
+        />
+      </Row>
+    </Press>
+  );
+}
 
 /**
  * Un client connecté. La déconnexion n'apparaît qu'au dépliement : c'est un
@@ -46,7 +77,9 @@ export function ClientRow({
   const share = maxTraffic > 0 ? Math.min((total / maxTraffic) * 100, 100) : 0;
   const name = session.user || '—';
   const initials = (session.user ?? '??').substring(0, 2).toUpperCase();
-  const address = [session.ipAddress, session.macAddress].filter(Boolean).join(' · ');
+  // Repliée, la ligne ne montre que l'IP : une MAC tronquée n'apprend rien.
+  // L'adresse complète et copiable est dans le détail.
+  const address = session.ipAddress ?? '';
 
   return (
     <View
@@ -116,7 +149,10 @@ export function ClientRow({
       </Press>
 
       {open ? (
-        <View style={{ marginTop: space.md }}>
+        <View style={{ marginTop: space.sm, gap: space.sm }}>
+          {session.user ? <CopyLine label={t('sessions.ticketLabel')} value={session.user} /> : null}
+          {session.ipAddress ? <CopyLine label={t('sessions.ipLabel')} value={session.ipAddress} /> : null}
+          {session.macAddress ? <CopyLine label={t('sessions.macLabel')} value={session.macAddress} /> : null}
           <Button title={t('sessions.disconnect')} variant="danger" onPress={onDisconnect} />
         </View>
       ) : null}

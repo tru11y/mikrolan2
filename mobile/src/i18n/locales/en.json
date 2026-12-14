@@ -889,8 +889,12 @@
     "terminateConfirmBody": "The ticket stays valid. The client can reconnect with the remaining time on their plan.",
     "online_one": "{{count}} online",
     "online_other": "{{count}} online",
-    "rowHint": "Show the disconnect action",
-    "noMatch": "No client matches this search."
+    "rowHint": "Show details and disconnect",
+    "noMatch": "No client matches this search.",
+    "ticketLabel": "Ticket",
+    "ipLabel": "IP address",
+    "macLabel": "MAC address",
+    "copyValue": "Copy {{label}}"
   },
   "forgotPassword": {
     "title": "Forgot password",

@@ -889,8 +889,12 @@
     "terminateConfirmBody": "Le ticket reste valide. Le client pourra se reconnecter avec le temps restant de son forfait.",
     "online_one": "{{count}} en ligne",
     "online_other": "{{count}} en ligne",
-    "rowHint": "Afficher la déconnexion",
-    "noMatch": "Aucun client ne correspond à cette recherche."
+    "rowHint": "Afficher le détail et la déconnexion",
+    "noMatch": "Aucun client ne correspond à cette recherche.",
+    "ticketLabel": "Ticket",
+    "ipLabel": "Adresse IP",
+    "macLabel": "Adresse MAC",
+    "copyValue": "Copier {{label}}"
   },
   "forgotPassword": {
     "title": "Mot de passe oublié",
