@@ -1751,5 +1751,16 @@
     "ready": "tickets ready",
     "quota": "{{count}} of {{limit}} routers in your plan",
     "quotaFull": "Plan limit reached ({{limit}} routers)"
+  },
+  "sell": {
+    "readyTotal_one": "{{n}} ticket ready",
+    "readyTotal_other": "{{n}} tickets ready",
+    "ready_one": "{{n}} ticket ready",
+    "ready_other": "{{n}} tickets ready",
+    "outOfStock": "Out of stock",
+    "stockUnknown": "Stock unavailable",
+    "create": "Create tickets",
+    "viewBatches": "View batches",
+    "viewBatchesFor": "View batches for {{name}}"
   }
 }
