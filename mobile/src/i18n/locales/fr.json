@@ -1751,5 +1751,16 @@
     "ready": "tickets prêts",
     "quota": "{{count}} routeurs sur {{limit}} dans votre formule",
     "quotaFull": "Limite de votre formule atteinte ({{limit}} routeurs)"
+  },
+  "sell": {
+    "readyTotal_one": "{{n}} ticket prêt",
+    "readyTotal_other": "{{n}} tickets prêts",
+    "ready_one": "{{n}} ticket prêt",
+    "ready_other": "{{n}} tickets prêts",
+    "outOfStock": "Stock épuisé",
+    "stockUnknown": "Stock indisponible",
+    "create": "Créer des tickets",
+    "viewBatches": "Voir les lots",
+    "viewBatchesFor": "Voir les lots de {{name}}"
   }
 }
