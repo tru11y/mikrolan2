@@ -7,9 +7,11 @@ import {
   createVoucherIdempotencyRepo,
   isBlockingServerError,
   parseRetryAfterSeconds,
+  reconcileIntentions,
+  type BlockAcknowledgement,
   type KeyValueStorage,
 } from '@/src/lib/voucherIdempotency';
-import { ScrollView, Share, Text, TextInput, View } from 'react-native';
+import { Alert, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -117,6 +119,7 @@ function BatchResult({
   onShare,
   onNewBatch,
   onOpenFiles,
+  onUnblock,
   printBusy,
   printDirectBusy,
 }: {
@@ -139,6 +142,7 @@ function BatchResult({
   onPrintDirect: () => void;
   onShare: () => void;
   onNewBatch: () => void;
+  onUnblock?: () => void;
   printBusy: boolean;
   printDirectBusy: boolean;
 }) {
@@ -205,6 +209,9 @@ function BatchResult({
         <View style={{ gap: 8 }}>
           <Button title={t('tickets.viewFiles')} onPress={onOpenFiles} />
           <Button title={t('common.close')} variant="ghost" onPress={onNewBatch} />
+          {onUnblock ? (
+            <Button title={t('tickets.unblockAfterCheck')} variant="ghost" onPress={onUnblock} />
+          ) : null}
         </View>
       ) : (
         <>
@@ -273,6 +280,8 @@ export default function GenerateVouchersScreen() {
   // (VOUCHER_REPLAY_SNAPSHOT_MISSING). Aucune nouvelle clé ne doit être
   // générée tant que l'utilisateur n'a pas explicitement acquitté l'état.
   const [replayBlocked, setReplayBlocked] = useState(false);
+  // Ce qu'un acquittement explicite libérera (voir `confirmUnblock`).
+  const blockAck = useRef<BlockAcknowledgement | null>(null);
 
   // Dépôt d'intention idempotence : construit une seule fois par montage de
   // l'écran. AsyncStorage pour persister l'intention entre fermetures d'app ;
@@ -409,11 +418,40 @@ export default function GenerateVouchersScreen() {
     // console.log spécifique ajouté).
     let idempotencyKey: string;
     try {
-      const ensured = await idempotencyRepo.ensureKeyFor({ routerId, planId, quantity });
+      let ensured = await idempotencyRepo.ensureKeyFor({ routerId, planId, quantity });
+      // Limite atteinte : des intentions locales peuvent être « fantômes » — leur
+      // lot a abouti côté serveur (COMPLETED) mais l'app a vu un timeout et ne les
+      // a jamais purgées. On réconcilie avec l'état serveur, puis on retente UNE
+      // fois. Best-effort : une panne réseau ici laisse le blocage inchangé.
+      if (ensured.kind === 'LIMIT_REACHED') {
+        try {
+          // MAX_INTENTIONS est GLOBAL (un seul bundle pour tous les routeurs).
+          // Des intentions fantômes posées sur d'AUTRES routeurs saturent donc
+          // aussi le routeur courant. On réconcilie tous les routeurs présents
+          // dans le bundle, pas seulement le courant, sinon un routeur sans
+          // fantôme reste bloqué à vie.
+          const snapshot = await idempotencyRepo.inspect();
+          const routerIds =
+            snapshot.kind === 'LOADED'
+              ? [...new Set(Object.values(snapshot.intentions).map((i) => i.routerId))]
+              : [routerId];
+          let cleared = 0;
+          for (const rid of routerIds) {
+            const batches = await api.routers.listBatches(rid).catch(() => null);
+            if (batches) cleared += await reconcileIntentions(idempotencyRepo, rid, batches);
+          }
+          if (cleared > 0) {
+            ensured = await idempotencyRepo.ensureKeyFor({ routerId, planId, quantity });
+          }
+        } catch (e) {
+          reportSilent('generate-vouchers.idempotency.reconcile', e, { routerId });
+        }
+      }
       if (ensured.kind === 'EXPIRED') {
         // Intention locale expirée : on NE rotate PAS. L'utilisateur doit
         // vérifier le lot précédent dans Fichiers ou acquitter.
         setReplayBlocked(true);
+        blockAck.current = { kind: 'KEY', key: ensured.intention.key };
         setLastOutcome('FAILED');
         setLastTotal(0);
         setLastPushed(0);
@@ -423,6 +461,7 @@ export default function GenerateVouchersScreen() {
       }
       if (ensured.kind === 'CORRUPTED' || ensured.kind === 'UNSUPPORTED_VERSION') {
         setReplayBlocked(true);
+        blockAck.current = { kind: 'CORRUPTED' };
         setLastOutcome('FAILED');
         setLastTotal(0);
         setLastPushed(0);
@@ -432,6 +471,7 @@ export default function GenerateVouchersScreen() {
       }
       if (ensured.kind === 'LIMIT_REACHED') {
         setReplayBlocked(true);
+        blockAck.current = { kind: 'LIMIT' };
         setLastOutcome('FAILED');
         setLastTotal(0);
         setLastPushed(0);
@@ -472,6 +512,7 @@ export default function GenerateVouchersScreen() {
       // tant que l'utilisateur n'a pas changé d'intention OU acquitté.
       if (isBlockingServerError(described.errorCode)) {
         setReplayBlocked(true);
+        blockAck.current = { kind: 'KEY', key: idempotencyKey };
         setLastOutcome('FAILED');
         setLastUncertain(false);
         setLastTotal(0);
@@ -650,6 +691,30 @@ export default function GenerateVouchersScreen() {
     setLastUncertain(false);
     setShowTickets(false);
     setReplayBlocked(false);
+    blockAck.current = null;
+  }
+
+  // Seule sortie d'un blocage anti-doublons : l'utilisateur confirme avoir
+  // vérifié ses lots dans Fichiers. Jamais automatique (risque de lot en double).
+  function confirmUnblock() {
+    const ack = blockAck.current;
+    if (!ack) return;
+    Alert.alert(t('tickets.unblockTitle'), t('tickets.unblockMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('common.confirm'),
+        style: 'destructive',
+        onPress: () => {
+          idempotencyRepo
+            .acknowledgeBlock(ack)
+            .then(() => {
+              blockAck.current = null;
+              newBatch();
+            })
+            .catch((e) => reportSilent('generate-vouchers.idempotency.ack', e, { routerId }));
+        },
+      },
+    ]);
   }
 
   async function shareCodes(codes: VoucherItem[]) {
@@ -714,6 +779,7 @@ export default function GenerateVouchersScreen() {
               onPrintDirect={() => justGenerated && selectedPlan && printDirect(justGenerated, selectedPlan)}
               onShare={() => justGenerated && shareCodes(justGenerated)}
               onNewBatch={newBatch}
+              onUnblock={replayBlocked ? confirmUnblock : undefined}
               printBusy={printBusy}
               printDirectBusy={printDirectBusy}
             />

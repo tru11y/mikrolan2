@@ -1,5 +1,5 @@
 ﻿export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FlatList, ScrollView, Share, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -118,9 +118,13 @@ export default function FichiersScreen() {
   const [batchPreview, setBatchPreview] = useState<BatchDeletionPreview | null>(null);
   const [batchPreviewLoading, setBatchPreviewLoading] = useState(false);
   const [batchPreviewError, setBatchPreviewError] = useState<string | null>(null);
+  // Garde anti-réponse périmée : si l'opérateur change de lot avant la fin du
+  // preview, on ignore la réponse du lot précédent.
+  const previewReqRef = useRef<string | null>(null);
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const [cleanupPreview, setCleanupPreview] = useState<Omit<BatchDeletionPreview, 'batchId'> | null>(null);
   const [cleanupPreviewLoading, setCleanupPreviewLoading] = useState(false);
+  const [cleanupPreviewError, setCleanupPreviewError] = useState<string | null>(null);
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [deleteResult, setDeleteResult] = useState<BulkDeletionResult | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -245,14 +249,17 @@ export default function FichiersScreen() {
     setBatchPreview(null);
     setBatchPreviewError(null);
     setBatchPreviewLoading(true);
+    previewReqRef.current = b.id;
     try {
       const preview = await api.routers.previewBatchDeletion(routerId, b.id);
+      if (previewReqRef.current !== b.id) return; // réponse périmée : lot courant a changé
       setBatchPreview(preview);
     } catch (e) {
+      if (previewReqRef.current !== b.id) return;
       reportSilent('fichiers.preview-batch', e, { routerId, batchId: b.id });
       setBatchPreviewError(extractErrorMessage(e));
     } finally {
-      setBatchPreviewLoading(false);
+      if (previewReqRef.current === b.id) setBatchPreviewLoading(false);
     }
   }
 
@@ -278,12 +285,14 @@ export default function FichiersScreen() {
   async function openCleanup() {
     setConfirmCleanup(true);
     setCleanupPreview(null);
+    setCleanupPreviewError(null);
     setCleanupPreviewLoading(true);
     try {
       const preview = await api.routers.previewCleanup(routerId);
       setCleanupPreview(preview);
     } catch (e) {
       reportSilent('fichiers.preview-cleanup', e, { routerId });
+      setCleanupPreviewError(extractErrorMessage(e));
     } finally {
       setCleanupPreviewLoading(false);
     }
@@ -724,9 +733,13 @@ ${batchPreviewError}`
         icon="sparkles-outline"
         title={t('fichiers.cleanupConfirmTitle')}
         message={
-          cleanupPreviewLoading || !cleanupPreview
+          cleanupPreviewLoading
             ? t('fichiers.cleanupAnalyzing')
-            : buildDeletionMessage(t, 'fichiers.cleanupMessageEligible', cleanupPreview)
+            : cleanupPreviewError
+              ? `${t('fichiers.cleanupPreviewError')}\n${cleanupPreviewError}`
+              : cleanupPreview
+                ? buildDeletionMessage(t, 'fichiers.cleanupMessageEligible', cleanupPreview)
+                : t('fichiers.cleanupAnalyzing')
         }
         confirmLabel={
           cleanupPreview
@@ -736,10 +749,13 @@ ${batchPreviewError}`
         tone="danger"
         busy={cleanupBusy || cleanupPreviewLoading}
         focusCancel
-        onConfirm={cleanupConfirmed}
+        onConfirm={() => {
+          if (cleanupPreview) void cleanupConfirmed();
+        }}
         onCancel={() => {
           setConfirmCleanup(false);
           setCleanupPreview(null);
+          setCleanupPreviewError(null);
         }}
       />
     </View>

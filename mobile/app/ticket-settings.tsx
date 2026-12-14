@@ -1,5 +1,5 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { useLocalSearchParams } from 'expo-router';
@@ -52,10 +52,13 @@ export default function TicketSettingsScreen() {
   );
   const [previewHtml, setPreviewHtml] = useState('');
 
+  const initedRouterRef = useRef<string | null>(null);
   useEffect(() => {
-    if (routerQuery.data?.ticketTemplate)
-      setTpl(resolveTicketTemplate(routerQuery.data.ticketTemplate));
-  }, [routerQuery.data]);
+    if (!routerQuery.data) return;
+    if (initedRouterRef.current === routerId) return; // déjà initialisé pour ce routeur
+    initedRouterRef.current = routerId;
+    setTpl(resolveTicketTemplate(routerQuery.data.ticketTemplate ?? null));
+  }, [routerQuery.data, routerId]);
 
   // Aperçu en direct : le rendu exact que produira l'impression (même
   // constructeur HTML que ticketsPdf.ts), pas une maquette approximative —

@@ -245,7 +245,7 @@ function ResetModal({ verifier, onClose }: { verifier: VerifierItem; onClose: ()
 
 export default function AdminVerificateursPage() {
   return (
-    <AdminGuard roles={['ADMIN', 'SUPER_ADMIN']}>
+    <AdminGuard roles={['OWNER', 'ADMIN', 'SUPER_ADMIN']}>
       <VerificateursInner />
     </AdminGuard>
   );

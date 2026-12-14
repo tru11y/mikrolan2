@@ -137,6 +137,12 @@ export type EnsureKeyResult =
   | { kind: 'UNSUPPORTED_VERSION'; version: unknown }
   | { kind: 'LIMIT_REACHED'; count: number };
 
+/** Ce que l'utilisateur acquitte après avoir vérifié ses lots dans Fichiers. */
+export type BlockAcknowledgement =
+  | { kind: 'KEY'; key: string }
+  | { kind: 'LIMIT' }
+  | { kind: 'CORRUPTED' };
+
 export interface VoucherIdempotencyRepo {
   /** État brut sans ajout d'intention (lecture seule). */
   inspect(now?: Date): Promise<LoadedState>;
@@ -168,6 +174,12 @@ export interface VoucherIdempotencyRepo {
    * l'interface et occuperaient à vie des places de MAX_INTENTIONS.
    */
   forgetRouter(routerId: string): Promise<void>;
+  /**
+   * Résolution humaine d'un blocage (seule sortie prévue, jamais automatique) :
+   * KEY → retire l'intention bloquée ; LIMIT → libère la plus ancienne ;
+   * CORRUPTED → repart d'un stockage vide.
+   */
+  acknowledgeBlock(ack: BlockAcknowledgement): Promise<void>;
 }
 
 function emptyBundle(): { version: number; intentions: Record<string, StoredIntention>; recentOrder: string[] } {
@@ -319,6 +331,23 @@ export function createVoucherIdempotencyRepo(
       }
     },
 
+    async acknowledgeBlock(ack) {
+      if (ack.kind === 'CORRUPTED') {
+        await storage.removeItem(STORAGE_KEY);
+        return;
+      }
+      if (ack.kind === 'KEY') {
+        await this.forceClear(ack.key);
+        return;
+      }
+      const state = await load();
+      if (state.kind !== 'LOADED') return;
+      // recentOrder est MRU : la plus ancienne intention est en dernier.
+      const oldest = state.recentOrder[state.recentOrder.length - 1];
+      const intention = oldest ? state.intentions[oldest] : undefined;
+      if (intention) await this.forceClear(intention.key);
+    },
+
     async forgetRouter(routerId) {
       const state = await load();
       if (state.kind !== 'LOADED') return;
@@ -366,4 +395,84 @@ export function parseRetryAfterSeconds(raw: string | null | undefined): number {
   }
   if (n > RETRY_AFTER_MAX_S) return RETRY_AFTER_MAX_S;
   return n;
+}
+
+/**
+ * Un lot serveur dans l'un de ces statuts a réellement produit des tickets (ou en
+ * a produit une partie) : l'intention locale correspondante est résolue côté
+ * serveur et ne doit plus occuper une place de MAX_INTENTIONS.
+ */
+const SERVER_TERMINAL_SUCCESS = new Set(['COMPLETED', 'PARTIAL_SUCCESS']);
+
+/** Forme minimale d'un lot serveur nécessaire à la réconciliation. */
+export interface ReconcilableBatch {
+  id: string;
+  routerId: string;
+  planId: string;
+  quantity: number;
+  status: string;
+}
+
+/**
+ * Réconcilie les intentions locales d'un routeur avec l'état réel du serveur.
+ *
+ * Bug corrigé : pendant une coupure tunnel, un push peut aboutir côté serveur
+ * (lot COMPLETED) alors que l'app, elle, a vu un timeout — elle n'a donc jamais
+ * purgé l'intention. Ces intentions « fantômes » s'accumulent et finissent par
+ * atteindre MAX_INTENTIONS, bloquant toute nouvelle création de tickets.
+ *
+ * Ici, pour chaque intention du routeur dont le lot est terminal côté serveur
+ * (par batchId OU par empreinte routerId+planId+quantity — l'empreinte
+ * d'idempotence), on `forceClear`. Aucune I/O réseau : l'appelant fournit la
+ * liste des lots serveur. Retourne le nombre d'intentions purgées.
+ *
+ * Cas ORPHELIN : une intention peut n'avoir JAMAIS abouti côté serveur (le push
+ * a échoué avant de créer quoi que ce soit — vrai timeout réseau). Elle n'a
+ * alors aucun lot correspondant, dans aucun statut : ni terminal à matcher, ni
+ * in-flight à préserver. Une telle intention ne sera jamais résolue et occupe à
+ * vie une place de MAX_INTENTIONS. On la purge UNIQUEMENT si elle est EXPIRÉE
+ * (fenêtre de reprise dépassée, cf. INTENTION_TTL_MS) ET qu'aucun lot serveur
+ * (tous statuts confondus) ne correspond à son batchId ou à son empreinte :
+ * aucun ticket n'a été créé → zéro risque de doublon.
+ */
+export async function reconcileIntentions(
+  repo: Pick<VoucherIdempotencyRepo, 'inspect' | 'forceClear'>,
+  routerId: string,
+  serverBatches: ReconcilableBatch[],
+  now: Date = new Date(),
+): Promise<number> {
+  const state = await repo.inspect(now);
+  if (state.kind !== 'LOADED') return 0;
+
+  const terminal = serverBatches.filter((b) => SERVER_TERMINAL_SUCCESS.has(b.status));
+  const terminalIds = new Set(terminal.map((b) => b.id));
+  const terminalFingerprints = new Set(
+    terminal.map((b) => intentionFingerprint({ routerId: b.routerId, planId: b.planId, quantity: b.quantity })),
+  );
+
+  // Traces serveur TOUS statuts : sert à distinguer un orphelin (aucune trace)
+  // d'un lot encore en cours de création (trace présente → ne pas toucher).
+  const knownIds = new Set(serverBatches.map((b) => b.id));
+  const knownFingerprints = new Set(
+    serverBatches.map((b) => intentionFingerprint({ routerId: b.routerId, planId: b.planId, quantity: b.quantity })),
+  );
+
+  let cleared = 0;
+  for (const intention of Object.values(state.intentions)) {
+    if (intention.routerId !== routerId) continue;
+    const fp = intentionFingerprint(intention);
+    const resolved =
+      (intention.batchId !== undefined && terminalIds.has(intention.batchId)) ||
+      terminalFingerprints.has(fp);
+    const hasServerTrace =
+      (intention.batchId !== undefined && knownIds.has(intention.batchId)) ||
+      knownFingerprints.has(fp);
+    const expired = now.getTime() - new Date(intention.createdAt).getTime() > INTENTION_TTL_MS;
+    const orphan = expired && !hasServerTrace;
+    if (resolved || orphan) {
+      await repo.forceClear(intention.key);
+      cleared += 1;
+    }
+  }
+  return cleared;
 }

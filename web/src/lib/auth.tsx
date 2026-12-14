@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import {
   apiGet,
@@ -25,6 +26,7 @@ const AuthContext = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -68,13 +70,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function logout(): Promise<void> {
+    // Le backend EXIGE refreshToken (révocation serveur) : poster {} renvoyait
+    // 400 silencieux → le token restait valide après « Déconnexion ».
+    const refreshToken = getTokens()?.refreshToken;
     try {
-      await apiPost('/auth/logout', {});
+      await apiPost('/auth/logout', refreshToken ? { refreshToken } : {});
     } catch {
       /* ignore */
     }
     clearTokens();
     setMe(null);
+    // Vide le cache React Query : sinon l'utilisateur suivant sur le même
+    // onglet voit d'abord les données (revenu, routeurs…) du précédent.
+    queryClient.clear();
     router.replace('/login');
   }
 

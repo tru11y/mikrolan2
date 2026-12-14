@@ -66,9 +66,12 @@ function build(opts: { mfaValidCode?: string } = {}) {
     }),
   };
   const throttle = {
-    isLocked: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(undefined),
-    reset: jest.fn().mockResolvedValue(undefined),
+    isIpLocked: jest.fn().mockResolvedValue(false),
+    recordIpFailure: jest.fn().mockResolvedValue(undefined),
+    resetIp: jest.fn().mockResolvedValue(undefined),
+    isMfaLocked: jest.fn().mockResolvedValue(false),
+    recordMfaFailure: jest.fn().mockResolvedValue(undefined),
+    resetMfa: jest.fn().mockResolvedValue(undefined),
   };
   const config = {
     get: jest.fn((k: string) => {
@@ -222,14 +225,14 @@ describe('Constat 2 — la suppression exige le TOTP quand la MFA est activée',
       status: 401,
       response: expect.objectContaining({ errorCode: ErrorCode.AUTH_MFA_INVALID }),
     });
-    expect(throttle.recordFailure).toHaveBeenCalledWith('member@test.com');
+    expect(throttle.recordMfaFailure).toHaveBeenCalledWith('member@test.com');
     expect(tenantPurge.purgeTenant).not.toHaveBeenCalled();
   });
 
   it('compte verrouillé (trop d’échecs) → refusé avant toute vérification TOTP', async () => {
     const { service, prisma, tenantPurge, throttle, mfa } = build({ mfaValidCode: '123456' });
     prisma.user.findFirst.mockResolvedValue(mfaUser());
-    throttle.isLocked.mockResolvedValue(true);
+    throttle.isMfaLocked.mockResolvedValue(true);
 
     await expect(service.deleteAccount('u1', { password: PASSWORD, totpCode: '123456' })).rejects.toMatchObject({ status: 401 });
     expect(mfa.assertLogin).not.toHaveBeenCalled();

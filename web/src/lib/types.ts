@@ -1,7 +1,7 @@
 // Types partagés web — miroir des contrats API NestJS.
 // Les sous-agents IMPORTENT depuis ce fichier et ne le modifient pas.
 
-export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'MEMBER' | 'TICKET_VERIFIER';
+export type UserRole = 'SUPER_ADMIN' | 'OWNER' | 'ADMIN' | 'MEMBER' | 'TICKET_VERIFIER';
 
 // Utilisateur aplati exposé par useAuth().me (construit depuis la réponse
 // imbriquée de GET /auth/me : { user, tenant, subscription, entitlement, legal }).

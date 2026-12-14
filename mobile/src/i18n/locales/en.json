@@ -399,6 +399,9 @@
     "idempotencyUnavailable": "Duplicate protection is unavailable on this device. Check the batch in Files or contact support before retrying.",
     "idempotencyIncoherent": "Duplicate protection is in an inconsistent state on this device. Check the batch in Files or contact support — do not blindly regenerate.",
     "idempotencyLimitReached": "Several batches are still pending resolution. Check them in Files before creating a new one.",
+    "unblockAfterCheck": "I checked my batches — unblock",
+    "unblockTitle": "Unblock ticket creation?",
+    "unblockMessage": "Only do this after checking in Files that the previous batch was either created or abandoned. Otherwise you may create the same batch twice.",
     "viewFiles": "View Files"
   },
   "verifyTicket": {
@@ -1027,6 +1030,8 @@
     "rateLabel": "Rate (upload/download)",
     "ratePlaceholder": "e.g. 5M/10M",
     "deleteProfileTitle": "Delete this profile?",
+    "deletePlanMessage": "\"{{name}}\" will be deleted. This cannot be undone.",
+    "deletePlanTitle": "Delete this plan?",
     "deleteProfileMessage": "\"{{name}}\" will be removed from the router. Clients currently connected with this plan may be disconnected, and linked tickets lose their profile. This cannot be undone.",
     "totalPlans": "Plans",
     "avgPrice": "Avg price (F)",
@@ -1317,6 +1322,9 @@
     "deleteTicketMessage": "Code {{code}} will be permanently deleted — cannot be undone.",
     "deleteBatchTitle": "Delete this batch?",
     "deleteBatchPreviewError": "Unable to analyze this batch.",
+    "revokeTicketMessage": "Ticket \"{{code}}\" can no longer be used. This cannot be undone.",
+    "revokeTicketTitle": "Revoke ticket?",
+    "cleanupPreviewError": "Unable to analyze the cleanup.",
     "deleteBatchAnalyzing": "Analyzing the batch…",
     "deleteBatchMessage": "{{count}} ticket(s) in this batch will be permanently deleted — cannot be undone.",
     "deleteBatchMessageEligible": "🗑️ {{count}} unused or cancelled ticket(s) in this batch will be permanently deleted.",

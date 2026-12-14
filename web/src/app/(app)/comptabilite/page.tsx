@@ -36,7 +36,7 @@ type RevenueByRouterItem = {
   dataQuality: DataQuality;
 };
 
-type InvoiceStatus = 'DRAFT' | 'SENT' | 'PAID' | 'OVERDUE';
+type InvoiceStatus = 'DRAFT' | 'SENT' | 'PAID' | 'OVERDUE' | 'FAILED' | 'REFUNDED';
 type InvoiceItem = {
   id: string;
   number: string;
@@ -62,6 +62,8 @@ const QUALITY_TONE: Record<DataQuality, 'success' | 'warning' | 'muted'> = {
 const INVOICE_TONE: Record<InvoiceStatus, 'success' | 'warning' | 'danger' | 'muted'> = {
   PAID: 'success',
   OVERDUE: 'danger',
+  FAILED: 'danger',
+  REFUNDED: 'muted',
   SENT: 'warning',
   DRAFT: 'muted',
 };
