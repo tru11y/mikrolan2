@@ -28,6 +28,7 @@ export function GenerateDialog({
 }) {
   const [planId, setPlanId] = useState<string | null>(plans[0]?.id ?? null);
   const [quantity, setQuantity] = useState(1);
+  const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<GenerateResult | null>(null);
   const [copyState, setCopyState] = useState<'idle' | 'ok' | 'err'>('idle');
 
@@ -78,6 +79,49 @@ export function GenerateDialog({
   return (
     <Modal title="Générer des tickets" onClose={onClose}>
       {result ? (
+        resultView()
+      ) : confirming ? (
+        <div className="space-y-4">
+          <div className="rounded-xl border border-border bg-surface2 px-4 py-3 text-sm">
+            <div className="flex justify-between py-0.5 text-muted">
+              <span>Forfait</span>
+              <span className="font-medium text-fg">{selectedPlan?.name}</span>
+            </div>
+            <div className="flex justify-between py-0.5 text-muted">
+              <span>Quantité</span>
+              <span className="font-medium text-fg">{quantity}</span>
+            </div>
+            <div className="flex justify-between py-0.5 text-muted">
+              <span>Valeur totale</span>
+              <span className="font-bold text-success">{xof(totalValue)}</span>
+            </div>
+          </div>
+          <div className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning">
+            Les tickets sont créés immédiatement et décomptés de votre stock. Si ce routeur est en
+            mode {modeLabel('LOCAL')}, ils devront être poussés depuis l&apos;application mobile
+            connectée au réseau du routeur avant de devenir distribuables.
+          </div>
+
+          {mutation.error && <ErrorBox message={extractErrorMessage(mutation.error)} />}
+
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" disabled={mutation.isPending} onClick={() => setConfirming(false)}>
+              Retour
+            </Button>
+            <Button loading={mutation.isPending} onClick={() => mutation.mutate()}>
+              Confirmer la génération
+            </Button>
+          </div>
+        </div>
+      ) : (
+        formView()
+      )}
+    </Modal>
+  );
+
+  function resultView() {
+    if (!result) return null;
+    return (
         <div className="space-y-4">
           {result.pushedByServer ? (
             <div className="rounded-xl border border-success/40 bg-success/10 px-4 py-3 text-sm text-success">
@@ -118,7 +162,11 @@ export function GenerateDialog({
             <Button onClick={onClose}>Fermer</Button>
           </div>
         </div>
-      ) : (
+    );
+  }
+
+  function formView() {
+    return (
         <div className="space-y-4">
           <div>
             <span className="mb-1.5 block text-sm text-muted">Forfait</span>
@@ -170,22 +218,18 @@ export function GenerateDialog({
             </div>
           )}
 
-          {mutation.error && <ErrorBox message={extractErrorMessage(mutation.error)} />}
-
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={onClose}>
               Annuler
             </Button>
             <Button
-              loading={mutation.isPending}
               disabled={!planId || !quantityValid}
-              onClick={() => mutation.mutate()}
+              onClick={() => setConfirming(true)}
             >
               Générer {quantity > 0 ? `(${quantity})` : ''}
             </Button>
           </div>
         </div>
-      )}
-    </Modal>
-  );
+    );
+  }
 }
