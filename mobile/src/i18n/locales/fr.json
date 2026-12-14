@@ -1040,7 +1040,11 @@
     "downloadSpeed": "Download (Mb/s)",
     "routerBadge": "ROUTEUR",
     "deviceCount_one": "{{count}} appareil",
-    "deviceCount_other": "{{count}} appareils"
+    "deviceCount_other": "{{count}} appareils",
+    "changeNote": "Un changement s'applique aux prochains tickets créés.",
+    "bestSeller": "Le plus vendu",
+    "devices_one": "{{count}} appareil",
+    "devices_other": "{{count}} appareils"
   },
   "routerDetail": {
     "missingCredsBanner": "Ce routeur n'a pas d'identifiants sur ce téléphone — les appareils autorisés et les sessions ne peuvent pas s'afficher.",

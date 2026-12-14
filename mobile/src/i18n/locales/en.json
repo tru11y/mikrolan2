@@ -1040,7 +1040,11 @@
     "downloadSpeed": "Download (Mb/s)",
     "routerBadge": "ROUTER",
     "deviceCount_one": "{{count}} device",
-    "deviceCount_other": "{{count}} devices"
+    "deviceCount_other": "{{count}} devices",
+    "changeNote": "A change applies to the next tickets you create.",
+    "bestSeller": "Best seller",
+    "devices_one": "{{count}} device",
+    "devices_other": "{{count}} devices"
   },
   "routerDetail": {
     "missingCredsBanner": "This router has no credentials on this phone — authorized devices and sessions cannot be displayed.",
