@@ -18,6 +18,7 @@ import {
   Press,
   radius,
   Row,
+  Skeleton,
   SkeletonCard,
   space,
   type,
@@ -86,6 +87,7 @@ export default function TicketsScreen() {
   });
 
   const stockOf = (r: RouterItem) => batches[list.indexOf(r)]?.data;
+  const stockPending = (r: RouterItem) => batches[list.indexOf(r)]?.isPending ?? true;
   const totals = list.map((r) => readyTickets(stockOf(r)));
   const total = totals.some((n) => n == null) ? null : totals.reduce((a: number, b) => a + (b ?? 0), 0);
 
@@ -125,7 +127,7 @@ export default function TicketsScreen() {
           }}
           refreshControl={
             <RefreshControl
-              refreshing={routers.isRefetching}
+              refreshing={routers.isRefetching || batches.some((q) => q.isRefetching)}
               onRefresh={() => {
                 routers.refetch();
                 batches.forEach((q) => q.refetch());
@@ -172,7 +174,12 @@ export default function TicketsScreen() {
                     </Text>
                   </Row>
 
-                  {empty ? (
+                  {stockPending(r) ? (
+                    <View style={{ gap: space.sm }}>
+                      <Skeleton height={28} width="60%" radius={radius.sm} />
+                      <Skeleton height={28} radius={radius.sm} />
+                    </View>
+                  ) : empty ? (
                     <Row style={{ gap: space.sm, justifyContent: 'flex-start' }}>
                       <Ionicons name="alert-circle-outline" size={icon.sm} color={theme.warning} />
                       <Text style={{ color: theme.warning, fontSize: type.body, fontWeight: weight.semibold }}>
