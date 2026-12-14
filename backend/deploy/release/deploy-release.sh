@@ -105,7 +105,10 @@ if [ -n "$new_migrations" ]; then
   if [ -n "$MIGRATE_CMD" ]; then
     (cd "$target" && $MIGRATE_CMD) || die "la migration a échoué : version non activée, service inchangé"
   else
-    runuser -u "$SERVICE_USER" -- bash -c "cd '$target' && export DATABASE_URL=\"\$(grep -m1 '^DATABASE_URL=' '$DATA_ROOT/.env' | cut -d= -f2- | tr -d '\\\"')\" && node node_modules/prisma/build/index.js migrate deploy" \
+    # Rôle de migration dédié : les migrations (DDL) tournent sous MIGRATE_DATABASE_URL
+    # (rôle propriétaire/superuser) et NON sous le rôle applicatif non-superuser du runtime.
+    # Repli sur DATABASE_URL si MIGRATE_DATABASE_URL n'est pas (encore) défini dans .env.
+    runuser -u "$SERVICE_USER" -- bash -c "cd '$target' && export DATABASE_URL=\"\$(grep -m1 '^MIGRATE_DATABASE_URL=' '$DATA_ROOT/.env' | cut -d= -f2- | tr -d '\\\"')\" ; [ -n \"\$DATABASE_URL\" ] || export DATABASE_URL=\"\$(grep -m1 '^DATABASE_URL=' '$DATA_ROOT/.env' | cut -d= -f2- | tr -d '\\\"')\" ; node node_modules/prisma/build/index.js migrate deploy" \
       || die "la migration a échoué : version non activée, service inchangé"
   fi
 else
