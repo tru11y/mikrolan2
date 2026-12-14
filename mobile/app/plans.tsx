@@ -20,7 +20,6 @@ import {
   type RouterProfile,
 } from '@/src/services/mikrotik-lan/hotspotLan';
 import { useTranslation } from 'react-i18next';
-import { formatNumber } from '@/src/lib/format';
 import { describeError, type FieldErrors } from '@/src/lib/errors';
 import {
   Button,
@@ -38,8 +37,10 @@ import {
   SegmentedOption,
   SkeletonCard,
   Subtitle,
-  Title,
+  icon,
+  radius,
   space,
+  type,
   weight,
   useToast,
 } from '@/src/components/ui';
@@ -47,6 +48,7 @@ import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 import { PlanListItem } from '@/src/components/plans/PlanListItem';
+import { bestSellerId } from '@/src/lib/planHighlight';
 import { DeviceProfileCard } from '@/src/components/plans/DeviceProfileCard';
 import { CODE_LENGTH_MAX, CODE_LENGTH_MIN, sampleCode } from '@/src/components/plans/shared';
 
@@ -56,7 +58,7 @@ export default function PlansScreen() {
     routerId: string;
     onboarding?: string;
   }>();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const router = useRouter();
   const qc = useQueryClient();
   const toast = useToast();
@@ -67,6 +69,16 @@ export default function PlansScreen() {
     enabled: Boolean(routerId),
     placeholderData: keepPreviousData,
   });
+  // Badge « le plus vendu » : lecture seule, jamais bloquante pour la liste.
+  const sales = useQuery({
+    queryKey: ['analytics', 'overview', 'last30days', undefined, undefined, routerId],
+    queryFn: () => api.analytics.overview({ period: 'last30days', routerId }),
+    enabled: Boolean(routerId),
+  });
+  const bestSeller = bestSellerId(
+    (sales.data?.topPlans ?? []).map((p) => ({ planId: p.planId, salesCount: p.salesCount })),
+    (query.data ?? []).map((p: Plan) => p.id),
+  );
 
   const deviceProfilesQuery = useQuery({
     queryKey: ['device-profiles', routerId],
@@ -320,77 +332,7 @@ export default function PlansScreen() {
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title={t('plans.screenTitle')} back />
       <ScrollView contentContainerStyle={{ gap: 16, padding: 16, paddingBottom: 100 }}>
-        <Row>
-          <View style={{ flex: 1, paddingRight: 12 }}>
-            <Title>{t('plans.titleFull')}</Title>
-            <Subtitle>{t('plans.subtitle')}</Subtitle>
-          </View>
-          <Press
-            accessibilityLabel={showForm ? t('plans.closeForm') : t('plans.newPlan')}
-            onPress={() => {
-              if (showForm) {
-                setShowForm(false);
-                resetForm();
-              } else {
-                resetForm();
-                setShowForm(true);
-              }
-            }}
-            scaleTo={0.9}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 14,
-              backgroundColor: theme.primary,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Ionicons
-              name={showForm ? 'close' : 'add'}
-              size={24}
-              color={theme.primaryText}
-            />
-          </Press>
-        </Row>
-
-        {/* Summary KPIs */}
-        {(query.data?.length ?? 0) > 0 ? (
-          <FadeIn>
-            <Row style={{ gap: 8 }}>
-              <View style={{
-                flex: 1, alignItems: 'center', gap: 4,
-                backgroundColor: theme.surface,
-                borderRadius: 14, paddingVertical: 12,
-              }}>
-                <Text style={{ color: theme.text, fontSize: 20, fontWeight: weight.heavy, fontFamily: theme.mono }}>
-                  {query.data!.length}
-                </Text>
-                <Text style={{ color: theme.textMuted, fontSize: 10 }}>{t('plans.totalPlans')}</Text>
-              </View>
-              <View style={{
-                flex: 1, alignItems: 'center', gap: 4,
-                backgroundColor: theme.surface,
-                borderRadius: 14, paddingVertical: 12,
-              }}>
-                <Text style={{ color: theme.success, fontSize: 20, fontWeight: weight.heavy, fontFamily: theme.mono }}>
-                  {formatNumber(Math.round(query.data!.reduce((s, p) => s + p.priceXof, 0) / query.data!.length), i18n.language)}
-                </Text>
-                <Text style={{ color: theme.textMuted, fontSize: 10 }}>{t('plans.avgPrice')}</Text>
-              </View>
-              <View style={{
-                flex: 1, alignItems: 'center', gap: 4,
-                backgroundColor: theme.surface,
-                borderRadius: 14, paddingVertical: 12,
-              }}>
-                <Text style={{ color: theme.primary, fontSize: 20, fontWeight: weight.heavy, fontFamily: theme.mono }}>
-                  {query.data!.reduce((s, p) => s + p.sharedUsers, 0)}
-                </Text>
-                <Text style={{ color: theme.textMuted, fontSize: 10 }}>{t('plans.totalUsers')}</Text>
-              </View>
-            </Row>
-          </FadeIn>
-        ) : null}
+        <Text style={{ color: theme.textMuted, fontSize: type.caption, lineHeight: 18 }}>{t('plans.changeNote')}</Text>
 
         {showForm ? (
           <FadeIn>
@@ -588,23 +530,51 @@ export default function PlansScreen() {
             }}
           />
         ) : (
-          <View style={{ gap: 12 }}>
+          <Card style={{ paddingVertical: space.xs, borderWidth: 1, borderColor: theme.border }}>
             {query.data.map((p: Plan, index: number) => (
-              <FadeIn key={p.id} delay={index * 55}>
-                <PlanListItem
-                  plan={p}
-                  menuOpen={menuFor === p.id}
-                  onToggleMenu={() => setMenuFor(menuFor === p.id ? null : p.id)}
-                  onEdit={() => startEdit(p)}
-                  onDelete={() => {
-                    setMenuFor(null);
-                    setPlanRemoving(p);
-                  }}
-                />
-              </FadeIn>
+              <PlanListItem
+                key={p.id}
+                plan={p}
+                menuOpen={menuFor === p.id}
+                bestSeller={p.id === bestSeller}
+                last={index === query.data!.length - 1}
+                onToggleMenu={() => setMenuFor(menuFor === p.id ? null : p.id)}
+                onEdit={() => startEdit(p)}
+                onDelete={() => {
+                  setMenuFor(null);
+                  setPlanRemoving(p);
+                }}
+              />
             ))}
-          </View>
+          </Card>
         )}
+        {!showForm && (query.data?.length ?? 0) > 0 ? (
+          <Press
+            accessibilityRole="button"
+            onPress={() => {
+              resetForm();
+              setShowForm(true);
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: space.sm,
+                minHeight: 52,
+                borderRadius: radius.md,
+                borderWidth: 1,
+                borderStyle: 'dashed',
+                borderColor: theme.border,
+              }}
+            >
+              <Ionicons name="add" size={icon.md} color={theme.primary} />
+              <Text style={{ color: theme.primary, fontSize: type.body, fontWeight: weight.semibold }}>{t('plans.newPlan')}</Text>
+            </View>
+          </Press>
+        ) : null}
+
         {unmanagedProfiles.length > 0 ? (
           <View style={{ gap: 12 }}>
             <Subtitle>{t('plans.deviceProfiles')}</Subtitle>
