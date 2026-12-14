@@ -43,6 +43,10 @@ log() {
 cleanup_partial() {
   [ -f "${TMP_FILE}" ] && /usr/bin/rm -f "${TMP_FILE}"
   [ -f "${PLAIN_TMP}" ] && /usr/bin/rm -f "${PLAIN_TMP}"
+  # Jamais sortir du trap EXIT sur un statut non nul : en succès les deux fichiers
+  # ont déjà disparu, le dernier test vaut faux et ferait sortir le script en 1
+  # (fausse alerte OnFailure) alors que la sauvegarde est valide.
+  return 0
 }
 trap cleanup_partial ERR EXIT
 
