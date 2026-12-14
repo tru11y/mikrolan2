@@ -425,8 +425,21 @@ export default function GenerateVouchersScreen() {
       // fois. Best-effort : une panne réseau ici laisse le blocage inchangé.
       if (ensured.kind === 'LIMIT_REACHED') {
         try {
-          const batches = await api.routers.listBatches(routerId);
-          const cleared = await reconcileIntentions(idempotencyRepo, routerId, batches);
+          // MAX_INTENTIONS est GLOBAL (un seul bundle pour tous les routeurs).
+          // Des intentions fantômes posées sur d'AUTRES routeurs saturent donc
+          // aussi le routeur courant. On réconcilie tous les routeurs présents
+          // dans le bundle, pas seulement le courant, sinon un routeur sans
+          // fantôme reste bloqué à vie.
+          const snapshot = await idempotencyRepo.inspect();
+          const routerIds =
+            snapshot.kind === 'LOADED'
+              ? [...new Set(Object.values(snapshot.intentions).map((i) => i.routerId))]
+              : [routerId];
+          let cleared = 0;
+          for (const rid of routerIds) {
+            const batches = await api.routers.listBatches(rid).catch(() => null);
+            if (batches) cleared += await reconcileIntentions(idempotencyRepo, rid, batches);
+          }
           if (cleared > 0) {
             ensured = await idempotencyRepo.ensureKeyFor({ routerId, planId, quantity });
           }
