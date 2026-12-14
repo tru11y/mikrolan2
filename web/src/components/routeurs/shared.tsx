@@ -39,6 +39,10 @@ export type TicketTemplate = {
   showPoweredBy: boolean;
   showNote: boolean;
   note?: string;
+  showHeader: boolean;
+  showFooter: boolean;
+  showPageNumber: boolean;
+  showLogo: boolean;
   currency: string;
 };
 

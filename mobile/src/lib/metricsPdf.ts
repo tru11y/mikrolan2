@@ -3,6 +3,14 @@ import * as Sharing from 'expo-sharing';
 import type { MetricsSummary, SessionStats, AnalyticsOverview } from './api';
 import { reportSilent } from './report';
 
+/** Échappe le HTML : noms de forfait/routeur et libellés sont rendus par
+ * expo-print (WebView). Sans ça, un nom contenant < ou " casse/injecte le DOM. */
+function esc(v: string): string {
+  return v.replace(/[&<>"]/g, (c) =>
+    c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;',
+  );
+}
+
 function fmtXof(n: number): string {
   return new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(n) + ' FCFA';
 }
@@ -32,7 +40,7 @@ function buildHtml(
 
   const planRows = metrics.byPlan
     .map(
-      (p) => `<tr><td>${p.planName}</td><td style="text-align:right">${p.sold}</td><td style="text-align:right">${fmtXof(p.revenueXof)}</td></tr>`,
+      (p) => `<tr><td>${esc(p.planName)}</td><td style="text-align:right">${p.sold}</td><td style="text-align:right">${fmtXof(p.revenueXof)}</td></tr>`,
     )
     .join('');
 
@@ -54,7 +62,7 @@ function buildHtml(
       sessionStats.byRouter.length > 0
         ? `<h3>Par routeur</h3><table>
         <tr><th>Routeur</th><th style="text-align:right">Sessions</th><th style="text-align:right">Données</th></tr>
-        ${sessionStats.byRouter.map((r) => `<tr><td>${r.routerName}</td><td style="text-align:right">${r.sessionCount}</td><td style="text-align:right">${fmtBytes((BigInt(r.bytesIn) + BigInt(r.bytesOut)).toString())}</td></tr>`).join('')}
+        ${sessionStats.byRouter.map((r) => `<tr><td>${esc(r.routerName)}</td><td style="text-align:right">${r.sessionCount}</td><td style="text-align:right">${fmtBytes((BigInt(r.bytesIn) + BigInt(r.bytesOut)).toString())}</td></tr>`).join('')}
         </table>`
         : ''
     }`
@@ -64,7 +72,7 @@ function buildHtml(
     ? `<h2>Classement des routeurs</h2>
     <table>
       <tr><th>Routeur</th><th style="text-align:right">CA</th><th style="text-align:right">Ventes</th><th style="text-align:right">Part</th></tr>
-      ${overview.routersSummary.map((r) => `<tr><td>${r.routerName}</td><td style="text-align:right">${fmtXof(r.revenueXof)}</td><td style="text-align:right">${r.salesCount}</td><td style="text-align:right">${r.contributionPercent.toFixed(0)}%</td></tr>`).join('')}
+      ${overview.routersSummary.map((r) => `<tr><td>${esc(r.routerName)}</td><td style="text-align:right">${fmtXof(r.revenueXof)}</td><td style="text-align:right">${r.salesCount}</td><td style="text-align:right">${r.contributionPercent.toFixed(0)}%</td></tr>`).join('')}
     </table>`
     : '';
 
@@ -97,7 +105,7 @@ function buildHtml(
 </head>
 <body>
   <h1>Rapport MikroLan</h1>
-  <div class="meta">${periodLabel} · Généré le ${date}</div>
+  <div class="meta">${esc(periodLabel)} · Généré le ${date}</div>
 
   <h2>Chiffre d'affaires</h2>
   <div class="kpis">

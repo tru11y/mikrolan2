@@ -99,44 +99,68 @@ describe('Sprint 1 — Validation fonctionnelle (e2e)', () => {
   // ─── ROUTER HEALTH ──────────────────────────────────────
 
   describe('Router Health — cron et statut', () => {
-    it('détecte un routeur offline et envoie une notification', async () => {
+    // Le cron ne gère QUE les routeurs REMOTE (heartbeat WireGuard) et n'émet
+    // AUCUNE notification : le réconciliateur WireGuard est l'émetteur unique
+    // des transitions ONLINE/OFFLINE REMOTE (cf. fix audit-p3). Un routeur LOCAL
+    // n'a pas de peer WG → le cron ne doit jamais le marquer OFFLINE.
+    it('marque OFFLINE un routeur REMOTE sans heartbeat récent (sans notifier)', async () => {
       const user = await signupUser(app);
       const tenant = await prisma.tenant.findFirst({
         where: { users: { some: { email: user.email } } },
       });
 
-      // Créer un routeur avec lastHeartbeat dans le passé (> 5 min)
       const router = await prisma.router.create({
         data: {
           tenantId: tenant!.id,
           identity: `health-test-${Date.now()}`,
+          mode: 'REMOTE',
           health: 'ONLINE',
           lastHeartbeat: new Date(Date.now() - 10 * 60 * 1000), // 10 min ago
           syncFailCount: 0,
         },
       });
 
-      // Exécuter le cron manuellement
       const healthCron = app.get(RouterHealthCron);
       await healthCron.checkRouterHealth();
 
-      // Vérifier le statut
       const updated = await prisma.router.findUnique({ where: { id: router.id } });
       expect(updated!.health).toBe('OFFLINE');
 
-      // Vérifier la notification
+      // Le cron ne notifie pas (c'est le rôle du réconciliateur WireGuard).
       const notif = await prisma.notification.findFirst({
-        where: {
-          tenantId: tenant!.id,
-          routerId: router.id,
-          type: 'ROUTER_OFFLINE',
-        },
+        where: { tenantId: tenant!.id, routerId: router.id, type: 'ROUTER_OFFLINE' },
       });
-      expect(notif).not.toBeNull();
-      expect(notif!.title).toContain('hors ligne');
+      expect(notif).toBeNull();
     });
 
-    it('détecte un routeur DEGRADED (syncFailCount >= 3)', async () => {
+    it('ne marque JAMAIS OFFLINE un routeur LOCAL (pas de heartbeat WG) (regression audit-p3 router-health)', async () => {
+      const user = await signupUser(app);
+      const tenant = await prisma.tenant.findFirst({
+        where: { users: { some: { email: user.email } } },
+      });
+
+      const router = await prisma.router.create({
+        data: {
+          tenantId: tenant!.id,
+          identity: `local-health-${Date.now()}`,
+          mode: 'LOCAL',
+          health: 'UNKNOWN',
+          lastHeartbeat: null,
+          syncFailCount: 0,
+        },
+      });
+
+      await app.get(RouterHealthCron).checkRouterHealth();
+
+      const updated = await prisma.router.findUnique({ where: { id: router.id } });
+      expect(updated!.health).toBe('UNKNOWN');
+      const notif = await prisma.notification.findFirst({
+        where: { tenantId: tenant!.id, routerId: router.id, type: 'ROUTER_OFFLINE' },
+      });
+      expect(notif).toBeNull();
+    });
+
+    it('marque DEGRADED un routeur REMOTE (syncFailCount >= 3)', async () => {
       const user = await signupUser(app);
       const tenant = await prisma.tenant.findFirst({
         where: { users: { some: { email: user.email } } },
@@ -146,20 +170,20 @@ describe('Sprint 1 — Validation fonctionnelle (e2e)', () => {
         data: {
           tenantId: tenant!.id,
           identity: `degraded-test-${Date.now()}`,
+          mode: 'REMOTE',
           health: 'ONLINE',
           lastHeartbeat: new Date(), // récent
           syncFailCount: 5, // >= 3
         },
       });
 
-      const healthCron = app.get(RouterHealthCron);
-      await healthCron.checkRouterHealth();
+      await app.get(RouterHealthCron).checkRouterHealth();
 
       const updated = await prisma.router.findUnique({ where: { id: router.id } });
       expect(updated!.health).toBe('DEGRADED');
     });
 
-    it('détecte un routeur qui revient ONLINE', async () => {
+    it('repasse ONLINE un routeur REMOTE au heartbeat récent (sans notifier)', async () => {
       const user = await signupUser(app);
       const tenant = await prisma.tenant.findFirst({
         where: { users: { some: { email: user.email } } },
@@ -169,27 +193,21 @@ describe('Sprint 1 — Validation fonctionnelle (e2e)', () => {
         data: {
           tenantId: tenant!.id,
           identity: `online-test-${Date.now()}`,
+          mode: 'REMOTE',
           health: 'OFFLINE',
           lastHeartbeat: new Date(), // récent
           syncFailCount: 0,
         },
       });
 
-      const healthCron = app.get(RouterHealthCron);
-      await healthCron.checkRouterHealth();
+      await app.get(RouterHealthCron).checkRouterHealth();
 
       const updated = await prisma.router.findUnique({ where: { id: router.id } });
       expect(updated!.health).toBe('ONLINE');
-
-      // Notification ROUTER_ONLINE envoyée
       const notif = await prisma.notification.findFirst({
-        where: {
-          tenantId: tenant!.id,
-          routerId: router.id,
-          type: 'ROUTER_ONLINE',
-        },
+        where: { tenantId: tenant!.id, routerId: router.id, type: 'ROUTER_ONLINE' },
       });
-      expect(notif).not.toBeNull();
+      expect(notif).toBeNull();
     });
 
     it('expose lastSyncAt et syncFailCount dans GET /api/routers', async () => {

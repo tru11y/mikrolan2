@@ -114,6 +114,9 @@ export const ErrorCode = {
 
   // ── Plans ──
   PLAN_NOT_FOUND: 'PLAN_NOT_FOUND',
+  // Durée verrouillée : des tickets vendus en dépendent (limit-uptime figé sur le
+  // routeur, expiration recalculée sur la durée courante).
+  PLAN_DURATION_LOCKED: 'PLAN_DURATION_LOCKED',
 
   // ── Hotspot ──
   HOTSPOT_INVALID_NETWORK: 'HOTSPOT_INVALID_NETWORK',

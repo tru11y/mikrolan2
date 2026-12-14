@@ -67,7 +67,7 @@ export default function SignupPage() {
         <form onSubmit={onSubmit} className="space-y-4">
           <Input label="Nom de l'organisation" value={tenantName} onChange={(e) => setTenantName(e.target.value)} required />
           <Input label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <Input label="Mot de passe" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
+          <Input label="Mot de passe" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} placeholder="10 caractères minimum" />
           <Input label="Pays (optionnel)" value={country} onChange={(e) => setCountry(e.target.value)} placeholder="Ex. Sénégal" />
 
           <label className="flex items-start gap-2 text-sm text-muted">

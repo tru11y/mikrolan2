@@ -3,6 +3,7 @@
 import { RADIUS_TEST_TOKEN } from '../helpers/radius-authz-env';
 import request from 'supertest';
 import {
+  RemotePeerStatus,
   RouterLinkAuthMode,
   RouterLinkStatus,
   SessionStatus,
@@ -35,8 +36,8 @@ import { PrismaService } from '../../src/prisma/prisma.service';
  */
 const AUTHORIZE_PATH = '/api/internal/radius/authorize';
 
-// IPs LAN distinctes (aucune n'est préfixe d'une autre) → resolveNas déterministe
-// via Router.localAddress. Ce sont les %{Packet-Src-IP-Address} de confiance.
+// IPs de tunnel distinctes : resolveNas ne fait confiance qu'au RemotePeer.wgIp
+// (l'IP source authentifiée par FreeRADIUS), jamais à Router.localAddress.
 const IP_A = '10.80.1.11';
 const IP_B = '10.80.2.22';
 const IP_HORS_LIEN = '10.80.3.33';
@@ -161,6 +162,22 @@ describe('Autorisation RADIUS — authorize (e2e)', () => {
       expect(res.body['control:Auth-Type']).toBe('Reject');
     });
 
+    it('REJETTE une injection de NAS-IP-Address dupliqué via un champ antérieur (regression audit-p2 radius-inject)', async () => {
+      // Charge DISCRIMINANTE : la 1re NAS-IP est inconnue (rejetterait seule),
+      // la 2e (injectée via Calling-Station-Id) est IP_A, un NAS VALIDE qui
+      // ACCEPTERAIT. Sans garde, JSON.parse last-wins garde IP_A → Accept (faille).
+      // Avec la garde (parse strict + re-sérialisation), la clé dupliquée rend le
+      // corps invalide → Zod rejette → jamais d'Accept. Ce cas échoue si la garde
+      // est un no-op (ex. octets bruts re-parsés par Fastify).
+      const injected = `{"User-Name":"${seed.acceptCode}","NAS-IP-Address":"203.0.113.9","Calling-Station-Id":"x","NAS-IP-Address":"${IP_A}"}`;
+      const res = await request(app.getHttpServer())
+        .post(AUTHORIZE_PATH)
+        .set('X-Radius-Token', RADIUS_TEST_TOKEN)
+        .set('Content-Type', 'application/json')
+        .send(injected);
+      expect(res.body['control:Auth-Type']).not.toBe('Accept');
+    });
+
     it('REJETTE un NAS cross-tenant (NAS inconnu du tenant du voucher)', async () => {
       const res = await authorize({ 'User-Name': seed.acceptCode, 'NAS-IP-Address': IP_CROSS_TENANT });
       expect(res.status).toBe(200);
@@ -237,10 +254,29 @@ async function seedScenario(
   const otherUser = await prisma.user.findUniqueOrThrow({ where: { email: other.email } });
   const otherTenantId = otherUser.tenantId;
 
-  const mkRouter = (tid: string, identity: string, ip: string) =>
-    prisma.router.create({
+  let peerSeq = 0;
+  const mkRouter = async (tid: string, identity: string, ip: string) => {
+    const router = await prisma.router.create({
       data: { tenantId: tid, identity, localAddress: `${ip}:8728` },
     });
+    peerSeq += 1;
+    await prisma.remotePeer.create({
+      data: {
+        routerId: router.id,
+        tenantId: tid,
+        wgPublicKey: `pk-${identity}`,
+        wgIp: ip,
+        allocatedPort: 31000 + (Date.now() % 20000) + peerSeq,
+        serverPublicKey: 'srv',
+        endpoint: 'vps:51820',
+        // resolveNas ne filtre pas le statut. REVOKED et non ACTIVE : la base e2e
+        // est partagée, et un peer ACTIVE sans handshake déclencherait l'alerte
+        // « WireGuard stale » d'une autre suite (ops-health).
+        status: RemotePeerStatus.REVOKED,
+      },
+    });
+    return router;
+  };
 
   const routerA = await mkRouter(tenantId, `nas-a-${stamp}`, IP_A);
   const routerB = await mkRouter(tenantId, `nas-b-${stamp}`, IP_B);

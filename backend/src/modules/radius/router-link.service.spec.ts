@@ -545,6 +545,24 @@ describe('deactivateLink', () => {
       data: { radiusDistributable: false },
     });
   });
+
+  it('conserve use-radius sur un membre encore dans un autre lien RADIUS actif (regression audit-p3 radius-link)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLinkMember.findMany.mockResolvedValue([
+      { id: 'm1', routerId: 'r1', radiusReadyAt: new Date(), router: { mode: ManagementMode.REMOTE } },
+    ]);
+    prisma.routerLinkMember.count.mockResolvedValue(1); // r1 sert un autre lien actif
+    const remote = { run: jest.fn().mockResolvedValue(undefined) };
+
+    await build(prisma, remote).deactivateLink('link-1');
+
+    expect(remote.run).not.toHaveBeenCalled();
+    // le lien est tout de même démantelé en base pour r1
+    expect(prisma.routerLinkMember.update).toHaveBeenCalledWith({
+      where: { id: 'm1' },
+      data: { radiusReadyAt: null },
+    });
+  });
 });
 
 describe('removeMember', () => {
@@ -573,6 +591,25 @@ describe('removeMember', () => {
     // clients.conf re-poussé (NAS retiré de FreeRADIUS) + distribuabilité recalculée
     expect(clientsSync.sync).toHaveBeenCalled();
     expect(prisma.voucher.updateMany).toHaveBeenCalled();
+  });
+
+  it('ne coupe PAS use-radius si le routeur sert un autre lien RADIUS actif (regression audit-p3 radius-link)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLink.findFirst.mockResolvedValue(RADIUS_ACTIVE);
+    prisma.router.findFirst.mockResolvedValue({ mode: ManagementMode.REMOTE });
+    prisma.routerLinkMember.findMany.mockResolvedValue([{ routerId: 'r2', radiusReadyAt: new Date() }]);
+    // r1 est encore membre d'un AUTRE lien RADIUS actif.
+    prisma.routerLinkMember.count.mockResolvedValue(1);
+    const remote = { run: jest.fn().mockResolvedValue(undefined) };
+
+    await build(prisma, remote).removeMember('t1', 'actor', 'link-1', 'r1');
+
+    // use-radius NON coupé sur l'appareil (il sert un autre lien)…
+    expect(remote.run).not.toHaveBeenCalled();
+    // …mais le membre est bien retiré de CE lien.
+    expect(prisma.routerLinkMember.deleteMany).toHaveBeenCalledWith({
+      where: { linkId: 'link-1', tenantId: 't1', routerId: 'r1' },
+    });
   });
 
   it('ne touche ni au routeur ni à FreeRADIUS pour un lien DIRECT', async () => {
@@ -604,6 +641,75 @@ describe('removeMember', () => {
 
     expect(remote.run).not.toHaveBeenCalled();
     expect(clientsSync.sync).not.toHaveBeenCalled();
+  });
+});
+
+describe('suppression d’un routeur — démontage RADIUS', () => {
+  const membership = (status: string, mode: ManagementMode = ManagementMode.REMOTE) => ({
+    linkId: 'link-1',
+    link: { status },
+    router: { mode },
+  });
+
+  it('lien RADIUS actif, routeur REMOTE : appareil à couper + resync, sans rien modifier', async () => {
+    const prisma = makePrisma();
+    prisma.routerLinkMember.findMany.mockResolvedValue([membership('ACTIVE')]);
+    const remote = { run: jest.fn() };
+
+    const plan = await build(prisma, remote).planRouterRemoval('r1');
+
+    expect(prisma.routerLinkMember.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { routerId: 'r1', link: { authMode: RouterLinkAuthMode.RADIUS } } }),
+    );
+    // Non-régression : aucune commande appareil avant que la suppression soit validée.
+    expect(remote.run).not.toHaveBeenCalled();
+    expect(plan).toEqual({ needsSync: true, activeLinkIds: ['link-1'], disableOnDevice: true });
+  });
+
+  it('lien RADIUS actif, routeur LOCAL : pas d’appareil à couper', async () => {
+    const prisma = makePrisma();
+    prisma.routerLinkMember.findMany.mockResolvedValue([membership('ACTIVE', ManagementMode.LOCAL)]);
+
+    await expect(build(prisma, { run: jest.fn() }).planRouterRemoval('r1')).resolves.toEqual({
+      needsSync: true,
+      activeLinkIds: ['link-1'],
+      disableOnDevice: false,
+    });
+  });
+
+  it('lien RADIUS non actif : pas d’appareil mais resync (le NAS peut être dans clients.conf)', async () => {
+    const prisma = makePrisma();
+    prisma.routerLinkMember.findMany.mockResolvedValue([membership('ARCHIVED')]);
+
+    await expect(build(prisma, { run: jest.fn() }).planRouterRemoval('r1')).resolves.toEqual({
+      needsSync: true,
+      activeLinkIds: [],
+      disableOnDevice: false,
+    });
+  });
+
+  it('routeur hors de tout lien RADIUS : rien à faire', async () => {
+    const prisma = makePrisma();
+    prisma.routerLinkMember.findMany.mockResolvedValue([]);
+    const service = build(prisma, { run: jest.fn() });
+
+    const plan = await service.planRouterRemoval('r1');
+    await service.syncAfterRouterRemoval(plan);
+
+    expect(plan).toEqual({ needsSync: false, activeLinkIds: [], disableOnDevice: false });
+    expect(clientsSync.sync).not.toHaveBeenCalled();
+  });
+
+  it('après la suppression : re-pousse clients.conf et recalcule la distribuabilité du lien', async () => {
+    const prisma = makePrisma();
+    prisma.routerLinkMember.findMany.mockResolvedValue([{ routerId: 'r2', radiusReadyAt: new Date() }]);
+
+    await build(prisma, { run: jest.fn() }).syncAfterRouterRemoval({ needsSync: true, activeLinkIds: ['link-1'], disableOnDevice: false });
+
+    expect(clientsSync.sync).toHaveBeenCalledTimes(1);
+    expect(prisma.voucher.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { linkId: 'link-1', routerId: { in: ['r2'] } } }),
+    );
   });
 });
 

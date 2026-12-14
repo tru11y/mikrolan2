@@ -6,8 +6,14 @@ import type { MetricsSummary, SessionStats } from './api';
 // sans charger expo-file-system/expo-sharing (audit/56 §7, audit/57 étape 5).
 
 export function csvCell(v: string | number): string {
-  const s = String(v);
-  return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  // Les nombres ne portent ni formule ni séparateur : rendus tels quels.
+  if (typeof v === 'number') return String(v);
+  let s = v;
+  // Neutralisation d'injection de formule : une cellule texte commençant par
+  // =, +, -, @ (ou une tabulation / un retour chariot) est préfixée d'une
+  // apostrophe, sinon Excel/Sheets l'évalue (=HYPERLINK(...), etc.).
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /**

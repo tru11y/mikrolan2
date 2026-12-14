@@ -4,12 +4,11 @@ import {
   Delete,
   Get,
   HttpCode,
+  Ip,
   Patch,
   Post,
-  UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { EmailVerifiedGuard } from '../../common/guards/email-verified.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { AlwaysAllowed } from '../../common/decorators/always-allowed.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -81,8 +80,11 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  login(@Body(new ZodValidationPipe(loginSchema)) dto: LoginDto) {
-    return this.auth.login(dto);
+  login(
+    @Ip() ip: string,
+    @Body(new ZodValidationPipe(loginSchema)) dto: LoginDto,
+  ) {
+    return this.auth.login(dto, ip);
   }
 
   @Public()
@@ -294,9 +296,10 @@ export class AuthController {
     return this.auth.revokeAllSessions(user.userId);
   }
 
+  // Pas d'EmailVerifiedGuard : la ré-authentification (+ MFA) prouve
+  // l'identité, et supprimer son compte doit rester possible sans e-mail vérifié.
   @Delete('me')
   @HttpCode(200)
-  @UseGuards(EmailVerifiedGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   deleteAccount(
     @CurrentUser() user: TenantContext,

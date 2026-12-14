@@ -76,7 +76,7 @@ function Chip({
         opacity: disabled ? 0.35 : 1,
       }}
     >
-      <Text style={{ color: active ? theme.onStrong : theme.text, fontWeight: '700' }}>
+      <Text style={{ color: active ? theme.primaryText : theme.text, fontWeight: '700' }}>
         {label}
       </Text>
     </Pressable>
