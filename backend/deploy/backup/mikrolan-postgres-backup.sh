@@ -27,7 +27,12 @@ readonly AWS_PROFILE_NAME="backup"
 readonly AWS_CREDENTIALS="/home/ubuntu/.aws/credentials"
 readonly AWS_CONFIG="/home/ubuntu/.aws/config"
 readonly TIMESTAMP="$(/usr/bin/date -u +%Y%m%d-%H%M%S)"
-readonly OUT_FILE="${BACKUP_DIR}/mikrolan-${TIMESTAMP}.sql.gz"
+# Dump chiffré au repos (age) : la clé PRIVÉE reste hors du VPS, donc une compromission
+# du serveur ne donne pas accès aux sauvegardes. Seule(s) la/les clé(s) PUBLIQUE(s)
+# destinataire(s) vivent ici, dans un fichier root-only.
+readonly AGE_RECIPIENTS_FILE="/etc/mikrolan/backup-age.recipients"
+readonly OUT_FILE="${BACKUP_DIR}/mikrolan-${TIMESTAMP}.sql.gz.age"
+readonly PLAIN_TMP="${BACKUP_DIR}/mikrolan-${TIMESTAMP}.sql.gz.plain"
 readonly TMP_FILE="${OUT_FILE}.partial"
 readonly START_EPOCH="$(/usr/bin/date +%s)"
 
@@ -37,40 +42,58 @@ log() {
 
 cleanup_partial() {
   [ -f "${TMP_FILE}" ] && /usr/bin/rm -f "${TMP_FILE}"
+  [ -f "${PLAIN_TMP}" ] && /usr/bin/rm -f "${PLAIN_TMP}"
 }
-trap cleanup_partial ERR
+trap cleanup_partial ERR EXIT
 
 log "START backup"
+
+# Précondition : destinataire(s) age présent(s). On refuse de produire une sauvegarde
+# qu'on ne saurait pas chiffrer plutôt que d'uploader un dump en clair.
+if [ ! -s "${AGE_RECIPIENTS_FILE}" ]; then
+  log "FAIL missing age recipients (${AGE_RECIPIENTS_FILE})"
+  /usr/bin/printf '%s\n' "mikrolan-postgres-backup: ${AGE_RECIPIENTS_FILE} absent ou vide" >&2
+  exit 1
+fi
 
 DB_PASSWORD="$(/usr/bin/docker inspect "${CONTAINER}" --format '{{range .Config.Env}}{{println .}}{{end}}' | /usr/bin/grep '^POSTGRES_PASSWORD=' | /usr/bin/cut -d= -f2-)"
 
 if ! /usr/bin/docker exec -e PGPASSWORD="${DB_PASSWORD}" "${CONTAINER}" \
   pg_dump -U "${DB_USER}" -d "${DB_NAME}" -h 127.0.0.1 -p "${DB_PORT}" \
-  | /usr/bin/gzip > "${TMP_FILE}"; then
+  | /usr/bin/gzip > "${PLAIN_TMP}"; then
   log "FAIL pg_dump"
-  /usr/bin/rm -f "${TMP_FILE}"
   exit 1
 fi
 
 unset DB_PASSWORD
 
 # gzip d'une entrée vide produit quand même ~20 octets : « -s » ne suffit pas.
-# On exige l'en-tête d'un vrai dump pg_dump.
-HEADER="$(/usr/bin/zcat "${TMP_FILE}" 2>/dev/null | /usr/bin/head -c 300 || true)"
+# On exige l'en-tête d'un vrai dump pg_dump (vérifié sur le clair AVANT chiffrement).
+HEADER="$(/usr/bin/zcat "${PLAIN_TMP}" 2>/dev/null | /usr/bin/head -c 300 || true)"
 case "${HEADER}" in
   *"PostgreSQL database dump"*) ;;
   *)
     log "FAIL invalid or empty dump"
-    /usr/bin/rm -f "${TMP_FILE}"
     exit 1
     ;;
 esac
+
+# Chiffrement au repos : age vers la/les clé(s) publique(s). Le clair est supprimé
+# immédiatement (le trap EXIT le retire aussi en cas d'échec).
+if ! /usr/bin/age -R "${AGE_RECIPIENTS_FILE}" -o "${TMP_FILE}" "${PLAIN_TMP}"; then
+  log "FAIL age encrypt"
+  exit 1
+fi
+/usr/bin/rm -f "${PLAIN_TMP}"
 
 /usr/bin/mv "${TMP_FILE}" "${OUT_FILE}"
 /usr/bin/chown mikrolan:mikrolan "${OUT_FILE}"
 /usr/bin/chmod 640 "${OUT_FILE}"
 
+# Purge au-delà de la rétention. Le glob couvre les dumps chiffrés (.sql.gz.age)
+# et les anciens dumps en clair (.sql.gz) laissés par les versions précédentes.
 /usr/bin/find "${BACKUP_DIR}" -maxdepth 1 -name 'mikrolan-*.sql.gz' -mtime "+${RETENTION_DAYS}" -delete
+/usr/bin/find "${BACKUP_DIR}" -maxdepth 1 -name 'mikrolan-*.sql.gz.age' -mtime "+${RETENTION_DAYS}" -delete
 
 SIZE="$(/usr/bin/stat -c %s "${OUT_FILE}")"
 NAME="$(/usr/bin/basename "${OUT_FILE}")"
@@ -97,3 +120,8 @@ END_EPOCH="$(/usr/bin/date +%s)"
 DURATION=$(( END_EPOCH - START_EPOCH ))
 
 log "OK file=${OUT_FILE} size=${SIZE} duration=${DURATION}s s3=${S3_STATUS}"
+
+# La copie hors-site fait partie du contrat de sauvegarde : un échec S3 doit être
+# visible (exit != 0 → OnFailure=mikrolan-backup-alert@ sur l'unité systemd), même
+# si le dump local chiffré est valide.
+[ "${S3_STATUS}" = "OK" ] || exit 1

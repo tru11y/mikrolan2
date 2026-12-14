@@ -31,6 +31,13 @@ OOMPolicy=stop
 
 # Durcissement : surface minimale, FS en lecture seule hors zones écrites explicitement.
 NoNewPrivileges=true
+# Accès distant WireGuard : le service (non-root) pilote `wg set/show` et `iptables`
+# (src/common/wireguard/wireguard.service.ts) quand WG_ENABLED=1. Sans ces capacités,
+# ces appels échouent (EPERM). CAP_NET_ADMIN est conservée en ambient malgré
+# NoNewPrivileges=true (les capacités ambient sont compatibles avec NNP) et bornée
+# au strict nécessaire. Si WG_ENABLED=0 en prod, ces deux lignes sont inoffensives.
+AmbientCapabilities=CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_ADMIN
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
