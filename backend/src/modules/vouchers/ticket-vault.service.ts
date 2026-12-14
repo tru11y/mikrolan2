@@ -37,6 +37,16 @@ export class TicketVaultService {
     if (!cloudBackup) {
       throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.SUBSCRIPTION_TIER_INSUFFICIENT, "La sauvegarde cloud n'est pas incluse dans votre formule.");
     }
+    // Le batch doit appartenir au tenant AVANT toute écriture : sinon une ligne
+    // orpheline (au nom de fichier choisi par l'appelant) resterait rattachée à
+    // un batchId d'un autre tenant. Le middleware scope déjà cette lecture.
+    const batch = await this.prisma.voucherBatch.findFirst({
+      where: { id: batchId },
+      select: { id: true },
+    });
+    if (!batch) {
+      throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.BATCH_NOT_FOUND, 'Lot introuvable.');
+    }
     try {
       const dir = resolve(process.cwd(), VAULT_DIR, tenantId);
       await mkdir(dir, { recursive: true });
@@ -130,9 +140,10 @@ export class TicketVaultService {
     return Object.assign(stream, { fileName: record.fileName });
   }
 
-  async listByBatch(batchId: string) {
+  async listByBatch(batchId: string, tenantId: string) {
+    // tenantId explicite (défense en profondeur) EN PLUS du scope middleware.
     return this.prisma.ticketVault.findMany({
-      where: { batchId },
+      where: { batchId, tenantId },
       select: { id: true, fileName: true, sizeByte: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
     });

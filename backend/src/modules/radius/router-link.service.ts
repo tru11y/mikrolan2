@@ -370,11 +370,42 @@ export class RouterLinkService {
   }
 
   /** Coupe use-radius sur le routeur. Best-effort : échec loggé, jamais propagé. */
+  /**
+   * Vrai si `routerId` est encore membre d'un AUTRE lien RADIUS ACTIF que
+   * `excludeLinkId`. `use-radius` est posé sur le profil hotspot de l'APPAREIL
+   * (global au routeur) : le couper pour un lien tuerait RADIUS sur tous les
+   * autres liens qu'il sert encore.
+   */
+  private async routerServesOtherActiveRadiusLink(
+    routerId: string,
+    excludeLinkId: string,
+  ): Promise<boolean> {
+    const other = await this.prisma.routerLinkMember.count({
+      where: {
+        routerId,
+        linkId: { not: excludeLinkId },
+        link: {
+          authMode: RouterLinkAuthMode.RADIUS,
+          status: RouterLinkStatus.ACTIVE,
+        },
+      },
+    });
+    return other > 0;
+  }
+
   private async disableRadiusOnDevice(
     routerId: string,
     linkId: string,
     stage: string,
   ): Promise<void> {
+    // Ne jamais couper use-radius si le routeur sert encore un autre lien RADIUS
+    // actif : sinon ses tickets (et ceux de l'autre lien) seraient refusés.
+    if (await this.routerServesOtherActiveRadiusLink(routerId, linkId)) {
+      this.logger.log(
+        `use-radius conservé sur ${routerId} (membre d'un autre lien RADIUS actif, stage=${stage})`,
+      );
+      return;
+    }
     try {
       await this.remote.run(routerId, async (c) => {
         const profile = await profileNameForServer(c, HS_SERVER);
@@ -742,20 +773,9 @@ export class RouterLinkService {
     });
     for (const member of members) {
       if (member.router.mode === ManagementMode.REMOTE) {
-        try {
-          await this.remote.run(member.routerId, async (c) => {
-            const profile = await profileNameForServer(c, HS_SERVER);
-            await disableHotspotRadius(c, profile);
-          });
-        } catch (err) {
-          this.logger.warn({
-            errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
-            linkId,
-            routerId: member.routerId,
-            stage: 'deactivate',
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
+        // Passe par le helper gardé : ne coupe use-radius que si le routeur ne
+        // sert aucun autre lien RADIUS actif.
+        await this.disableRadiusOnDevice(member.routerId, linkId, 'deactivateLink');
       }
       await this.markMemberRadius(member.id, member.radiusReadyAt, false);
     }

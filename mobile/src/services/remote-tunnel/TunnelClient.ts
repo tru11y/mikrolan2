@@ -231,7 +231,15 @@ export class TunnelClient {
 
   private touchIdle(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => this.close(4000, 'idle timeout'), IDLE_TIMEOUT_MS);
+    this.idleTimer = setTimeout(() => this.handleIdleTimeout(), IDLE_TIMEOUT_MS);
+  }
+
+  private handleIdleTimeout(): void {
+    if (this.closed) return;
+    // close() positionne closed=true et empêche ws.onclose d'émettre onClose :
+    // on émet nous-mêmes pour que le runtime fasse teardown (sinon forwarders vivants).
+    this.close(4000, 'idle timeout');
+    this.events.onClose(4000, 'idle timeout');
   }
 
   private cleanup(): void {

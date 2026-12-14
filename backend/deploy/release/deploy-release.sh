@@ -97,6 +97,8 @@ fi
 if [ -n "$new_migrations" ]; then
   log "nouvelles migrations :${new_migrations}"
   [ -x "$BACKUP_CMD" ] || [ "$REQUIRE_ROOT" != "1" ] || die "script de sauvegarde introuvable ($BACKUP_CMD) : migration refusée"
+  # Garde anti-escalade : root ne lance BACKUP_CMD que s'il est root-only.
+  assert_root_only_cmd "$BACKUP_CMD"
   log "sauvegarde de la base avant migration"
   "$BACKUP_CMD" || die "la sauvegarde a échoué : migration et bascule annulées"
   log "migration"
@@ -127,6 +129,14 @@ else
   switch_to "$previous"
   "$SYSTEMCTL" restart "$SERVICE" || true
   if wait_health; then
+    if [ -n "$new_migrations" ]; then
+      # Le code est revenu en arrière mais le SCHÉMA reste migré en avant : si une
+      # migration était destructive, l'ancien code peut être incompatible. On le
+      # signale explicitement plutôt que de laisser croire à un rollback complet.
+      record_deploy "ROLLED_BACK_SCHEMA_AHEAD $sha → $previous (migrations appliquées :${new_migrations})"
+      log "ATTENTION : rollback code effectué mais schéma déjà migré (${new_migrations}). Vérifier la compatibilité ; restauration DB éventuelle depuis la sauvegarde pré-migration (docs/runbooks/deploy-interrupted.md)."
+      die "déploiement annulé : version précédente remise en service, mais SCHÉMA en avance — vérifier la compatibilité DB"
+    fi
     record_deploy "ROLLED_BACK $sha → $previous"
     die "déploiement annulé automatiquement : la version précédente a été remise en service"
   fi

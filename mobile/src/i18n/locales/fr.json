@@ -399,6 +399,9 @@
     "idempotencyUnavailable": "Protection anti-doublons indisponible sur l'appareil. Vérifiez le lot dans Fichiers ou contactez le support avant de réessayer.",
     "idempotencyIncoherent": "Protection anti-doublons incohérente sur l'appareil. Vérifiez le lot dans Fichiers ou contactez le support — ne régénérez pas aveuglément.",
     "idempotencyLimitReached": "Plusieurs lots sont encore en attente de résolution. Vérifiez-les dans Fichiers avant d'en créer un nouveau.",
+    "unblockAfterCheck": "J'ai vérifié mes lots — débloquer",
+    "unblockTitle": "Débloquer la création de tickets ?",
+    "unblockMessage": "Faites-le seulement après avoir vérifié dans Fichiers que le lot précédent est bien créé ou bien abandonné. Sinon, vous risquez de créer le même lot deux fois.",
     "viewFiles": "Voir Fichiers"
   },
   "verifyTicket": {
@@ -1027,6 +1030,8 @@
     "rateLabel": "Débit (envoi/réception)",
     "ratePlaceholder": "Ex. 5M/10M",
     "deleteProfileTitle": "Supprimer ce profil ?",
+    "deletePlanMessage": "« {{name}} » sera supprimé. Action irréversible.",
+    "deletePlanTitle": "Supprimer ce forfait ?",
     "deleteProfileMessage": "« {{name}} » sera retiré du routeur. Les clients actuellement connectés avec ce forfait peuvent être déconnectés, et les tickets qui s'y rattachent perdent leur profil. Action irréversible.",
     "totalPlans": "Forfaits",
     "avgPrice": "Prix moyen (F)",
@@ -1317,6 +1322,9 @@
     "deleteTicketMessage": "Le code {{code}} sera supprimé définitivement — impossible à annuler.",
     "deleteBatchTitle": "Supprimer ce lot ?",
     "deleteBatchPreviewError": "Impossible d'analyser ce lot.",
+    "revokeTicketMessage": "Le ticket « {{code}} » ne pourra plus être utilisé. Action irréversible.",
+    "revokeTicketTitle": "Révoquer le ticket ?",
+    "cleanupPreviewError": "Impossible d'analyser le nettoyage.",
     "deleteBatchAnalyzing": "Analyse du lot en cours…",
     "deleteBatchMessage": "{{count}} ticket(s) de ce lot seront supprimés définitivement — impossible à annuler.",
     "deleteBatchMessageEligible": "🗑️ {{count}} ticket(s) inutilisé(s) ou annulé(s) de ce lot seront supprimés définitivement.",

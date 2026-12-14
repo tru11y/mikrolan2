@@ -215,8 +215,8 @@ export class ScriptedAdvisor implements AdvisorEngine {
         ];
       case 'payment':
         return [
-          "Le paiement est manuel : vous faites votre demande de passage Pro dans l’application, un administrateur vérifie et active votre compte.",
-          "Aucun paiement en ligne n’est requis. Vous recevez une notification dans l’app dès que l’activation est faite.",
+          "Le paiement se fait en ligne par Mobile Money (Wave / Orange Money) : vous choisissez votre formule dans l’application et payez directement.",
+          "L’activation est automatique dès le paiement confirmé — aucune validation manuelle, aucune attente.",
         ];
       case 'human':
         return [

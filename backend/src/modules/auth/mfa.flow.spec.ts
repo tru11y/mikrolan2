@@ -42,9 +42,12 @@ function setup(overrides: Record<string, unknown> = {}) {
   };
   const mfa = new MfaService(prisma as never, crypto as never);
   const loginThrottle = {
-    isLocked: jest.fn().mockResolvedValue(false),
-    recordFailure: jest.fn().mockResolvedValue(undefined),
-    reset: jest.fn().mockResolvedValue(undefined),
+    isIpLocked: jest.fn().mockResolvedValue(false),
+    recordIpFailure: jest.fn().mockResolvedValue(undefined),
+    resetIp: jest.fn().mockResolvedValue(undefined),
+    isMfaLocked: jest.fn().mockResolvedValue(false),
+    recordMfaFailure: jest.fn().mockResolvedValue(undefined),
+    resetMfa: jest.fn().mockResolvedValue(undefined),
   };
   const auth = new AuthService(
     prisma as never,
@@ -68,7 +71,7 @@ beforeAll(async () => {
 describe('login avec MFA', () => {
   it('mot de passe OK sans code → AUTH_MFA_REQUIRED, aucun jeton émis', async () => {
     const { auth, tokens } = setup();
-    await expect(auth.login({ email: 'a@b.co', password: PASSWORD })).rejects.toMatchObject({
+    await expect(auth.login({ email: 'a@b.co', password: PASSWORD }, '9.9.9.9')).rejects.toMatchObject({
       response: expect.objectContaining({ errorCode: ErrorCode.AUTH_MFA_REQUIRED }),
     });
     expect(tokens.issueTokens).not.toHaveBeenCalled();
@@ -77,7 +80,7 @@ describe('login avec MFA', () => {
   it('mot de passe OK + mauvais code → AUTH_MFA_INVALID, aucun jeton émis', async () => {
     const { auth, tokens } = setup();
     const wrong = totpAt(SECRET, now() + 10);
-    await expect(auth.login({ email: 'a@b.co', password: PASSWORD, totpCode: wrong })).rejects.toMatchObject({
+    await expect(auth.login({ email: 'a@b.co', password: PASSWORD, totpCode: wrong }, '9.9.9.9')).rejects.toMatchObject({
       response: expect.objectContaining({ errorCode: ErrorCode.AUTH_MFA_INVALID }),
     });
     expect(tokens.issueTokens).not.toHaveBeenCalled();
@@ -86,7 +89,7 @@ describe('login avec MFA', () => {
   it('mauvais mot de passe + bon code → refusé (le code ne remplace pas le mot de passe)', async () => {
     const { auth, tokens } = setup();
     await expect(
-      auth.login({ email: 'a@b.co', password: 'wrong-password', totpCode: totpAt(SECRET, now()) }),
+      auth.login({ email: 'a@b.co', password: 'wrong-password', totpCode: totpAt(SECRET, now()) }, '9.9.9.9'),
     ).rejects.toBeDefined();
     expect(tokens.issueTokens).not.toHaveBeenCalled();
   });
@@ -94,19 +97,19 @@ describe('login avec MFA', () => {
   it('mot de passe OK + bon code → jetons émis', async () => {
     const { auth, tokens } = setup();
     await expect(
-      auth.login({ email: 'a@b.co', password: PASSWORD, totpCode: totpAt(SECRET, now()) }),
+      auth.login({ email: 'a@b.co', password: PASSWORD, totpCode: totpAt(SECRET, now()) }, '9.9.9.9'),
     ).resolves.toMatchObject({ accessToken: 'a' });
     expect(tokens.issueTokens).toHaveBeenCalledTimes(1);
   });
 
   it('compte sans MFA → connexion inchangée', async () => {
     const { auth } = setup({ totpEnabledAt: null, totpSecretEnc: null });
-    await expect(auth.login({ email: 'a@b.co', password: PASSWORD })).resolves.toMatchObject({ accessToken: 'a' });
+    await expect(auth.login({ email: 'a@b.co', password: PASSWORD }, '9.9.9.9')).resolves.toMatchObject({ accessToken: 'a' });
   });
 
   it('secret en attente (setup sans enable) → MFA non exigée', async () => {
     const { auth } = setup({ totpEnabledAt: null });
-    await expect(auth.login({ email: 'a@b.co', password: PASSWORD })).resolves.toBeDefined();
+    await expect(auth.login({ email: 'a@b.co', password: PASSWORD }, '9.9.9.9')).resolves.toBeDefined();
   });
 });
 

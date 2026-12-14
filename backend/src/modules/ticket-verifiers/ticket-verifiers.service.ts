@@ -343,6 +343,11 @@ export class TicketVerifiersService {
     if (current.status === next) {
       return toPublic(current);
     }
+    // Réactivation : repasse par la limite d'utilisateurs de la formule, sinon
+    // suspendre puis réactiver permettait de dépasser le plafond.
+    if (next === UserStatus.ACTIVE) {
+      await this.subscriptions.assertUserLimit(ctx.tenantId);
+    }
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id },
