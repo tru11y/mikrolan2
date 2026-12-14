@@ -425,12 +425,21 @@ export interface ReconcilableBatch {
  * (par batchId OU par empreinte routerId+planId+quantity — l'empreinte
  * d'idempotence), on `forceClear`. Aucune I/O réseau : l'appelant fournit la
  * liste des lots serveur. Retourne le nombre d'intentions purgées.
+ *
+ * Cas ORPHELIN : une intention peut n'avoir JAMAIS abouti côté serveur (le push
+ * a échoué avant de créer quoi que ce soit — vrai timeout réseau). Elle n'a
+ * alors aucun lot correspondant, dans aucun statut : ni terminal à matcher, ni
+ * in-flight à préserver. Une telle intention ne sera jamais résolue et occupe à
+ * vie une place de MAX_INTENTIONS. On la purge UNIQUEMENT si elle est EXPIRÉE
+ * (fenêtre de reprise dépassée, cf. INTENTION_TTL_MS) ET qu'aucun lot serveur
+ * (tous statuts confondus) ne correspond à son batchId ou à son empreinte :
+ * aucun ticket n'a été créé → zéro risque de doublon.
  */
 export async function reconcileIntentions(
   repo: Pick<VoucherIdempotencyRepo, 'inspect' | 'forceClear'>,
   routerId: string,
   serverBatches: ReconcilableBatch[],
-  now?: Date,
+  now: Date = new Date(),
 ): Promise<number> {
   const state = await repo.inspect(now);
   if (state.kind !== 'LOADED') return 0;
@@ -441,13 +450,26 @@ export async function reconcileIntentions(
     terminal.map((b) => intentionFingerprint({ routerId: b.routerId, planId: b.planId, quantity: b.quantity })),
   );
 
+  // Traces serveur TOUS statuts : sert à distinguer un orphelin (aucune trace)
+  // d'un lot encore en cours de création (trace présente → ne pas toucher).
+  const knownIds = new Set(serverBatches.map((b) => b.id));
+  const knownFingerprints = new Set(
+    serverBatches.map((b) => intentionFingerprint({ routerId: b.routerId, planId: b.planId, quantity: b.quantity })),
+  );
+
   let cleared = 0;
   for (const intention of Object.values(state.intentions)) {
     if (intention.routerId !== routerId) continue;
+    const fp = intentionFingerprint(intention);
     const resolved =
       (intention.batchId !== undefined && terminalIds.has(intention.batchId)) ||
-      terminalFingerprints.has(intentionFingerprint(intention));
-    if (resolved) {
+      terminalFingerprints.has(fp);
+    const hasServerTrace =
+      (intention.batchId !== undefined && knownIds.has(intention.batchId)) ||
+      knownFingerprints.has(fp);
+    const expired = now.getTime() - new Date(intention.createdAt).getTime() > INTENTION_TTL_MS;
+    const orphan = expired && !hasServerTrace;
+    if (resolved || orphan) {
       await repo.forceClear(intention.key);
       cleared += 1;
     }
