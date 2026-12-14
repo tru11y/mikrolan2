@@ -177,7 +177,10 @@ jobs:
               cd "$REPO/backend"
               sudo npm ci --legacy-peer-deps
               sudo npx prisma generate
-              sudo npx prisma migrate deploy
+              # Migrations (DDL) sous le rôle propriétaire MIGRATE_DATABASE_URL si défini,
+              # sinon repli sur DATABASE_URL. Le runtime, lui, tourne sous le rôle app non-superuser.
+              migrate_url="$(grep -m1 '^MIGRATE_DATABASE_URL=' .env | cut -d= -f2- | tr -d '"')"
+              sudo env ${migrate_url:+DATABASE_URL="$migrate_url"} npx prisma migrate deploy
               sudo npm run build
               sudo chown -R mikrolan:mikrolan "$REPO"
               sudo systemctl restart mikrolan-api
