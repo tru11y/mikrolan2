@@ -687,6 +687,13 @@
   "saspay": {
     "title": "Paiement Mobile Money",
     "summary": "Montant à payer",
+    "amountLabel": "Montant",
+    "plan": "Forfait",
+    "billingPeriod": "Périodicité",
+    "periodMonthly": "Mensuel",
+    "periodAnnual": "Annuel",
+    "reference": "Référence",
+    "referenceCopy": "Copier la référence du paiement",
     "cta": "Payer par Mobile Money",
     "ctaOpening": "Ouverture…",
     "disclaimer": "Vous allez être redirigé vers une page sécurisée (SasPay) pour choisir votre réseau (MTN, Moov, Orange, Wave) et confirmer le paiement.",
