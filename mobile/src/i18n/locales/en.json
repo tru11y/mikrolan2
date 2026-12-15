@@ -402,7 +402,10 @@
     "unblockAfterCheck": "I checked my batches — unblock",
     "unblockTitle": "Unblock ticket creation?",
     "unblockMessage": "Only do this after checking in Files that the previous batch was either created or abandoned. Otherwise you may create the same batch twice.",
-    "viewFiles": "View Files"
+    "viewFiles": "View Files",
+    "readyCount_one": "{{n}} ready",
+    "readyCount_other": "{{n}} ready",
+    "readyNone": "none ready"
   },
   "verifyTicket": {
     "title": "Verify a ticket",

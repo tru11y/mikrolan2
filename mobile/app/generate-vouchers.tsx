@@ -18,6 +18,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Plan, type VoucherItem, type GenerateResult } from '@/src/lib/api';
 import { useTranslation } from 'react-i18next';
 import { describeError } from '@/src/lib/errors';
+import { formatNumber } from '@/src/lib/format';
+import { stockByPlan } from '@/src/lib/sellStock';
+import { bestSellerId } from '@/src/lib/planHighlight';
 import { lanBlockMessageKey, resolveVerifiedLanRoute } from '@/src/lib/lanRouting';
 import { PartialPushError, pushVouchersLan } from '@/src/services/mikrotik-lan/hotspotLan';
 import { finalGenerationOutcome, shouldPushViaLan } from '@/src/lib/voucherGeneration';
@@ -25,15 +28,7 @@ import { reportSilent, swallow } from '@/src/lib/report';
 import { TicketCard } from '@/src/components/TicketCard';
 import { printTickets, printTicketsDirect } from '@/src/lib/ticketsPdf';
 import { LAST_BATCH_KEY, parseLastBatch, serializeLastBatch } from '@/src/lib/lastBatch';
-import {
-  Banner,
-  Button,
-  ErrorState,
-  Press,
-  Skeleton,
-  useToast,
-  withAlpha,
-} from '@/src/components/ui';
+import { Banner, Button, ErrorState, Press, Skeleton, type, useToast, weight, withAlpha } from '@/src/components/ui';
 import { useTheme, type ThemeColors } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
@@ -102,6 +97,7 @@ function Row({
 function BatchResult({
   theme,
   t,
+  lang,
   outcome,
   batchSeq,
   plan,
@@ -125,6 +121,7 @@ function BatchResult({
 }: {
   theme: ThemeColors;
   t: TFn;
+  lang: string;
   outcome: 'SUCCESS' | 'PARTIAL_SUCCESS' | 'FAILED';
   batchSeq: number | null;
   plan: Plan | null;
@@ -173,7 +170,16 @@ function BatchResult({
           backgroundColor: withAlpha(tone, 0.12),
         }}
       >
-        <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: tone, alignItems: 'center', justifyContent: 'center' }}>
+        <View
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            backgroundColor: tone,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
           <Ionicons name={failed ? 'close' : partial ? 'alert' : 'checkmark'} size={26} color={theme.bg} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
@@ -192,11 +198,20 @@ function BatchResult({
       ) : null}
 
       {!failed ? (
-        <View style={{ borderRadius: 12, borderWidth: 1, borderColor: theme.border, backgroundColor: theme.surface, padding: 16, gap: 10 }}>
+        <View
+          style={{
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: theme.border,
+            backgroundColor: theme.surface,
+            padding: 16,
+            gap: 10,
+          }}
+        >
           {batchSeq != null ? <Row label={t('tickets.batchLabel', { seq: batchSeq })} value="" theme={theme} /> : null}
           <Row
             label={t('tickets.batchValue')}
-            value={`${((plan?.priceXof ?? 0) * quantity).toLocaleString('fr-FR')} FCFA`}
+            value={`${formatNumber((plan?.priceXof ?? 0) * quantity, lang)} FCFA`}
             theme={theme}
             emphasis
           />
@@ -209,9 +224,7 @@ function BatchResult({
         <View style={{ gap: 8 }}>
           <Button title={t('tickets.viewFiles')} onPress={onOpenFiles} />
           <Button title={t('common.close')} variant="ghost" onPress={onNewBatch} />
-          {onUnblock ? (
-            <Button title={t('tickets.unblockAfterCheck')} variant="ghost" onPress={onUnblock} />
-          ) : null}
+          {onUnblock ? <Button title={t('tickets.unblockAfterCheck')} variant="ghost" onPress={onUnblock} /> : null}
         </View>
       ) : (
         <>
@@ -220,13 +233,22 @@ function BatchResult({
               <Button title={t('common.share')} variant="ghost" onPress={onShare} />
             </View>
             <View style={{ flex: 1 }}>
-              <Button title={t('tickets.printDirect')} variant="ghost" onPress={onPrintDirect} loading={printDirectBusy} />
+              <Button
+                title={t('tickets.printDirect')}
+                variant="ghost"
+                onPress={onPrintDirect}
+                loading={printDirectBusy}
+              />
             </View>
             <View style={{ flex: 1 }}>
               <Button title={t('tickets.formatPdf')} variant="ghost" onPress={onPrintPdf} loading={printBusy} />
             </View>
           </View>
-          <Press accessibilityRole="button" onPress={onToggleTickets} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+          <Press
+            accessibilityRole="button"
+            onPress={onToggleTickets}
+            style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+          >
             <Text style={{ color: theme.primary, fontSize: 15, fontWeight: '600' }}>
               {showTickets ? t('tickets.hideCodes') : t('tickets.viewCodes', { count: quantity })}
             </Text>
@@ -241,7 +263,7 @@ export default function GenerateVouchersScreen() {
   const theme = useTheme();
   const { routerId } = useLocalSearchParams<{ routerId: string }>();
   const router = useRouter();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const toast = useToast();
   const navHeight = useBottomNavHeight();
@@ -254,6 +276,18 @@ export default function GenerateVouchersScreen() {
   const routerQuery = useQuery({
     queryKey: ['router', routerId],
     queryFn: () => api.routers.get(routerId),
+    enabled: Boolean(routerId),
+  });
+  // Stock déjà prêt et meilleure vente : on crée des tickets justement quand
+  // un forfait s'épuise, l'information doit être là au moment du choix.
+  const batchesQuery = useQuery({
+    queryKey: ['batches', routerId],
+    queryFn: () => api.routers.listBatches(routerId),
+    enabled: Boolean(routerId),
+  });
+  const salesQuery = useQuery({
+    queryKey: ['analytics', 'overview', 'last30days', undefined, undefined, routerId],
+    queryFn: () => api.analytics.overview({ period: 'last30days', routerId }),
     enabled: Boolean(routerId),
   });
   const [planId, setPlanId] = useState<string | null>(null);
@@ -288,11 +322,7 @@ export default function GenerateVouchersScreen() {
   // le contenu stocké ne contient JAMAIS de code de ticket ou de secret, cf.
   // `voucherIdempotency.ts` et ses tests.
   const idempotencyRepo = useMemo(
-    () =>
-      createVoucherIdempotencyRepo(
-        AsyncStorage as unknown as KeyValueStorage,
-        () => randomUUID(),
-      ),
+    () => createVoucherIdempotencyRepo(AsyncStorage as unknown as KeyValueStorage, () => randomUUID()),
     [],
   );
   // Verrou synchrone : empêche deux appels concurrents au handler `generate()`
@@ -321,6 +351,20 @@ export default function GenerateVouchersScreen() {
       cancelled = true;
     };
   }, [plans, routerId]);
+
+  const readyByPlan = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of stockByPlan(batchesQuery.data)) map.set(s.planId, s.count);
+    return map;
+  }, [batchesQuery.data]);
+  const bestPlanId = useMemo(
+    () =>
+      bestSellerId(
+        (salesQuery.data?.topPlans ?? []).map((p) => ({ planId: p.planId, salesCount: p.salesCount })),
+        (plansQuery.data ?? []).map((p) => p.id),
+      ),
+    [salesQuery.data, plansQuery.data],
+  );
 
   const selectedPlan = plansQuery.data?.find((p) => p.id === planId) ?? null;
   const totalValueXof = (selectedPlan?.priceXof ?? 0) * quantity;
@@ -495,11 +539,7 @@ export default function GenerateVouchersScreen() {
     let httpStatus = 200;
     let retryAfterHeader: string | null = null;
     try {
-      const envelope = await api.routers.generateVouchers(
-        routerId,
-        { planId, quantity },
-        { idempotencyKey },
-      );
+      const envelope = await api.routers.generateVouchers(routerId, { planId, quantity }, { idempotencyKey });
       res = envelope.data;
       httpStatus = envelope.status;
       retryAfterHeader = envelope.retryAfter;
@@ -573,10 +613,13 @@ export default function GenerateVouchersScreen() {
         const creds = route.creds;
         observedIdentity = route.observedIdentity ?? undefined;
         if (!creds) {
-          failureMessage =
-            route.state === 'NO_CREDS' ? t('tickets.localCredsRequired') : t('tickets.lanMismatchBlock');
+          failureMessage = route.state === 'NO_CREDS' ? t('tickets.localCredsRequired') : t('tickets.lanMismatchBlock');
           pushedCount = 0;
-          await reportFailure(failureMessage, route.state === 'NO_CREDS' ? 'ROUTER_CREDS_MISSING' : 'LAN_IDENTITY_NOT_VERIFIED', 0);
+          await reportFailure(
+            failureMessage,
+            route.state === 'NO_CREDS' ? 'ROUTER_CREDS_MISSING' : 'LAN_IDENTITY_NOT_VERIFIED',
+            0,
+          );
         } else {
           const items = await pushVouchersLan(creds, res.vouchers, lanPush);
           pushedCount = items.length;
@@ -596,14 +639,22 @@ export default function GenerateVouchersScreen() {
           const pushed = e.pushed;
           pushedCount = pushed.length;
           await api.routers
-            .confirmVouchers(routerId, { batchId: res.batchId, items: pushed, observedRouterIdentity: observedIdentity })
+            .confirmVouchers(routerId, {
+              batchId: res.batchId,
+              items: pushed,
+              observedRouterIdentity: observedIdentity,
+            })
             .then(() => {
               for (const it of pushed) confirmedIds.add(it.id);
             })
             .catch(swallow('generate.confirm-partial'));
         } else {
           pushedCount = 0;
-          await reportFailure(described.message, described.errorCode ?? (e instanceof Error ? e.name : 'LAN_PUSH_FAILED'), 0);
+          await reportFailure(
+            described.message,
+            described.errorCode ?? (e instanceof Error ? e.name : 'LAN_PUSH_FAILED'),
+            0,
+          );
         }
       }
     }
@@ -633,9 +684,7 @@ export default function GenerateVouchersScreen() {
           : t('tickets.radiusLinkIncompleteGeneric')
       : null;
     setLastFailureMessage(
-      outcome === 'FAILED'
-        ? (radiusBlockMessage ?? failureMessage ?? t('tickets.provisionFailed'))
-        : failureMessage,
+      outcome === 'FAILED' ? (radiusBlockMessage ?? failureMessage ?? t('tickets.provisionFailed')) : failureMessage,
     );
     // Avertissement non bloquant : le lot EST créé et distribuable ici, mais
     // certains routeurs du lien ne sont pas encore configurés pour le partage.
@@ -762,6 +811,7 @@ export default function GenerateVouchersScreen() {
             <BatchResult
               theme={theme}
               t={t}
+              lang={i18n.language}
               outcome={lastOutcome}
               batchSeq={lastBatchSeq}
               plan={selectedPlan}
@@ -835,7 +885,9 @@ export default function GenerateVouchersScreen() {
                   onPress={() => router.push({ pathname: '/plans', params: { routerId } })}
                 >
                   <View style={{ minHeight: 44, justifyContent: 'center' }}>
-                    <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.managePlans')}</Text>
+                    <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>
+                      {t('tickets.managePlans')}
+                    </Text>
                   </View>
                 </Press>
               </View>
@@ -873,9 +925,30 @@ export default function GenerateVouchersScreen() {
                           onPress={() => setPlanId(p.id)}
                           style={choice(selected)}
                         >
-                          <Text numberOfLines={1} style={{ color: theme.text, fontSize: 15, fontWeight: '600' }}>{p.name}</Text>
-                          <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                            {p.priceXof.toLocaleString('fr-FR')} FCFA · {fmtDuration(p.durationMinutes)}
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Text
+                              numberOfLines={1}
+                              style={{
+                                flexShrink: 1,
+                                color: theme.text,
+                                fontSize: type.bodyLg,
+                                fontWeight: weight.semibold,
+                              }}
+                            >
+                              {p.name}
+                            </Text>
+                            {p.id === bestPlanId ? <Ionicons name="star" size={12} color={theme.gold} /> : null}
+                          </View>
+                          <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                            {formatNumber(p.priceXof, i18n.language)} FCFA · {fmtDuration(p.durationMinutes)}
+                          </Text>
+                          <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                            {readyByPlan.has(p.id)
+                              ? t('tickets.readyCount', {
+                                  count: readyByPlan.get(p.id) ?? 0,
+                                  n: formatNumber(readyByPlan.get(p.id) ?? 0, i18n.language),
+                                })
+                              : t('tickets.readyNone')}
                           </Text>
                         </Press>
                       </View>
@@ -924,7 +997,14 @@ export default function GenerateVouchersScreen() {
                   keyboardType="number-pad"
                   inputMode="numeric"
                   selectTextOnFocus
-                  style={{ flex: 1, color: theme.text, fontSize: 18, fontWeight: '700', textAlign: 'center', paddingVertical: 4 }}
+                  style={{
+                    flex: 1,
+                    color: theme.text,
+                    fontSize: 18,
+                    fontWeight: '700',
+                    textAlign: 'center',
+                    paddingVertical: 4,
+                  }}
                 />
                 <Press
                   accessibilityLabel={t('tickets.qtyIncreaseA11y')}
@@ -936,7 +1016,11 @@ export default function GenerateVouchersScreen() {
                   </View>
                 </Press>
               </View>
-              <Text style={{ color: theme.textMuted, fontSize: 12 }}>{t('tickets.quantityHint', { max: MAX_QUANTITY })}</Text>
+              {customQuantity ? (
+                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                  {t('tickets.quantityHint', { max: MAX_QUANTITY })}
+                </Text>
+              ) : null}
             </View>
 
             {/* Format, avec le modèle d'impression juste à côté. */}
@@ -948,7 +1032,9 @@ export default function GenerateVouchersScreen() {
                   onPress={() => router.push({ pathname: '/ticket-settings', params: { routerId } })}
                 >
                   <View style={{ minHeight: 44, justifyContent: 'center' }}>
-                    <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>{t('tickets.printTemplate')}</Text>
+                    <Text style={{ color: theme.primary, fontSize: 14, fontWeight: '600' }}>
+                      {t('tickets.printTemplate')}
+                    </Text>
                   </View>
                 </Press>
               </View>
@@ -1003,7 +1089,7 @@ export default function GenerateVouchersScreen() {
                   {t('tickets.summaryLine', { count: quantity, plan: selectedPlan.name })}
                 </Text>
                 <Text style={{ color: theme.text, fontSize: 14, fontWeight: '700' }}>
-                  {totalValueXof.toLocaleString('fr-FR')} FCFA
+                  {formatNumber(totalValueXof, i18n.language)} FCFA
                 </Text>
               </View>
             ) : null}
