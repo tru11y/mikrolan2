@@ -98,5 +98,7 @@ export async function scanLan(
     if (b === gateway) return 1;
     return 0;
   });
-  return { ip: isIp(ip) ? ip : null, gateway, hosts: found };
+  // Passerelle déduite (iOS) : on ne l'annonce que si un routeur y a réellement répondu.
+  const confirmedGateway = gateway && info?.gatewayIsGuess && !found.includes(gateway) ? null : gateway;
+  return { ip: isIp(ip) ? ip : null, gateway: confirmedGateway, hosts: found };
 }
