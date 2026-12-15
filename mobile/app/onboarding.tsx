@@ -1,5 +1,5 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FlatList, Text, useWindowDimensions, View, type ViewToken } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -54,6 +54,12 @@ export default function OnboardingScreen() {
   const { width } = useWindowDimensions();
   const [currentIndex, setCurrentIndex] = useState(0);
   const flatListRef = useRef<FlatList<Step>>(null);
+
+  // Les pages suivent la nouvelle largeur, mais pas le scroll déjà posé : sans
+  // ce recalage, une rotation laisse deux demi-pages à l'écran.
+  useEffect(() => {
+    flatListRef.current?.scrollToOffset({ offset: width * currentIndex, animated: false });
+  }, [width, currentIndex]);
 
   const accentOf = (step: Step): string =>
     step.accent === 'secondary'
