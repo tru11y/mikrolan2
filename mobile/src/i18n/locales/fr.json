@@ -405,7 +405,10 @@
     "unblockAfterCheck": "J'ai vérifié mes lots — débloquer",
     "unblockTitle": "Débloquer la création de tickets ?",
     "unblockMessage": "Faites-le seulement après avoir vérifié dans Fichiers que le lot précédent est bien créé ou bien abandonné. Sinon, vous risquez de créer le même lot deux fois.",
-    "viewFiles": "Voir Fichiers"
+    "viewFiles": "Voir Fichiers",
+    "readyCount_one": "{{n}} prêt",
+    "readyCount_other": "{{n}} prêts",
+    "readyNone": "aucun prêt"
   },
   "verifyTicket": {
     "title": "Vérifier un ticket",
