@@ -420,6 +420,39 @@ export async function addHotspotUser(
   return rows.find((r) => 'ret' in r)?.ret ?? '';
 }
 
+export interface RouterHotspotUser {
+  id: string;
+  name: string;
+  password: string;
+  profile: string;
+  /** RouterOS time ("0s" tant que le ticket n'a jamais servi). */
+  uptime: string;
+  disabled: boolean;
+}
+
+/**
+ * Lit les hotspot users déjà présents sur le routeur (lecture seule). Les entrées
+ * système (`default=true`, ex. `default-trial`) ne sont pas des tickets.
+ */
+export async function listHotspotUsers(
+  c: RouterOsApiClient,
+): Promise<RouterHotspotUser[]> {
+  const rows = await c.command([
+    '/ip/hotspot/user/print',
+    '=.proplist=.id,name,password,profile,uptime,disabled,default',
+  ]);
+  return rows
+    .filter((r) => r['.id'] && r.name && r.default !== 'true')
+    .map((r) => ({
+      id: r['.id'],
+      name: r.name,
+      password: r.password ?? '',
+      profile: r.profile || 'default',
+      uptime: r.uptime || '0s',
+      disabled: r.disabled === 'true',
+    }));
+}
+
 export type IpBindingType = 'bypassed' | 'blocked' | 'regular';
 
 export interface IpBinding {
