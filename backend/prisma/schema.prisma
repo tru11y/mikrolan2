@@ -250,6 +250,8 @@ model Tenant {
   routerLinkMembers         RouterLinkMember[]
   merchantAccount           MerchantAccount?
   ticketOrders              TicketOrder[]
+  vendorTicketHandouts      VendorTicketHandout[]
+  cashRemittances           CashRemittance[]
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
   deletedAt                 DateTime?
@@ -302,6 +304,10 @@ model User {
   releaseDownloads     ReleaseDownload[]
   verifierAssignment   TicketVerifierAssignment?  @relation("TicketVerifierAssignment")
   assignedVerifiers    TicketVerifierAssignment[] @relation("TicketVerifierAssignmentCreator")
+  ticketHandouts       VendorTicketHandout[]      @relation("VendorTicketHandoutVendor")
+  ticketHandoutsGiven  VendorTicketHandout[]      @relation("VendorTicketHandoutCreator")
+  cashRemittances      CashRemittance[]           @relation("CashRemittanceVendor")
+  cashRemittancesTaken CashRemittance[]           @relation("CashRemittanceRecorder")
   createdAt            DateTime                   @default(now())
   updatedAt            DateTime                   @updatedAt
 
@@ -409,6 +415,8 @@ model Router {
   ticketVerifierAssignments TicketVerifierAssignment[]
   linkMemberships           RouterLinkMember[]
   ticketOrders              TicketOrder[]
+  vendorTicketHandouts      VendorTicketHandout[]
+  cashRemittances           CashRemittance[]
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
   deletedAt                 DateTime?
@@ -987,6 +995,7 @@ model VoucherBatch {
   pdfUrl             String?
   vouchers           Voucher[]
   ticketVaults       TicketVault[]
+  vendorHandouts     VendorTicketHandout[]
   createdAt          DateTime           @default(now())
   completedAt        DateTime?
   // Idempotence B-01 : UUID v4 fourni par le client via header Idempotency-Key
@@ -1027,6 +1036,19 @@ model Voucher {
   link                 RouterLink?    @relation(fields: [linkId], references: [id])
   batchId              String?
   batch                VoucherBatch?  @relation(fields: [batchId], references: [id])
+  // ─── Rapprochement de caisse (docs/CAISSE_RAPPROCHEMENT.md) ───
+  /// Rang du ticket dans son lot (1..quantity), posé à la génération. Donne
+  /// l'ordre de la pile : le PDF est imprimé dans cet ordre, donc « les N
+  /// premiers seq » = « le dessus de la liasse ». NULL pour les lots générés
+  /// avant cette migration et pour les lots importés (tickets déjà présents
+  /// sur le routeur, jamais imprimés par MikroLan) : leur ordre physique est
+  /// inconnu et ne doit PAS être inventé — ces lots ne sont pas découpables.
+  seq                  Int?
+  /// Confiage courant du ticket à un vendeur. NULL = stock de l'exploitant.
+  /// Ne peut plus changer une fois le ticket consommé (usedAt non nul) :
+  /// c'est cette règle qui rend une imputation datée inutile.
+  handoutId            String?
+  handout              VendorTicketHandout? @relation("VoucherHandout", fields: [handoutId], references: [id])
   code                 String // identifiant hotspot (username)
   password             String // credential hotspot imprimé sur le ticket
   // Distribuabilité dénormalisée en mode RADIUS : true quand le lien du voucher
@@ -1058,6 +1080,11 @@ model Voucher {
   @@index([tenantId, status, updatedAt(sort: Desc)])
   @@index([routerId])
   @@index([batchId])
+  // Caisse : prise des N premiers tickets non confiés d'un lot, dans l'ordre
+  // de la pile. Sans cet index, chaque confiage trie tout le lot.
+  @@index([batchId, seq])
+  // Caisse : valeur consommée d'un vendeur = filtre sur les confiages.
+  @@index([handoutId])
   // Reconcile RADIUS par membre (cron) : filtre (linkId, routerId) répété pour
   // chaque membre READY/PENDING. Sans index composite, chaque passe scanne tous
   // les vouchers du lien.
@@ -1282,4 +1309,91 @@ model ReleaseDownload {
   @@index([tenantId])
   @@index([userId])
   @@index([downloadedAt])
+}
+
+// ─── RAPPROCHEMENT DE CAISSE VENDEUR ─────────────────────
+// Conception : docs/CAISSE_RAPPROCHEMENT.md
+// Deux faits, et rien d'autre : ce qu'un vendeur a reçu, ce qu'il a remis.
+// L'écart n'est JAMAIS stocké : il vaut expectedXof + adjustmentXof - amountXof.
+
+enum CashRemittanceStatus {
+  RECORDED
+  CANCELLED // erreur de saisie annulée ; la ligne reste pour l'historique
+}
+
+/// Un geste : « j'ai confié N tickets de ce lot à ce vendeur ».
+/// Historisé, jamais supprimé ; les tickets concernés pointent dessus.
+model VendorTicketHandout {
+  id         String       @id @default(uuid())
+  tenantId   String
+  tenant     Tenant       @relation(fields: [tenantId], references: [id])
+  batchId    String
+  batch      VoucherBatch @relation(fields: [batchId], references: [id])
+  /// User de rôle TICKET_VERIFIER, affecté au routeur du lot.
+  vendorId   String
+  vendor     User         @relation("VendorTicketHandoutVendor", fields: [vendorId], references: [id])
+  /// Dénormalisé : routeur du lot au moment du confiage, pour que l'historique
+  /// reste lisible après une réaffectation du vendeur.
+  routerId   String
+  router     Router       @relation(fields: [routerId], references: [id])
+  quantity   Int
+  /// Plage effectivement prise. NULL pour un lot sans `seq` (legacy ou importé),
+  /// confié en entier faute d'ordre connu.
+  seqFrom    Int?
+  seqTo      Int?
+  /// Snapshot d'affichage, restitué à l'exploitant pour qu'il vérifie la liasse.
+  /// Ce contrôle est le SEUL garde-fou contre une coupure faite à l'envers.
+  codeFrom   String?
+  codeTo     String?
+  handedById String
+  handedBy   User         @relation("VendorTicketHandoutCreator", fields: [handedById], references: [id])
+  handedAt   DateTime     @default(now())
+  /// Reprise des invendus. Les tickets déjà consommés restent rattachés.
+  returnedAt DateTime?
+  vouchers   Voucher[]    @relation("VoucherHandout")
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, vendorId, handedAt])
+  @@index([tenantId, vendorId, returnedAt])
+  @@index([batchId])
+  @@index([routerId])
+  @@index([handedById])
+}
+
+/// Argent remis par un vendeur. Clôt la période ouverte du couple
+/// (vendeur, routeur) : la remise N porte sur ]periodStart, periodEnd].
+model CashRemittance {
+  id             String               @id @default(uuid())
+  tenantId       String
+  tenant         Tenant               @relation(fields: [tenantId], references: [id])
+  vendorId       String
+  vendor         User                 @relation("CashRemittanceVendor", fields: [vendorId], references: [id])
+  routerId       String
+  router         Router               @relation(fields: [routerId], references: [id])
+  periodStart    DateTime
+  periodEnd      DateTime
+  amountXof      Int
+  /// Snapshots figés à la saisie : un reçu passé ne change plus, même si des
+  /// tickets de la période s'activent après coup.
+  expectedXof    Int
+  adjustmentXof  Int                  @default(0)
+  adjustmentNote String?
+  /// Tickets valorisés à un prix approché (forfait modifié depuis l'activation).
+  estimatedCount Int                  @default(0)
+  /// Tickets consommés comptés dans expectedXof.
+  ticketCount    Int                  @default(0)
+  note           String?
+  status         CashRemittanceStatus @default(RECORDED)
+  recordedById   String
+  recordedBy     User                 @relation("CashRemittanceRecorder", fields: [recordedById], references: [id])
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@unique([tenantId, vendorId, routerId, periodEnd])
+  @@index([tenantId])
+  @@index([tenantId, vendorId, periodEnd])
+  @@index([routerId])
+  @@index([recordedById])
 }
