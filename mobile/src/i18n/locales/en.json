@@ -889,7 +889,11 @@
     "saveRouter": "Save router",
     "nameConflict": "You already have a router named \"{{name}}\". Choose another name.",
     "nameAdapted": "The name \"{{name}}\" is already used by another of your routers, we adapted it.",
-    "addressRequired": "Enter the router's address"
+    "addressRequired": "Enter the router's address",
+    "stepFind": "Find the router",
+    "stepConnect": "Connect to the router",
+    "stepConnectHint": "RouterOS admin credentials. They stay on your phone.",
+    "stepName": "Name and save"
   },
   "sessions": {
     "title": "Connected clients",

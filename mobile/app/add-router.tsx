@@ -1,13 +1,6 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { KeyboardAvoidingView, Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -15,11 +8,7 @@ import axios from 'axios';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, extractErrorMessage } from '@/src/lib/api';
 import { describeError } from '@/src/lib/errors';
-import {
-  withApi,
-  LanAuthFailedError,
-  LanUnreachableError,
-} from '@/src/services/mikrotik-lan/MikroTikApiClient';
+import { withApi, LanAuthFailedError, LanUnreachableError } from '@/src/services/mikrotik-lan/MikroTikApiClient';
 import { scanLan } from '@/src/services/mikrotik-lan/lanScan';
 import { saveLocalCredentials } from '@/src/lib/router-credentials';
 import { useAuth } from '@/src/providers/auth-provider';
@@ -28,19 +17,23 @@ import {
   Button,
   Card,
   Field,
+  icon,
+  Mono,
   NumberField,
   Press,
+  radius,
+  Row,
   Screen,
+  space,
+  type as typeScale,
+  weight,
   withAlpha,
 } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 import { AppHeader } from '@/src/components/AppHeader';
 
 type TestState =
-  | { kind: 'idle' }
-  | { kind: 'testing' }
-  | { kind: 'ok'; identity: string }
-  | { kind: 'error'; message: string };
+  { kind: 'idle' } | { kind: 'testing' } | { kind: 'ok'; identity: string } | { kind: 'error'; message: string };
 
 type ScanState =
   | { kind: 'idle' }
@@ -62,6 +55,57 @@ function dedupeIdentity(base: string, taken: Set<string>): string {
   return `${base}-${i}`;
 }
 
+/**
+ * Ajouter un routeur est une suite de trois gestes, pas un formulaire plat :
+ * le trouver sur le réseau, s'y connecter, le nommer. Chaque étape est annoncée
+ * par son rang, et l'étape franchie porte une coche.
+ */
+function Step({
+  index,
+  title,
+  hint,
+  done,
+  children,
+}: {
+  index: number;
+  title: string;
+  hint?: string;
+  done?: boolean;
+  children: ReactNode;
+}) {
+  const theme = useTheme();
+  const accent = done ? theme.success : theme.primary;
+  return (
+    <Card>
+      <Row style={{ justifyContent: 'flex-start', gap: space.md, alignItems: 'flex-start' }}>
+        <View
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: radius.sm,
+            backgroundColor: withAlpha(accent, 0.13),
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {done ? (
+            <Ionicons name="checkmark" size={icon.sm} color={accent} />
+          ) : (
+            <Text style={{ color: accent, fontSize: typeScale.caption, fontWeight: weight.heavy }}>{index}</Text>
+          )}
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ color: theme.text, fontSize: typeScale.bodyLg, fontWeight: weight.bold }}>{title}</Text>
+          {hint ? (
+            <Text style={{ color: theme.textMuted, fontSize: typeScale.caption, marginTop: 2 }}>{hint}</Text>
+          ) : null}
+        </View>
+      </Row>
+      {children}
+    </Card>
+  );
+}
+
 export default function AddRouterScreen() {
   const { hasRemote, me } = useAuth();
   const theme = useTheme();
@@ -72,9 +116,7 @@ export default function AddRouterScreen() {
     queryKey: ['routers'],
     queryFn: api.routers.list,
   });
-  const takenIdentities = new Set(
-    (existingRouters.data ?? []).map((r) => r.identity),
-  );
+  const takenIdentities = new Set((existingRouters.data ?? []).map((r) => r.identity));
   const [address, setAddress] = useState('');
   const [port, setPort] = useState('8728');
   const [identity, setIdentity] = useState('');
@@ -94,9 +136,7 @@ export default function AddRouterScreen() {
     setError(null);
     setScan({ kind: 'scanning', done: 0, total: 255 });
     try {
-      const res = await scanLan(portNum, (done, total) =>
-        setScan({ kind: 'scanning', done, total }),
-      );
+      const res = await scanLan(portNum, (done, total) => setScan({ kind: 'scanning', done, total }));
       setScan({
         kind: 'done',
         ip: res.ip,
@@ -119,18 +159,13 @@ export default function AddRouterScreen() {
     }
     setTest({ kind: 'testing' });
     try {
-      const res = await withApi(
-        { host: address.trim(), port: portNum, username, password },
-        (c) => c.systemIdentity(),
-      );
+      const res = await withApi({ host: address.trim(), port: portNum, username, password }, (c) => c.systemIdentity());
       setTest({ kind: 'ok', identity: res.name });
       if (!identity) {
         const suggested = dedupeIdentity(res.name, takenIdentities);
         setIdentity(suggested);
         if (suggested !== res.name) {
-          setIdentityNote(
-            t('addRouter.nameAdapted', { name: res.name }),
-          );
+          setIdentityNote(t('addRouter.nameAdapted', { name: res.name }));
         }
       }
     } catch (e) {
@@ -181,11 +216,7 @@ export default function AddRouterScreen() {
         setEmailUnverified(true);
       } else {
         const status = axios.isAxiosError(e) ? e.response?.status : null;
-        setError(
-          status === 409
-            ? t('addRouter.nameConflict', { name: identity.trim() })
-            : extractErrorMessage(e),
-        );
+        setError(status === 409 ? t('addRouter.nameConflict', { name: identity.trim() }) : extractErrorMessage(e));
       }
     } finally {
       setSaving(false);
@@ -198,191 +229,177 @@ export default function AddRouterScreen() {
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title={t('addRouter.title')} back />
       <Screen>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
-      >
-        <ScrollView contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">
-          <Card>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View
-                style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: 14,
-                  backgroundColor: withAlpha(theme.primaryMuted, 0.13),
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Ionicons name="hardware-chip-outline" size={24} color={theme.primaryMuted} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: theme.text, fontWeight: '700', fontSize: 15 }}>
-                  {t('addRouter.mikrotikApi')}
-                </Text>
-                <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                  {t('addRouter.apiInfo')}
-                </Text>
-              </View>
-            </View>
-          </Card>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+          <ScrollView contentContainerStyle={{ gap: space.lg }} keyboardShouldPersistTaps="handled">
+            {error ? <Banner tone="danger">{error}</Banner> : null}
 
-          {error ? <Banner tone="danger">{error}</Banner> : null}
-
-          <Card>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Field
-                  label={t('addRouter.address')}
-                  placeholder="192.168.88.1"
-                  value={address}
-                  onChangeText={setAddress}
-                  autoCapitalize="none"
-                  keyboardType="numbers-and-punctuation"
-                />
-              </View>
-              <View style={{ width: 90 }}>
-                <NumberField
-                  label={t('addRouter.port')}
-                  placeholder="8728"
-                  value={port}
-                  onChangeValue={setPort}
-                  min={1}
-                  max={65535}
-                />
-              </View>
-            </View>
-
-            <Press
-              onPress={runScan}
-              disabled={scan.kind === 'scanning'}
-              accessibilityRole="button"
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}
+            <Step
+              index={1}
+              title={t('addRouter.stepFind')}
+              hint={t('addRouter.apiInfo')}
+              done={address.trim().length > 0}
             >
-              <Ionicons name="search" size={15} color={theme.primaryMuted} />
-              <Text style={{ color: theme.primaryMuted, fontSize: 13.5, fontWeight: '600' }}>
-                {scan.kind === 'scanning'
-                  ? t('addRouter.scanning', { done: scan.done, total: scan.total })
-                  : t('addRouter.scanRouters')}
-              </Text>
-            </Press>
+              <View style={{ flexDirection: 'row', gap: space.sm + 2 }}>
+                <View style={{ flex: 1 }}>
+                  <Field
+                    label={t('addRouter.address')}
+                    placeholder="192.168.88.1"
+                    value={address}
+                    onChangeText={setAddress}
+                    autoCapitalize="none"
+                    keyboardType="numbers-and-punctuation"
+                  />
+                </View>
+                <View style={{ width: 90 }}>
+                  <NumberField
+                    label={t('addRouter.port')}
+                    placeholder="8728"
+                    value={port}
+                    onChangeValue={setPort}
+                    min={1}
+                    max={65535}
+                  />
+                </View>
+              </View>
 
-            {scan.kind === 'done' ? (
-              <Text style={{ color: theme.textMuted, fontSize: 11.5, fontFamily: theme.mono }}>
-                {scan.ip
-                  ? `${t('addRouter.phoneIp', { ip: scan.ip })}${scan.gateway ? ` · ${t('addRouter.gateway', { gateway: scan.gateway })}` : ''}`
-                  : t('addRouter.ipUnavailable')}
-              </Text>
-            ) : null}
-            {scan.kind === 'done' && scan.hosts.length > 0 ? (
-              <View style={{ gap: 6 }}>
-                {scan.hosts.map((h) => (
-                  <Press
-                    key={h}
-                    onPress={() => {
-                      setAddress(h);
-                      setScan({ kind: 'idle' });
-                    }}
+              <Press
+                onPress={runScan}
+                disabled={scan.kind === 'scanning'}
+                accessibilityRole="button"
+                accessibilityLabel={t('addRouter.scanRouters')}
+              >
+                <Row style={{ justifyContent: 'flex-start', gap: space.sm, minHeight: 44 }}>
+                  <View style={{ width: icon.sm, alignItems: 'center' }}>
+                    <Ionicons name="search" size={icon.sm} color={theme.primaryMuted} />
+                  </View>
+                  <Text
                     style={{
-                      borderRadius: 10,
-                      padding: 11,
-                      backgroundColor: theme.surfaceAlt,
+                      color: theme.primaryMuted,
+                      fontSize: typeScale.body,
+                      fontWeight: weight.semibold,
                     }}
                   >
-                    <Text style={{ color: theme.text, fontFamily: theme.mono }}>
-                      {h}:{portNum}
-                    </Text>
-                  </Press>
-                ))}
-              </View>
-            ) : null}
-            {scan.kind === 'done' && scan.hosts.length === 0 ? (
-              <Banner tone="warning">
-                {t('addRouter.noRouterDetected', { port: portNum })}
-              </Banner>
-            ) : null}
-            {Platform.OS === 'ios' && scan.kind === 'done' && scan.hosts.length === 0 ? (
-              <Press accessibilityRole="button" onPress={() => void Linking.openSettings()}>
-                <Text style={{ color: theme.primaryMuted, fontSize: 13 }}>
-                  {t('addRouter.iosLocalNetworkHint')}
-                </Text>
+                    {scan.kind === 'scanning'
+                      ? t('addRouter.scanning', { done: scan.done, total: scan.total })
+                      : t('addRouter.scanRouters')}
+                  </Text>
+                </Row>
               </Press>
-            ) : null}
-          </Card>
 
-          <Card>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Ionicons name="key-outline" size={15} color={theme.primary} />
-              <Text
-                style={{
-                  color: theme.text,
-                  fontSize: 12,
-                  fontWeight: '700',
-                  letterSpacing: 0.5,
+              {scan.kind === 'done' ? (
+                <Mono style={{ color: theme.textMuted, fontSize: typeScale.caption }}>
+                  {scan.ip
+                    ? `${t('addRouter.phoneIp', { ip: scan.ip })}${scan.gateway ? ` · ${t('addRouter.gateway', { gateway: scan.gateway })}` : ''}`
+                    : t('addRouter.ipUnavailable')}
+                </Mono>
+              ) : null}
+              {scan.kind === 'done' && scan.hosts.length > 0 ? (
+                <View style={{ gap: space.xs + 2 }}>
+                  {scan.hosts.map((h) => (
+                    <Press
+                      key={h}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${h}:${portNum}`}
+                      onPress={() => {
+                        setAddress(h);
+                        setScan({ kind: 'idle' });
+                      }}
+                    >
+                      <Row
+                        style={{
+                          justifyContent: 'flex-start',
+                          gap: space.sm,
+                          minHeight: 44,
+                          paddingHorizontal: space.md,
+                          borderRadius: radius.md,
+                          backgroundColor: theme.surfaceAlt,
+                        }}
+                      >
+                        <Mono style={{ flex: 1, color: theme.text }}>
+                          {h}:{portNum}
+                        </Mono>
+                        <View style={{ width: icon.sm, alignItems: 'center' }}>
+                          <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
+                        </View>
+                      </Row>
+                    </Press>
+                  ))}
+                </View>
+              ) : null}
+              {scan.kind === 'done' && scan.hosts.length === 0 ? (
+                <Banner tone="warning">{t('addRouter.noRouterDetected', { port: portNum })}</Banner>
+              ) : null}
+              {Platform.OS === 'ios' && scan.kind === 'done' && scan.hosts.length === 0 ? (
+                <Press
+                  accessibilityRole="button"
+                  accessibilityLabel={t('addRouter.iosLocalNetworkHint')}
+                  onPress={() => void Linking.openSettings()}
+                >
+                  <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                    <Text style={{ color: theme.primaryMuted, fontSize: typeScale.body }}>
+                      {t('addRouter.iosLocalNetworkHint')}
+                    </Text>
+                  </View>
+                </Press>
+              ) : null}
+            </Step>
+
+            <Step
+              index={2}
+              title={t('addRouter.stepConnect')}
+              hint={t('addRouter.stepConnectHint')}
+              done={test.kind === 'ok'}
+            >
+              <Field
+                label={t('addRouter.routerosUser')}
+                value={username}
+                onChangeText={setUsername}
+                autoCapitalize="none"
+              />
+              <Field
+                label={t('addRouter.routerosPassword')}
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+              />
+              <Button
+                title={t('addRouter.testLocal')}
+                variant="ghost"
+                onPress={testLocal}
+                loading={test.kind === 'testing'}
+              />
+              {test.kind === 'ok' ? (
+                <Banner tone="success">{t('addRouter.connected', { identity: test.identity })}</Banner>
+              ) : null}
+              {test.kind === 'error' ? <Banner tone="danger">{test.message}</Banner> : null}
+            </Step>
+
+            <Step index={3} title={t('addRouter.stepName')} done={canSave}>
+              <Field
+                label={t('addRouter.routerName')}
+                placeholder={t('addRouter.namePlaceholder')}
+                value={identity}
+                onChangeText={(v) => {
+                  setIdentity(v);
+                  setIdentityNote(null);
                 }}
-              >
-                {t('addRouter.adminCredentials')}
-              </Text>
-            </View>
-            <Field
-              label={t('addRouter.routerosUser')}
-              value={username}
-              onChangeText={setUsername}
-              autoCapitalize="none"
-            />
-            <Field
-              label={t('addRouter.routerosPassword')}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-            />
-            <Button
-              title={t('addRouter.testLocal')}
-              variant="ghost"
-              onPress={testLocal}
-              loading={test.kind === 'testing'}
-            />
-            {test.kind === 'ok' ? (
-              <Banner tone="success">
-                <Ionicons name="checkmark-circle" size={14} color={theme.success} />{' '}
-                {t('addRouter.connected', { identity: test.identity })}
-              </Banner>
-            ) : null}
-            {test.kind === 'error' ? (
-              <Banner tone="danger">{test.message}</Banner>
-            ) : null}
-          </Card>
+                autoCapitalize="characters"
+              />
+              {identityNote ? <Banner tone="warning">{identityNote}</Banner> : null}
+              <Field
+                label={t('addRouter.alias')}
+                placeholder={t('addRouter.aliasPlaceholder')}
+                value={alias}
+                onChangeText={setAlias}
+              />
+              <Button title={t('addRouter.saveRouter')} onPress={save} loading={saving} disabled={!canSave} />
+            </Step>
 
-          <Card>
-            <Field
-              label={t('addRouter.routerName')}
-              placeholder={t('addRouter.namePlaceholder')}
-              value={identity}
-              onChangeText={(v) => {
-                setIdentity(v);
-                setIdentityNote(null);
-              }}
-              autoCapitalize="characters"
-            />
-            {identityNote ? (
-              <Banner tone="warning">{identityNote}</Banner>
-            ) : null}
-            <Field
-              label={t('addRouter.alias')}
-              placeholder={t('addRouter.aliasPlaceholder')}
-              value={alias}
-              onChangeText={setAlias}
-            />
-            <Button
-              title={t('addRouter.saveRouter')}
-              onPress={save}
-              loading={saving}
-              disabled={!canSave}
-            />
+            {/* Le bouton de vérification vivait dans un <Banner>, qui rend ses
+                enfants dans un <Text> : un bouton n'y était pas cliquable. */}
             {emailUnverified ? (
-              <Banner tone="warning">
-                <Text style={{ color: theme.warning, marginBottom: 8 }}>
+              <Card>
+                <Text style={{ color: theme.warning, fontSize: typeScale.body }}>
                   {t('emailVerification.required')}
                 </Text>
                 <Button
@@ -394,11 +411,10 @@ export default function AddRouterScreen() {
                     })
                   }
                 />
-              </Banner>
+              </Card>
             ) : null}
-          </Card>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </Screen>
     </View>
   );
