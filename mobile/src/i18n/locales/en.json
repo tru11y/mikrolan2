@@ -903,7 +903,12 @@
     "saveRouter": "Save router",
     "nameConflict": "You already have a router named \"{{name}}\". Choose another name.",
     "nameAdapted": "The name \"{{name}}\" is already used by another of your routers, we adapted it.",
-    "addressRequired": "Enter the router's address"
+    "addressRequired": "Enter the router's address",
+    "stepFind": "Find the router",
+    "stepConnect": "Connect to the router",
+    "stepConnectHint": "RouterOS admin credentials. They stay on your phone.",
+    "stepConnectHintRemote": "RouterOS admin credentials. Encrypted and kept on our servers for remote access.",
+    "stepName": "Name and save"
   },
   "sessions": {
     "title": "Connected clients",
@@ -1235,7 +1240,11 @@
     "rebootSuccess": "Rebooting (~45s).",
     "routerUnreachable": "Router unreachable (not on LAN and no PRO tunnel).",
     "deleteConfirmTitle": "Delete this router?",
-    "deleteConfirmMessage": "\"{{name}}\" will be permanently deleted as if it was never added: remote access disabled, generated tickets and files erased. Cannot be undone."
+    "deleteConfirmMessage": "\"{{name}}\" will be permanently deleted as if it was never added: remote access disabled, generated tickets and files erased. Cannot be undone.",
+    "sectionRouter": "This router",
+    "sectionHotspot": "Hotspot",
+    "sectionRemote": "Technical access",
+    "sectionSensitive": "Sensitive zone"
   },
   "routerCredentials": {
     "screenTitle": "Router credentials",
