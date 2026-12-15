@@ -2,8 +2,9 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { reportSilent } from '@/src/lib/report';
 import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BackHandler, RefreshControl, ScrollView, StyleSheet, View, Text, Pressable } from 'react-native';
+import { BackHandler, Platform, RefreshControl, ScrollView, StyleSheet, View, Text, Pressable } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { canPurchaseInApp } from '@/src/lib/platformPolicy';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -206,6 +207,8 @@ export default function MaisonScreen() {
   const hours = hourlySales(overview.data?.peakHours ?? []);
   const maxHour = Math.max(1, ...hours);
   const growth = overview.data?.comparison === 'to_date' ? overview.data.revenueGrowthPercent : null;
+  // Conformité App Store : masquer tout CTA d'achat in-app sur iOS (paiement hors-app).
+  const canPurchase = canPurchaseInApp(Platform.OS);
 
   // Une erreur réseau ne doit jamais se lire comme « aucune activité » : on
   // distingue explicitement chargement / erreur sans donnée / erreur avec
@@ -544,8 +547,10 @@ export default function MaisonScreen() {
           )}
         </Card>
 
-        {/* Essai : utile, jamais prioritaire sur les opérations du jour. */}
-        {trial != null ? (
+        {/* Essai : utile, jamais prioritaire sur les opérations du jour.
+            Masqué sur iOS (canPurchase) : ce raccourci mène au paywall /pro
+            (achat hors-app), proscrit par les règles App Store. */}
+        {trial != null && canPurchase ? (
           <Press
             accessibilityRole="button"
             accessibilityLabel={`${t('home.trialActive')}, ${t('home.trialDaysLeft', { count: trial })}`}
