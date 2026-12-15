@@ -33,6 +33,7 @@ export interface TierView {
   cloudBackup: boolean;
   prioritySupport: boolean;
   routerLinking: boolean;
+  onlineTicketSales: boolean;
   badge: string | null;
   tagline: string | null;
   features: TierFeatureDto[];
@@ -106,6 +107,7 @@ export function toTierView(tier: SubscriptionTier): TierView {
     cloudBackup: tier.cloudBackup,
     prioritySupport: tier.prioritySupport,
     routerLinking: tier.routerLinking,
+    onlineTicketSales: tier.onlineTicketSales,
     badge: tier.badge,
     tagline: text.tagline,
     features: text.features,

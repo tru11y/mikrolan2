@@ -1,6 +1,7 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { useRef, useState } from 'react';
-import { Linking, ScrollView, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, Text, View } from 'react-native';
+import { Redirect } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,6 +32,8 @@ import {
   useToast,
 } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
+import { usesApkReleases } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { AppHeader } from '@/src/components/AppHeader';
 
 const STATE_TONE: Record<InstalledState, 'success' | 'warning' | 'danger'> = {
@@ -113,7 +116,12 @@ function HistoryRow({ release }: { release: AppRelease }) {
   );
 }
 
-export default function AppDownloadScreen() {
+export default function AppDownloadRoute() {
+  // Build Play / iOS : aucune mise à jour par APK hors-store, l'écran n'a pas lieu d'être.
+  return usesApkReleases(Platform.OS, DISTRIBUTION) ? <AppDownloadScreen /> : <Redirect href="/(tabs)" />;
+}
+
+function AppDownloadScreen() {
   const theme = useTheme();
   const { t } = useTranslation();
   const toast = useToast();
