@@ -1018,7 +1018,7 @@ model VoucherBatch {
   // et pour les lots legacy.
   pushParamsSnapshot Json?
 
-  @@unique([tenantId, clientRequestId])
+  @@unique([tenantId, vendorId, clientRequestId])
   @@index([tenantId])
   @@index([tenantId, createdAt])
 }

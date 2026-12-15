@@ -102,3 +102,63 @@ describe('synthèse de caisse — lecture en lot', () => {
     expect(calls.groupBy).toBeLessThanOrEqual(1);
   });
 });
+
+/**
+ * Seconde revue : quatre défauts dont deux introduits par les correctifs
+ * précédents. Ces cas gardent les décisions prises.
+ */
+describe('rapprochement de caisse — seconde revue', () => {
+  it("refuse de confier des tickets à un vendeur archivé", async () => {
+    const { VendorCashService } = await import('./vendor-cash.service');
+    const { UserRole, UserStatus } = await import('@prisma/client');
+    const { BusinessException } = await import('../../common/exceptions/business.exception');
+    const { ErrorCode } = await import('../../common/error-codes');
+
+    const db = {
+      voucherBatch: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'B-1', routerId: 'R-1', quantity: 40 }),
+      },
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'V-1',
+          name: 'Koffi',
+          email: 'k@example.com',
+          status: UserStatus.DELETED,
+          verifierAssignment: { routerId: 'R-1' },
+        }),
+      },
+    };
+    const service = new VendorCashService(db as never, { success: jest.fn() } as never);
+
+    await expect(
+      service.handOut({ tenantId: 'T-1', userId: 'U-1', role: UserRole.OWNER }, 'B-1', {
+        vendorId: 'V-1',
+        quantity: 10,
+      } as never),
+    ).rejects.toMatchObject({ errorCode: ErrorCode.CASH_VENDOR_ARCHIVED });
+    expect(BusinessException).toBeDefined();
+  });
+
+  it("laisse un vendeur archivé solder sa caisse : sa dette reste recouvrable", async () => {
+    const { VendorCashService } = await import('./vendor-cash.service');
+    const { UserStatus } = await import('@prisma/client');
+
+    const db = {
+      user: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'V-1',
+          name: 'Koffi',
+          email: 'k@example.com',
+          status: UserStatus.DELETED,
+          verifierAssignment: { routerId: 'R-1' },
+        }),
+      },
+    };
+    const service = new VendorCashService(db as never, { success: jest.fn() } as never);
+    // loadVendor sans `forHandout` ne doit pas lever : c'est le chemin de
+    // `vendorDetail` et de `recordRemittance`.
+    await expect(
+      (service as never as { loadVendor(id: string): Promise<unknown> }).loadVendor('V-1'),
+    ).resolves.toBeDefined();
+  });
+});

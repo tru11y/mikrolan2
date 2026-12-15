@@ -137,7 +137,7 @@ export class VendorCashService {
       );
     }
 
-    const vendor = await this.loadVendor(dto.vendorId);
+    const vendor = await this.loadVendor(dto.vendorId, { forHandout: true });
     if (vendor.verifierAssignment?.routerId !== batch.routerId) {
       throw new BusinessException(
         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -231,7 +231,9 @@ export class VendorCashService {
       });
       await tx.vendorTicketHandout.update({
         where: { id: handout.id },
-        data: { returnedAt: new Date() },
+        // La quantité suit les tickets réellement encore imputés, sinon la
+        // répartition d'un lot continue d'annoncer la quantité d'avant la reprise.
+        data: { returnedAt: new Date(), quantity: handout.quantity - count.count },
       });
       return count.count;
     });
@@ -315,8 +317,15 @@ export class VendorCashService {
         );
       }
 
+      // `seq: null` compris : un ticket sans ordinal (lot antérieur à `Voucher.seq`)
+      // n'est jamais « dans la plage ». Sans cette branche il restait attaché au
+      // confiage alors que la plage enregistrée affirme le contraire, et la
+      // quantité recomptée contredisait la plage.
       await tx.voucher.updateMany({
-        where: { handoutId: handout.id, OR: [{ seq: { lt: seqFrom } }, { seq: { gt: seqTo } }] },
+        where: {
+          handoutId: handout.id,
+          OR: [{ seq: { lt: seqFrom } }, { seq: { gt: seqTo } }, { seq: null }],
+        },
         data: { handoutId: null },
       });
       await tx.voucher.updateMany({
@@ -586,7 +595,7 @@ export class VendorCashService {
     // cumul compte deux fois le même argent.
     if (dto.clientRequestId) {
       const already = await this.prisma.cashRemittance.findFirst({
-        where: { clientRequestId: dto.clientRequestId },
+        where: { clientRequestId: dto.clientRequestId, vendorId: vendor.id },
       });
       if (already) return this.toRemittanceResult(already);
     }
@@ -617,7 +626,7 @@ export class VendorCashService {
       .catch(async (e: unknown) => {
         if (dto.clientRequestId && isUniqueViolation(e)) {
           const won = await this.prisma.cashRemittance.findFirst({
-            where: { clientRequestId: dto.clientRequestId },
+            where: { clientRequestId: dto.clientRequestId, vendorId: vendor.id },
           });
           if (won) return won;
         }
@@ -709,13 +718,19 @@ export class VendorCashService {
 
   // ─────────────────────── Interne ───────────────────────
 
-  private async loadVendor(vendorId: string) {
+  /**
+   * Un vendeur archivé reste lisible et peut encore solder sa caisse : sa dette
+   * ne disparaît pas avec son compte. En revanche on ne lui confie plus rien —
+   * `forHandout` ferme cette porte.
+   */
+  private async loadVendor(vendorId: string, opts: { forHandout?: boolean } = {}) {
     const vendor = await this.prisma.user.findFirst({
       where: { id: vendorId, role: UserRole.TICKET_VERIFIER },
       select: {
         id: true,
         name: true,
         email: true,
+        status: true,
         verifierAssignment: { select: { routerId: true } },
       },
     });
@@ -724,6 +739,13 @@ export class VendorCashService {
         HttpStatus.NOT_FOUND,
         ErrorCode.CASH_VENDOR_NOT_FOUND,
         'Vendeur introuvable.',
+      );
+    }
+    if (opts.forHandout && vendor.status === UserStatus.DELETED) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.CASH_VENDOR_ARCHIVED,
+        'Ce vendeur est archivé : on ne peut plus lui confier de tickets.',
       );
     }
     return vendor;
