@@ -114,6 +114,8 @@
     "orgPlaceholder": "Mon ISP",
     "country": "Pays",
     "countryPlaceholder": "Sélectionner votre pays",
+    "countrySearch": "Rechercher un pays",
+    "countryNoMatch": "Aucun pays ne correspond",
     "email": "E-mail",
     "emailPlaceholder": "vous@exemple.ci",
     "password": "Mot de passe",
@@ -200,7 +202,12 @@
     "deleteConfirmMessage": "Cette action est irréversible. Après la reconnexion, votre compte et votre accès à MikroLan seront supprimés.",
     "darkMode": "Mode sombre",
     "darkModeOn": "Thème sombre activé",
-    "darkModeOff": "Thème clair activé"
+    "darkModeOff": "Thème clair activé",
+    "groupProfile": "Profil",
+    "groupPreferences": "Préférences",
+    "groupSecurity": "Sécurité",
+    "groupManage": "Gérer mon activité",
+    "groupDanger": "Zone sensible"
   },
   "appDownload": {
     "title": "Téléchargement de l'application",
@@ -685,6 +692,13 @@
   "saspay": {
     "title": "Paiement Mobile Money",
     "summary": "Montant à payer",
+    "amountLabel": "Montant",
+    "plan": "Forfait",
+    "billingPeriod": "Périodicité",
+    "periodMonthly": "Mensuel",
+    "periodAnnual": "Annuel",
+    "reference": "Référence",
+    "referenceCopy": "Copier la référence du paiement",
     "cta": "Payer par Mobile Money",
     "ctaOpening": "Ouverture…",
     "disclaimer": "Vous allez être redirigé vers une page sécurisée (SasPay) pour choisir votre réseau (MTN, Moov, Orange, Wave) et confirmer le paiement.",
@@ -1525,6 +1539,7 @@
   },
   "onboarding": {
     "skip": "Passer",
+    "progress": "Étape {{current}} sur {{total}}",
     "next": "Suivant",
     "getStarted": "Commencer",
     "step1Title": "Bienvenue sur MikroLan",
