@@ -866,7 +866,7 @@
     "addressRequired": "Enter the router's address"
   },
   "sessions": {
-    "title": "Active users",
+    "title": "Connected clients",
     "sessionCount_one": "{{count}} active session",
     "sessionCount_other": "{{count}} active sessions",
     "searchPlaceholder": "Search name, MAC, IP…",
@@ -886,7 +886,15 @@
     "terminateConfirmTitle": "Disconnect this user?",
     "terminateConfirmTicket": "Ticket {{ticket}}",
     "terminateConfirmSince": "Connected for {{duration}}",
-    "terminateConfirmBody": "The ticket stays valid. The client can reconnect with the remaining time on their plan."
+    "terminateConfirmBody": "The ticket stays valid. The client can reconnect with the remaining time on their plan.",
+    "online_one": "{{count}} online",
+    "online_other": "{{count}} online",
+    "rowHint": "Show details and disconnect",
+    "noMatch": "No client matches this search.",
+    "ticketLabel": "Ticket",
+    "ipLabel": "IP address",
+    "macLabel": "MAC address",
+    "copyValue": "Copy {{label}}"
   },
   "forgotPassword": {
     "title": "Forgot password",
