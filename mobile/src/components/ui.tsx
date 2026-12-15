@@ -453,6 +453,7 @@ export function Press({
   accessibilityLabel,
   accessibilityHint,
   accessibilityRole = 'button',
+  selected,
   hitSlop,
 }: PropsWithChildren<{
   onPress?: () => void;
@@ -463,6 +464,8 @@ export function Press({
   accessibilityLabel?: string;
   accessibilityHint?: string;
   accessibilityRole?: 'button' | 'link' | 'radio' | 'tab';
+  /** Annoncé aux lecteurs d'écran pour les rôles radio et tab. */
+  selected?: boolean;
   hitSlop?: number;
 }>) {
   const reduced = useReduceMotion();
@@ -488,7 +491,7 @@ export function Press({
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: Boolean(disabled) }}
+      accessibilityState={{ disabled: Boolean(disabled), selected }}
       onPress={onPress}
       onLongPress={onLongPress}
       onPressIn={() => animate(scaleTo)}
@@ -1061,9 +1064,14 @@ function useAccentColor() {
 export function Mono({
   children,
   style,
-}: PropsWithChildren<{ style?: TextStyle }>) {
+  numberOfLines,
+}: PropsWithChildren<{ style?: TextStyle; numberOfLines?: number }>) {
   const s = useStyles();
-  return <Text style={[s.monoText, style]}>{children}</Text>;
+  return (
+    <Text style={[s.monoText, style]} numberOfLines={numberOfLines}>
+      {children}
+    </Text>
+  );
 }
 
 export function SectionTitle({ children }: PropsWithChildren) {
@@ -1324,7 +1332,8 @@ export function ConfirmDialog({
                   { backgroundColor: accent, opacity: busy ? 0.6 : 1 },
                 ]}
               >
-                <Text style={s.dialogConfirmText}>
+                {/* Texte sur la couleur pleine : sombre en thème sombre (rouge et bleu clairs), blanc en clair. */}
+                <Text style={[s.dialogConfirmText, { color: t.primaryText }]}>
                   {busy ? 'Patientez…' : confirmLabel}
                 </Text>
               </Pressable>

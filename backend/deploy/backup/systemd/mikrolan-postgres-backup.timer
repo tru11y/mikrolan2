@@ -1,0 +1,12 @@
+[Unit]
+Description=MikroLan — planifie le dump PostgreSQL nightly (03:00 UTC)
+
+[Timer]
+# Chaque nuit 03:00 UTC (avant le sync des exports RGPD à 03:30). Jitter anti-pic ;
+# rattrapage si la machine était éteinte à l'heure prévue.
+OnCalendar=*-*-* 03:00:00 UTC
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,29 +1,28 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent } from '@/src/lib/report';
-import { useCallback, useState } from 'react';
-import { BackHandler, Platform, RefreshControl, ScrollView, View, Text, Pressable } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BackHandler, Platform, RefreshControl, ScrollView, StyleSheet, View, Text, Pressable } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { canPurchaseInApp } from '@/src/lib/platformPolicy';
-import { Link, useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { api, extractErrorMessage, type Me, type RouterHealth, type RouterItem } from '@/src/lib/api';
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
+import { api, extractErrorMessage, type RouterHealth, type RouterItem } from '@/src/lib/api';
 import { useAuth } from '@/src/providers/auth-provider';
 import { useSseLive } from '@/src/providers/live-events-provider';
-import { getLocalCredentials } from '@/src/lib/router-credentials';
 import { resolveVerifiedLanRoute } from '@/src/lib/lanRouting';
 import { formatNumber } from '@/src/lib/format';
-import { withApi } from '@/src/services/mikrotik-lan/MikroTikApiClient';
 import { RouterStatusDot } from '@/src/components/RouterStatusDot';
 import { useRevenuePrivacy } from '@/src/hooks/useRevenuePrivacy';
+import { useConnectedClients } from '@/src/hooks/useConnectedClients';
 import {
-  AuroraCard,
   Banner,
   Card,
   Empty,
   ErrorState,
   icon,
-  IconChip,
   Press,
   radius,
   routerHealth,
@@ -33,108 +32,36 @@ import {
   type,
   weight,
   withAlpha,
-  type IoniconName,
 } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
+import { orderForAttention } from '@/src/lib/homeNetwork';
+import {
+  dismissOfflineAlert,
+  isOfflineAlertDismissed,
+  OFFLINE_DISMISS_KEY,
+  parseDismissMap,
+  type DismissMap,
+} from '@/src/lib/offlineAlertDismiss';
+import { firstName, greetingKey, hourlySales, startSteps } from '@/src/lib/homeWelcome';
+import { LastSales } from '@/src/components/home/LastSales';
+import { GettingStarted } from '@/src/components/home/GettingStarted';
 
 const LOCAL_PROBE_INTERVAL_MS = 15_000;
-const LOCAL_PROBE_TIMEOUT_MS = 3_000;
+const ROUTERS_SHOWN = 3;
 
-function initialsOf(name?: string): string {
-  if (!name) return 'ML';
-  const parts = name.trim().split(/\s+/);
-  return (parts[0]?.[0] ?? 'M').concat(parts[1]?.[0] ?? '').toUpperCase();
-}
+type LoadState = 'ready' | 'loading' | 'error';
 
-type StatState = 'ready' | 'loading' | 'error';
-
-// `flex: 1` et non `width: '48%'` : deux tuiles à 48 % plus une gouttière de
-// 12 px débordaient sur un écran de 320 dp et retombaient sur une colonne.
-function StatCard({
-  label,
-  value,
-  sub,
-  subTone = 'muted',
-  icon: iconName,
-  iconColor,
-  onPress,
-  state = 'ready',
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  subTone?: 'muted' | 'success';
-  icon: IoniconName;
-  iconColor: string;
-  onPress: () => void;
-  state?: StatState;
-}) {
+function SectionLabel({ children }: { children: string }) {
   const theme = useTheme();
-  const { t } = useTranslation();
-  const subColor = subTone === 'success' ? theme.success : theme.textMuted;
-  const a11yValue = state === 'error' ? t('common.unavailable') : `${value}, ${sub}`;
-  // `flex: 1` vit sur ce `View`, pas sur `Press` : le style de `Press`
-  // s'applique à son `Animated.View` interne, un niveau trop profond pour
-  // participer au partage de largeur entre siblings du `Row` parent — sans
-  // ce conteneur, les 3 tuiles ne se partageaient pas la largeur également
-  // (la plus longue en texte écrasait les autres jusqu'au retour à la ligne
-  // lettre par lettre).
   return (
-    <View style={{ flex: 1 }}>
-      <Press
-        accessibilityLabel={`${label}, ${a11yValue}`}
-        onPress={onPress}
-        style={{
-          backgroundColor: theme.surface,
-          borderRadius: radius.lg,
-          padding: space.lg - 2,
-          gap: space.xs + 2,
-        }}
-      >
-        <Row style={{ alignItems: 'flex-start' }}>
-          <Text
-            numberOfLines={1}
-            style={{
-              flex: 1,
-              color: theme.textMuted,
-              fontSize: type.caption,
-              fontWeight: weight.medium,
-            }}
-          >
-            {label}
-          </Text>
-          <IconChip name={iconName} color={iconColor} size="sm" />
-        </Row>
-        {state === 'loading' ? (
-          <Skeleton height={26} width="55%" />
-        ) : (
-          <Text
-            style={{
-              color: state === 'error' ? theme.textMuted : theme.text,
-              fontSize: type.h1,
-              fontWeight: weight.heavy,
-            }}
-          >
-            {state === 'error' ? '—' : value}
-          </Text>
-        )}
-        {state === 'loading' ? (
-          <Skeleton height={11} width="75%" />
-        ) : (
-          <Text
-            numberOfLines={1}
-            style={{
-              color: state === 'error' ? theme.danger : subColor,
-              fontSize: type.micro,
-            }}
-          >
-            {state === 'error' ? t('common.unavailable') : sub}
-          </Text>
-        )}
-      </Press>
-    </View>
+    <Text
+      accessibilityRole="header"
+      style={{ color: theme.textMuted, fontSize: type.micro, fontWeight: weight.semibold, letterSpacing: 0.8, textTransform: 'uppercase' }}
+    >
+      {children}
+    </Text>
   );
 }
 
@@ -163,7 +90,20 @@ export default function MaisonScreen() {
     queryFn: () => api.metrics.summary('today'),
     placeholderData: keepPreviousData,
   });
+  const overview = useQuery({
+    queryKey: ['analytics', 'overview', 'today', undefined, undefined, undefined],
+    queryFn: () => api.analytics.overview({ period: 'today' }),
+    placeholderData: keepPreviousData,
+  });
+  const recent = useQuery({
+    queryKey: ['metrics', 'clients', 'home'],
+    queryFn: () => api.metrics.recentClients(3),
+    refetchInterval: sseLive ? false : 30_000,
+    placeholderData: keepPreviousData,
+  });
   const revenue = useRevenuePrivacy();
+  const connected = useConnectedClients(routers.data ?? []);
+  const connectedNow = connected.total ?? metrics.data?.activeSessions ?? 0;
 
   async function toggleRevenue() {
     if (revenue.hidden) await revenue.reveal(t('home.revenueUnlock'));
@@ -208,33 +148,74 @@ export default function MaisonScreen() {
     }, [probeLocalRouter]),
   );
 
-  function healthOf(r: RouterItem): RouterHealth {
-    return r.mode === 'LOCAL' && localProbe?.routerId === r.id
-      ? localProbe.health
-      : r.health;
+  const healthOf = useCallback(
+    (r: RouterItem): RouterHealth =>
+      r.mode === 'LOCAL' && localProbe?.routerId === r.id ? localProbe.health : r.health,
+    [localProbe],
+  );
+
+  const ordered = orderForAttention(list, healthOf);
+  const online = list.filter((r) => healthOf(r) === 'ONLINE').length;
+  const [dismissed, setDismissed] = useState<DismissMap>({});
+  useEffect(() => {
+    AsyncStorage.getItem(OFFLINE_DISMISS_KEY)
+      .then((raw) => setDismissed(parseDismissMap(raw)))
+      .catch((e) => reportSilent('home.offline-dismiss-read', e));
+  }, []);
+  const firstOffline = ordered.find(
+    (r) => healthOf(r) === 'OFFLINE' && !isOfflineAlertDismissed(dismissed, r.id, r.lastHeartbeat),
+  );
+
+  function closeOfflineAlert(r: RouterItem) {
+    const next = dismissOfflineAlert(dismissed, r.id, r.lastHeartbeat);
+    setDismissed(next);
+    AsyncStorage.setItem(OFFLINE_DISMISS_KEY, JSON.stringify(next)).catch((e) =>
+      reportSilent('home.offline-dismiss-write', e),
+    );
+  }
+  const trial = entitlement.tier === 'TRIAL' ? entitlement.daysLeft : null;
+
+  const lastSales = (recent.data ?? []).filter((c) => c.redeemedAt != null);
+  // Tant qu'aucune vente n'a eu lieu, on guide vers la première ; on ne
+  // devine jamais sur une erreur réseau (rien n'est affiché dans ce cas).
+  const mayNeedStart = routers.isSuccess && recent.isSuccess && lastSales.length === 0;
+  const planQueries = useQueries({
+    queries: mayNeedStart
+      ? list.map((r) => ({ queryKey: ['plans', r.id], queryFn: () => api.plans.list(r.id) }))
+      : [],
+  });
+  const plansKnown = planQueries.every((q) => q.isSuccess);
+  const plansCount = planQueries.reduce((n, q) => n + (q.data?.length ?? 0), 0);
+  const steps =
+    mayNeedStart && plansKnown ? startSteps({ routers: list.length, plans: plansCount, hasSale: false }) : null;
+
+  function onStartStep(key: 'router' | 'plan' | 'sale') {
+    if (key === 'router') router.push('/add-router');
+    else if (key === 'plan') router.push({ pathname: '/plans', params: { routerId: ordered[0]?.id } });
+    else router.navigate('/(tabs)/tickets');
   }
 
-  const online = list.filter((r) => healthOf(r) === 'ONLINE').length;
-  const tenantName = me.data?.tenant?.name ?? 'MikroLan';
-  const firstName = tenantName.split(/\s+/)[0];
-  const isPro = entitlement.tier === 'PRO';
-  const trial = entitlement.tier === 'TRIAL' ? entitlement.daysLeft : null;
+  const now = new Date();
+  const name = firstName(me.data?.user.name, me.data?.tenant.name);
+  const headerTitle = name ? t(greetingKey(now.getHours()), { name }) : t('home.todayTitle');
+  const headerSubtitle = [
+    me.data?.tenant.name,
+    now.toLocaleDateString(i18n.language, { weekday: 'long', day: 'numeric', month: 'short' }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const hours = hourlySales(overview.data?.peakHours ?? []);
+  const maxHour = Math.max(1, ...hours);
+  const growth = overview.data?.comparison === 'to_date' ? overview.data.revenueGrowthPercent : null;
+  // Conformité App Store : masquer tout CTA d'achat in-app sur iOS (paiement hors-app).
   const canPurchase = canPurchaseInApp(Platform.OS);
 
   // Une erreur réseau ne doit jamais se lire comme « aucune activité » : on
   // distingue explicitement chargement / erreur sans donnée / erreur avec
   // cache (encore affichable, juste potentiellement pas à jour) / vrai zéro.
-  const routersLoading = routers.isLoading;
-  const routersErrored = routers.isError && !routers.data;
-  const routersStale = routers.isError && Boolean(routers.data);
-  const routersState: StatState = routersLoading ? 'loading' : routersErrored ? 'error' : 'ready';
-
-  const metricsLoading = metrics.isLoading;
-  const metricsErrored = metrics.isError && !metrics.data;
-  const metricsStale = metrics.isError && Boolean(metrics.data);
-  const metricsState: StatState = metricsLoading ? 'loading' : metricsErrored ? 'error' : 'ready';
-
-  const anyStale = routersStale || metricsStale;
+  const routersState: LoadState = routers.isLoading ? 'loading' : routers.isError && !routers.data ? 'error' : 'ready';
+  const metricsState: LoadState = metrics.isLoading ? 'loading' : metrics.isError && !metrics.data ? 'error' : 'ready';
+  const anyStale = (routers.isError && Boolean(routers.data)) || (metrics.isError && Boolean(metrics.data));
 
   const COUNTRY_REMINDER_DAYS = 15;
   const showCountryReminder = (() => {
@@ -255,19 +236,25 @@ export default function MaisonScreen() {
   function refreshAll() {
     routers.refetch();
     metrics.refetch();
+    overview.refetch();
+    connected.refetch();
+    recent.refetch();
     me.refetch();
+  }
+
+  function offlineAlertText(r: RouterItem): string {
+    const name = r.alias || r.identity;
+    if (!r.lastHeartbeat) return t('home.routerOffline', { name });
+    const time = new Date(r.lastHeartbeat).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
+    return t('home.routerOfflineSince', { name, time });
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
-      <AppHeader title={t('home.title')} />
+      <AppHeader title={headerTitle} subtitle={headerSubtitle} />
       <ScrollView
         style={{ flex: 1, backgroundColor: theme.bg }}
-        contentContainerStyle={{
-          padding: space.lg,
-          gap: space.lg,
-          paddingBottom: navHeight,
-        }}
+        contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: navHeight + space.lg }}
         refreshControl={
           <RefreshControl
             refreshing={routers.isRefetching || metrics.isRefetching}
@@ -276,401 +263,340 @@ export default function MaisonScreen() {
           />
         }
       >
-      {/* Une seule bannière pour tout le tableau de bord : inutile de répéter
-          le même avertissement sur chaque section touchée par l'erreur. */}
-      {anyStale ? (
-        <Banner tone="danger">
-          {t('home.staleWarning')}
-        </Banner>
-      ) : null}
+        {anyStale ? <Banner tone="danger">{t('home.staleWarning')}</Banner> : null}
 
-      {me.data?.user.emailVerified === false ? (
-        <Banner tone="warning">
-          <Text style={{ color: theme.warning, marginBottom: 8 }}>
-            E-mail non vérifié — vérifiez votre adresse pour fiabiliser vos communications.
-          </Text>
-          <Pressable
-            onPress={() =>
-              router.push({ pathname: '/verify-email', params: { email: me.data?.user.email ?? '' } })
-            }
-            style={{ paddingVertical: 4, paddingHorizontal: 12, backgroundColor: theme.warning, borderRadius: radius.sm, alignSelf: 'flex-start' }}
+        {/* Ce qui demande une action passe avant les chiffres. */}
+        {firstOffline ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: theme.danger,
+              backgroundColor: withAlpha(theme.danger, 0.1),
+            }}
           >
-            <Text style={{ color: '#fff', fontWeight: '600', fontSize: 13 }}>Vérifier maintenant</Text>
-          </Pressable>
-        </Banner>
-      ) : null}
-
-      {showCountryReminder ? (
-        <Banner tone="warning">
-          <Text style={{ color: theme.warning, marginBottom: 8 }}>
-            {t('home.countryReminder')}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Pressable onPress={() => router.push('/(tabs)/account')} style={{ paddingVertical: 4, paddingHorizontal: 12, backgroundColor: theme.warning, borderRadius: radius.sm }}>
-              <Text style={{ color: '#fff', fontWeight: '600', fontSize: 13 }}>{t('home.countryReminderAction')}</Text>
-            </Pressable>
-            <Pressable onPress={dismissCountryReminder} style={{ paddingVertical: 4, paddingHorizontal: 12 }}>
-              <Text style={{ color: theme.textMuted, fontSize: 13 }}>{t('home.countryReminderDismiss')}</Text>
-            </Pressable>
-          </View>
-        </Banner>
-      ) : null}
-
-      {/* Résumé opérationnel : identité du compte, pas de statut inventé. */}
-      <Card>
-        <Row>
-          <Row style={{ gap: space.md, flex: 1, justifyContent: 'flex-start' }}>
-            <View
-              style={{
-                width: 48,
-                height: 48,
-                borderRadius: radius.lg,
-                backgroundColor: theme.primary,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
+            <Press
+              accessibilityRole="button"
+              accessibilityLabel={`${offlineAlertText(firstOffline)}. ${t('home.see')}`}
+              onPress={() => router.push(`/router/${firstOffline.id}`)}
+              style={{ flex: 1 }}
             >
-              <Text
+              <View
                 style={{
-                  color: theme.primaryText,
-                  fontWeight: weight.heavy,
-                  fontSize: type.title,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: space.md,
+                  minHeight: 48,
+                  paddingLeft: space.md + 2,
+                  paddingVertical: space.sm + 2,
                 }}
               >
-                {initialsOf(tenantName)}
-              </Text>
+                <Ionicons name="warning-outline" size={icon.md} color={theme.danger} />
+                <Text style={{ flex: 1, color: theme.text, fontSize: type.body, fontWeight: weight.medium }}>
+                  {offlineAlertText(firstOffline)}
+                </Text>
+                <Text style={{ color: theme.primary, fontSize: type.body, fontWeight: weight.semibold }}>
+                  {t('home.see')}
+                </Text>
+              </View>
+            </Press>
+            <Press
+              accessibilityRole="button"
+              accessibilityLabel={t('home.dismissAlert')}
+              onPress={() => closeOfflineAlert(firstOffline)}
+            >
+              <View style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="close" size={icon.md} color={theme.textMuted} />
+              </View>
+            </Press>
+          </View>
+        ) : null}
+
+        {me.data?.user.emailVerified === false ? (
+          <Banner tone="warning">
+            <Text style={{ color: theme.warning, marginBottom: 8 }}>
+              E-mail non vérifié — vérifiez votre adresse pour fiabiliser vos communications.
+            </Text>
+            <Pressable
+              onPress={() =>
+                router.push({ pathname: '/verify-email', params: { email: me.data?.user.email ?? '' } })
+              }
+              style={{ paddingVertical: 4, paddingHorizontal: 12, backgroundColor: theme.warning, borderRadius: radius.sm, alignSelf: 'flex-start' }}
+            >
+              <Text style={{ color: theme.goldText, fontWeight: '600', fontSize: 13 }}>Vérifier maintenant</Text>
+            </Pressable>
+          </Banner>
+        ) : null}
+
+        {showCountryReminder ? (
+          <Banner tone="warning">
+            <Text style={{ color: theme.warning, marginBottom: 8 }}>{t('home.countryReminder')}</Text>
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Pressable onPress={() => router.push('/(tabs)/account')} style={{ paddingVertical: 4, paddingHorizontal: 12, backgroundColor: theme.warning, borderRadius: radius.sm }}>
+                <Text style={{ color: theme.goldText, fontWeight: '600', fontSize: 13 }}>{t('home.countryReminderAction')}</Text>
+              </Pressable>
+              <Pressable onPress={dismissCountryReminder} style={{ paddingVertical: 4, paddingHorizontal: 12 }}>
+                <Text style={{ color: theme.textMuted, fontSize: 13 }}>{t('home.countryReminderDismiss')}</Text>
+              </Pressable>
             </View>
-            <View style={{ flex: 1 }}>
-              <Text
-                numberOfLines={1}
-                style={{ color: theme.text, fontSize: type.title, fontWeight: weight.bold }}
-              >
-                {t('home.welcomeUser', { name: firstName })}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{ color: theme.textMuted, fontSize: type.caption, marginTop: 2 }}
-              >
-                {tenantName}
-              </Text>
-            </View>
+          </Banner>
+        ) : null}
+
+        {steps ? (
+          <GettingStarted steps={steps} onStep={onStartStep} label={<SectionLabel>{t('home.startTitle')}</SectionLabel>} />
+        ) : null}
+
+        {/* Ventes du jour : le chiffre clé, sa tendance et le rythme de la journée. */}
+        <Card style={{ gap: space.sm, borderWidth: 1, borderColor: withAlpha(theme.primary, 0.3), overflow: 'hidden' }}>
+          <LinearGradient
+            pointerEvents="none"
+            colors={[withAlpha(theme.primary, 0.16), withAlpha(theme.primary, 0)]}
+            start={{ x: 1, y: 0 }}
+            end={{ x: 0.3, y: 0.7 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <Row style={{ alignItems: 'center', marginTop: -space.sm }}>
+            <SectionLabel>{t('home.salesToday')}</SectionLabel>
+            <Press
+              accessibilityRole="button"
+              accessibilityLabel={revenue.hidden ? t('home.revenueShow') : t('home.revenueHide')}
+              onPress={toggleRevenue}
+              hitSlop={10}
+              style={{ marginRight: -10 }}
+            >
+              <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name={revenue.hidden ? 'eye-off-outline' : 'eye-outline'} size={icon.md} color={theme.textMuted} />
+              </View>
+            </Press>
           </Row>
+          {metricsState === 'loading' ? (
+            <Skeleton height={44} width={180} />
+          ) : metricsState === 'error' ? (
+            <Press accessibilityLabel={t('common.touchToRetry')} onPress={() => metrics.refetch()}>
+              <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
+                <Ionicons name="cloud-offline-outline" size={icon.lg} color={theme.textMuted} />
+                <View>
+                  <Text style={{ color: theme.text, fontSize: type.bodyLg, fontWeight: weight.bold }}>{t('common.unavailable')}</Text>
+                  <Text style={{ color: theme.textMuted, fontSize: type.micro }}>{t('common.touchToRetry')}</Text>
+                </View>
+              </Row>
+            </Press>
+          ) : (
+            <Row style={{ alignItems: 'flex-end', justifyContent: 'flex-start', gap: space.sm }}>
+              <Text style={{ color: theme.text, fontSize: 44, lineHeight: 48, fontWeight: weight.heavy, letterSpacing: -1, fontVariant: ['tabular-nums'] }}>
+                {revenue.hidden ? '••• •••' : formatNumber(metrics.data?.revenueXof ?? 0, i18n.language)}
+              </Text>
+              <Text style={{ color: theme.textMuted, fontSize: type.title, fontWeight: weight.semibold, marginBottom: 6 }}>
+                {t('home.fcfa')}
+              </Text>
+            </Row>
+          )}
+          {metricsState === 'ready' && growth != null ? (
+            <Row style={{ justifyContent: 'flex-start', gap: space.sm, flexWrap: 'wrap' }}>
+              <View
+                style={{
+                  paddingHorizontal: space.sm,
+                  paddingVertical: 2,
+                  borderRadius: radius.sm,
+                  backgroundColor: withAlpha(growth >= 0 ? theme.success : theme.danger, 0.14),
+                }}
+              >
+                <Text style={{ color: growth >= 0 ? theme.success : theme.danger, fontSize: type.caption, fontWeight: weight.bold, fontVariant: ['tabular-nums'] }}>
+                  {growth >= 0 ? '▲' : '▼'} {formatNumber(Math.abs(Math.round(growth)), i18n.language)} %
+                </Text>
+              </View>
+              <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('home.trendVsYesterday')}</Text>
+            </Row>
+          ) : null}
+          {metricsState === 'ready' && steps && (metrics.data?.revenueXof ?? 0) === 0 ? (
+            <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('home.emptySalesHint')}</Text>
+          ) : null}
+          {overview.data && hours.some((h) => h > 0) ? (
+            <View accessible accessibilityLabel={t('home.salesByHour')} style={{ gap: 4, marginTop: space.xs }}>
+              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3, height: 40 }}>
+                {hours.map((h, i) => (
+                  <View
+                    key={i}
+                    style={{
+                      flex: 1,
+                      height: Math.max(3, (h / maxHour) * 40),
+                      borderRadius: 2,
+                      backgroundColor: i === now.getHours() ? theme.primary : h > 0 ? withAlpha(theme.primary, 0.45) : theme.surfaceAlt,
+                    }}
+                  />
+                ))}
+              </View>
+              <Row>
+                {['0 h', '6 h', '12 h', '18 h', '24 h'].map((l) => (
+                  <Text key={l} style={{ color: theme.textMuted, fontSize: type.micro }}>{l}</Text>
+                ))}
+              </Row>
+            </View>
+          ) : null}
+          {metricsState === 'ready' ? (
+            <View style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: theme.border, paddingTop: space.md, marginTop: space.xs }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.text, fontSize: type.h2, fontWeight: weight.bold, fontVariant: ['tabular-nums'] }}>
+                  {formatNumber(metrics.data?.ticketsUsed ?? 0, i18n.language)}
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                  {t('home.ticketsSoldShort', { count: metrics.data?.ticketsUsed ?? 0 })}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
+                  <Text style={{ color: theme.text, fontSize: type.h2, fontWeight: weight.bold, fontVariant: ['tabular-nums'] }}>
+                    {formatNumber(connectedNow, i18n.language)}
+                  </Text>
+                  {connectedNow > 0 ? (
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: theme.success }} />
+                  ) : null}
+                </Row>
+                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                  {t('home.connectedNow', { count: connectedNow })}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+        </Card>
+
+        {lastSales.length > 0 ? (
+          <LastSales
+            sales={lastSales}
+            onSeeAll={() => router.navigate('/(tabs)/rapport')}
+            label={<SectionLabel>{t('home.lastSales')}</SectionLabel>}
+          />
+        ) : null}
+
+        {/* Mon réseau : routeurs en panne d'abord, c'est eux qu'on vient chercher. */}
+        <Card style={{ gap: space.sm, borderWidth: 1, borderColor: theme.border }}>
+          <Row>
+            <SectionLabel>{t('home.myNetwork')}</SectionLabel>
+            {routersState === 'ready' && list.length > 0 ? (
+              <Text style={{ color: theme.textMuted, fontSize: type.caption, fontVariant: ['tabular-nums'] }}>
+                {t('home.networkSummary', { online, total: list.length })}
+              </Text>
+            ) : null}
+          </Row>
+          {routersState === 'loading' ? (
+            <View style={{ gap: space.sm }}>
+              <Skeleton height={48} radius={radius.md} />
+              <Skeleton height={48} radius={radius.md} />
+            </View>
+          ) : routersState === 'error' ? (
+            <ErrorState
+              compact
+              message={extractErrorMessage(routers.error)}
+              onRetry={() => routers.refetch()}
+              retrying={routers.isRefetching}
+            />
+          ) : list.length === 0 ? (
+            <Empty
+              text={t('home.noRouterYet')}
+              icon="git-network-outline"
+              action={{ label: t('home.addRouterAction'), onPress: () => router.push('/add-router') }}
+            />
+          ) : (
+            <View>
+              {ordered.slice(0, ROUTERS_SHOWN).map((r, i, shown) => {
+                const health = healthOf(r);
+                const info = routerHealth(t, health);
+                return (
+                  <Press
+                    key={r.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${r.alias || r.identity}, ${info.label}`}
+                    accessibilityHint={t('routers.openDashboard')}
+                    onPress={() => router.push(`/router/${r.id}`)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: space.md,
+                      minHeight: 52,
+                      borderBottomWidth: i < shown.length - 1 ? 1 : 0,
+                      borderBottomColor: theme.border,
+                    }}
+                  >
+                    <RouterStatusDot health={health} />
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={{ color: theme.text, fontSize: type.bodyLg, fontWeight: weight.semibold }}>
+                        {r.alias || r.identity}
+                      </Text>
+                      <Text numberOfLines={1} style={{ color: health === 'OFFLINE' ? theme.danger : theme.textMuted, fontSize: type.caption }}>
+                        {info.label}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
+                  </Press>
+                );
+              })}
+              {list.length > ROUTERS_SHOWN ? (
+                <Press
+                  accessibilityRole="button"
+                  onPress={() => router.navigate('/(tabs)/routeurs')}
+                  style={{ minHeight: 44, justifyContent: 'center' }}
+                >
+                  <Text style={{ color: theme.primary, fontWeight: weight.semibold, fontSize: type.body }}>
+                    {t('home.viewAllRouters', { count: list.length })}
+                  </Text>
+                </Press>
+              ) : null}
+            </View>
+          )}
+        </Card>
+
+        {/* Essai : utile, jamais prioritaire sur les opérations du jour.
+            Masqué sur iOS (canPurchase) : ce raccourci mène au paywall /pro
+            (achat hors-app), proscrit par les règles App Store. */}
+        {trial != null && canPurchase ? (
           <Press
-            accessibilityLabel={t('home.viewProfile')}
-            onPress={() => router.push('/(tabs)/account')}
+            accessibilityRole="button"
+            accessibilityLabel={`${t('home.trialActive')}, ${t('home.trialDaysLeft', { count: trial })}`}
+            onPress={() => router.push('/pro')}
             style={{
-              paddingHorizontal: space.lg - 2,
-              paddingVertical: space.sm,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: space.md,
+              minHeight: 56,
+              paddingHorizontal: space.md + 2,
               borderRadius: radius.md,
               backgroundColor: theme.surfaceAlt,
             }}
           >
-            <Text style={{ color: theme.textMuted, fontSize: type.caption, fontWeight: weight.semibold }}>
-              {t('home.profile')}
-            </Text>
+            <Ionicons name="time-outline" size={icon.md} color={theme.warning} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.semibold }}>{t('home.trialActive')}</Text>
+              <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('home.trialDaysLeft', { count: trial })}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
           </Press>
-        </Row>
-      </Card>
+        ) : null}
 
-      {/* Indicateur financier principal — seul bloc en dégradé de l'écran. */}
-      <AuroraCard>
-        <Row>
-          <Text style={{ color: theme.primaryText, fontWeight: weight.semibold, opacity: 0.9 }}>
-            {t('home.revenueToday')}
-          </Text>
+        {steps ? (
           <Press
             accessibilityRole="button"
-            accessibilityLabel={revenue.hidden ? t('home.revenueShow') : t('home.revenueHide')}
-            onPress={toggleRevenue}
-            hitSlop={10}
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: radius.md,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: withAlpha(theme.onStrong, 0.18),
-            }}
-          >
-            <Ionicons
-              name={revenue.hidden ? 'eye-off-outline' : 'eye-outline'}
-              size={icon.md}
-              color={theme.primaryText}
-            />
-          </Press>
-        </Row>
-        {metricsState === 'loading' ? (
-          <View style={{ marginTop: space.sm + 2 }}>
-            <Skeleton
-              height={40}
-              width={170}
-              style={{ backgroundColor: withAlpha(theme.onStrong, 0.25) }}
-            />
-          </View>
-        ) : metricsState === 'error' ? (
-          <Press
-            accessibilityLabel={t('common.unavailable')}
-            onPress={() => metrics.refetch()}
-            style={{ marginTop: space.sm + 2 }}
-          >
-            <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
-              <Ionicons name="cloud-offline-outline" size={icon.lg} color={theme.primaryText} />
-              <View>
-                <Text style={{ color: theme.primaryText, fontSize: type.bodyLg, fontWeight: weight.bold }}>
-                  {t('common.unavailable')}
-                </Text>
-                <Text style={{ color: theme.primaryText, opacity: 0.8, fontSize: type.micro }}>
-                  {t('common.touchToRetry')}
-                </Text>
-              </View>
-            </Row>
-          </Press>
-        ) : (
-          <Row style={{ alignItems: 'flex-end', justifyContent: 'flex-start', marginTop: space.sm + 2 }}>
-            <Text style={{ color: theme.primaryText, fontSize: type.hero, fontWeight: weight.heavy }}>
-              {revenue.hidden ? '••• •••' : formatNumber(metrics.data?.revenueXof ?? 0, i18n.language)}
-            </Text>
-            <Text
-              style={{
-                color: theme.primaryText,
-                opacity: 0.8,
-                marginBottom: space.sm,
-                marginLeft: space.sm,
-                fontWeight: weight.semibold,
-              }}
-            >
-              {t('home.fcfa')}
-            </Text>
-          </Row>
-        )}
-        {metricsState === 'ready' ? (
-          <Text style={{ color: theme.primaryText, opacity: 0.8, fontSize: type.caption, marginTop: space.xs }}>
-            {t('home.ticketsSold', { count: metrics.data?.ticketsUsed ?? 0 })} ·{' '}
-            {t('home.activeSessions', { count: metrics.data?.activeSessions ?? 0 })}
-          </Text>
-        ) : null}
-      </AuroraCard>
-
-      {/* État des routeurs — aperçu, pas une copie de l'écran Routeurs. */}
-      <Card style={{ gap: space.md }}>
-        <Row>
-          <Row style={{ gap: space.sm, justifyContent: 'flex-start' }}>
-            <Ionicons name="hardware-chip" size={icon.md} color={theme.primary} />
-            <Text style={{ color: theme.text, fontWeight: weight.bold, fontSize: type.bodyLg }}>
-              {t('home.myRouters')}
-            </Text>
-          </Row>
-          <Press
-            accessibilityLabel={t('home.addRouterAction')}
-            accessibilityHint={t('home.addRouterAction')}
-            onPress={() => router.push('/add-router')}
+            onPress={() => router.push('/support')}
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              gap: space.xs,
-              paddingHorizontal: space.md,
-              paddingVertical: space.sm,
-              borderRadius: radius.sm,
-              backgroundColor: theme.primary,
+              gap: space.md,
+              minHeight: 56,
+              paddingHorizontal: space.md + 2,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: theme.border,
             }}
           >
-            <Ionicons name="add" size={icon.sm} color={theme.primaryText} />
-            <Text style={{ color: theme.primaryText, fontWeight: weight.bold, fontSize: type.caption }}>
-              {t('home.addRouter')}
-            </Text>
+            <Ionicons name="chatbubble-ellipses-outline" size={icon.md} color={theme.primary} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.semibold }}>{t('home.helpTitle')}</Text>
+              <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('home.helpSub')}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
           </Press>
-        </Row>
-
-        {routersState === 'ready' && list.length > 0 ? (
-          <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-            {t('home.routersOnlineOffline', { online, offline: list.length - online })}
-          </Text>
         ) : null}
-
-        {routersState === 'loading' ? (
-          <View style={{ gap: space.sm }}>
-            <Skeleton height={64} radius={radius.md} />
-            <Skeleton height={64} radius={radius.md} />
-          </View>
-        ) : routersState === 'error' ? (
-          <ErrorState
-            compact
-            message={extractErrorMessage(routers.error)}
-            onRetry={() => routers.refetch()}
-            retrying={routers.isRefetching}
-          />
-        ) : list.length === 0 ? (
-          <Empty
-            text={t('home.noRouterYet')}
-            icon="hardware-chip-outline"
-            action={{ label: t('home.addRouterAction'), onPress: () => router.push('/add-router') }}
-          />
-        ) : (
-          <View style={{ gap: space.sm }}>
-            {list.slice(0, 3).map((r) => {
-              const health = healthOf(r);
-              const healthInfo = routerHealth(t, health);
-              return (
-                <Link key={r.id} href={`/router/${r.id}`} asChild>
-                  <Press
-                    accessibilityLabel={`${r.alias || r.identity}, ${healthInfo.label}`}
-                    accessibilityHint={t('routers.openDashboard')}
-                  >
-                    <Row
-                      style={{
-                        backgroundColor: theme.surfaceAlt,
-                        borderRadius: radius.md,
-                        padding: space.md,
-                        gap: space.md,
-                      }}
-                    >
-                      <IconChip name="hardware-chip-outline" size="md" />
-                      <View style={{ flex: 1 }}>
-                        <Row style={{ justifyContent: 'flex-start', gap: space.sm }}>
-                          <Text
-                            numberOfLines={1}
-                            style={{ flex: 1, color: theme.text, fontWeight: weight.bold, fontSize: type.body }}
-                          >
-                            {r.alias || r.identity}
-                          </Text>
-                          <RouterStatusDot health={health} />
-                        </Row>
-                        <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: type.micro, marginTop: 2 }}>
-                          {healthInfo.label}
-                          {r.model ? ` · ${r.model}` : ''}
-                        </Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={icon.md} color={theme.textMuted} />
-                    </Row>
-                  </Press>
-                </Link>
-              );
-            })}
-            {list.length > 3 ? (
-              <Press
-                accessibilityLabel={t('home.viewAllRouters', { count: list.length })}
-                onPress={() => router.push('/(tabs)/routeurs')}
-                style={{ alignItems: 'center', paddingVertical: space.sm }}
-              >
-                <Text style={{ color: theme.primary, fontWeight: weight.bold, fontSize: type.caption }}>
-                  {t('home.viewAllRouters', { count: list.length })}
-                </Text>
-              </Press>
-            ) : null}
-          </View>
-        )}
-      </Card>
-
-      {/* Raccourcis — trois KPI distincts du résumé routeurs ci-dessus, pas de
-          doublon (le compte de routeurs vit déjà dans la section au-dessus). */}
-      <Row style={{ gap: space.md, alignItems: 'stretch' }}>
-        <StatCard
-          label={t('home.soldCard')}
-          value={`${metrics.data?.ticketsUsed ?? 0}`}
-          sub={t('home.todaySub')}
-          icon="people-circle-outline"
-          iconColor={theme.primary}
-          state={metricsState}
-          onPress={() => router.push('/(tabs)/rapport')}
-        />
-        <StatCard
-          label={t('home.generatedCard')}
-          value={`${metrics.data?.ticketsGenerated ?? 0}`}
-          sub={t('home.todaySub')}
-          icon="ticket-outline"
-          iconColor={theme.primary}
-          state={metricsState}
-          onPress={() => router.push('/(tabs)/tickets')}
-        />
-        <StatCard
-          label={t('home.sessions')}
-          value={`${metrics.data?.activeSessions ?? 0}`}
-          sub={t('home.active')}
-          subTone="success"
-          icon="people-outline"
-          iconColor={theme.success}
-          state={metricsState}
-          onPress={() => router.push('/(tabs)/rapport')}
-        />
-      </Row>
-
-      {/* Abonnement / essai — en dernier : utile, jamais prioritaire sur les
-          opérations du jour. */}
-      {trial != null ? (
-        <Card>
-          <Row>
-            <Row style={{ gap: space.md, flex: 1, justifyContent: 'flex-start' }}>
-              <IconChip name="time-outline" color={theme.warning} size="md" />
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={{
-                    color: theme.warning,
-                    fontSize: type.micro,
-                    fontWeight: weight.bold,
-                    letterSpacing: 0.5,
-                  }}
-                >
-                  {t('home.trialActive')}
-                </Text>
-                <Text style={{ color: theme.text, fontSize: type.body, marginTop: 2 }}>
-                  <Text style={{ color: theme.warning, fontWeight: weight.bold }}>
-                    {t('home.trialDaysLeft', { count: trial })}
-                  </Text>
-                  {t('home.trialExpiredMessage')}
-                </Text>
-              </View>
-            </Row>
-            {canPurchase ? (
-              <Press
-                accessibilityLabel={t('home.activate')}
-                onPress={() => router.push('/pro')}
-                style={{
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.sm,
-                  borderRadius: radius.md,
-                  backgroundColor: theme.warning,
-                }}
-              >
-                <Text style={{ color: theme.goldText, fontWeight: weight.bold, fontSize: type.caption }}>
-                  {t('home.activate')}
-                </Text>
-              </Press>
-            ) : null}
-          </Row>
-        </Card>
-      ) : null}
-
-      {!isPro && canPurchase ? (
-        <Press
-          accessibilityLabel={t('home.proUnlimited')}
-          accessibilityHint={t('home.proDescription')}
-          onPress={() => router.push('/pro')}
-        >
-          <Card>
-            <Row>
-              <Row style={{ gap: space.md, flex: 1, justifyContent: 'flex-start' }}>
-                <IconChip name="diamond-outline" color={theme.gold} size="md" />
-                <View style={{ flex: 1, paddingRight: space.sm }}>
-                  <Text
-                    style={{
-                      color: theme.gold,
-                      fontSize: type.micro,
-                      fontWeight: weight.bold,
-                      letterSpacing: 0.5,
-                    }}
-                  >
-                    {t('home.proUnlimited')}
-                  </Text>
-                  <Text style={{ color: theme.textMuted, fontSize: type.caption, marginTop: 2 }}>
-                    {t('home.proDescription')}
-                  </Text>
-                </View>
-              </Row>
-              <Ionicons name="chevron-forward" size={icon.md} color={theme.textMuted} />
-            </Row>
-          </Card>
-        </Press>
-      ) : null}
       </ScrollView>
       <BottomNav active="index" />
     </View>

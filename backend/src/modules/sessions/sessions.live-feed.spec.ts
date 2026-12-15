@@ -9,7 +9,7 @@ import { SYNC_FEED_STALE_MS } from '../router-gateway/router-gateway.types';
  * Le CA doit rester strictement indépendant du live (best effort, jamais d'échec propagé).
  */
 const mockPrisma = {
-  router: { findMany: jest.fn() },
+  router: { findMany: jest.fn(), findUnique: jest.fn() },
   session: { findMany: jest.fn(), create: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
   voucher: { findMany: jest.fn(), updateMany: jest.fn() },
   notification: { create: jest.fn() },

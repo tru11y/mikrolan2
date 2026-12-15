@@ -263,4 +263,18 @@ describe('Auth (e2e)', () => {
         .expect(401);
     });
   });
+
+  describe('DELETE /api/auth/me', () => {
+    it('un compte à l’e-mail non vérifié peut se supprimer (ré-authentification suffisante)', async () => {
+      const u = await signupUser(app, { emailVerified: false });
+
+      await request(app.getHttpServer())
+        .delete('/api/auth/me')
+        .set('Authorization', `Bearer ${u.accessToken}`)
+        .send({ password: u.password })
+        .expect(200);
+
+      expect(await prisma.user.findUnique({ where: { email: u.email.toLowerCase() } })).toBeNull();
+    });
+  });
 });

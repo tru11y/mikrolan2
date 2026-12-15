@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Text } from 'react-native';
+import { Animated, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -76,16 +76,15 @@ export function NotificationBell() {
       onPress={() => router.push('/notifications')}
       scaleTo={0.88}
       style={{
-        width: 34,
-        height: 34,
-        borderRadius: 11,
-        borderWidth: 0,
-        borderColor: count > 0 ? withAlpha(theme.primary, 0.4) : theme.border,
-        backgroundColor: count > 0 ? withAlpha(theme.primary, 0.09) : theme.surfaceAlt,
-        alignItems: 'center',
-        justifyContent: 'center',
+        borderRadius: 22,
+        borderWidth: 1,
+        borderColor: theme.border,
+        backgroundColor: count > 0 ? withAlpha(theme.primary, 0.12) : theme.surface,
       }}
     >
+      {/* Taille et centrage sur une vue interne : Press applique la taille à sa
+          zone tactile et le centrage à la vue animée, l'icône partait en haut. */}
+      <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
       <Animated.View
         style={{
           transform: [
@@ -100,19 +99,20 @@ export function NotificationBell() {
       >
         <Ionicons
           name={count > 0 ? 'notifications' : 'notifications-outline'}
-          size={16}
+          size={20}
           color={count > 0 ? theme.primary : theme.text}
         />
       </Animated.View>
+      </View>
       {count > 0 ? (
         <Animated.View
           style={{
             position: 'absolute',
-            top: -3,
-            right: -3,
-            minWidth: 16,
-            height: 16,
-            borderRadius: 8,
+            top: 2,
+            right: 2,
+            minWidth: 18,
+            height: 18,
+            borderRadius: 9,
             paddingHorizontal: 3,
             backgroundColor: theme.danger,
             alignItems: 'center',
@@ -122,7 +122,7 @@ export function NotificationBell() {
             transform: [{ scale: badgePop }],
           }}
         >
-          <Text style={{ color: '#fff', fontSize: 9, fontWeight: '800' }}>
+          <Text style={{ color: theme.bg, fontSize: 10, fontWeight: '800' }}>
             {count > 9 ? '9+' : count}
           </Text>
         </Animated.View>

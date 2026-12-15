@@ -127,3 +127,21 @@ test('isActive couvre requesting..ready', () => {
   assert.equal(isActive('closed'), false);
   assert.equal(isActive('error'), false);
 });
+
+test('regression audit-p3 tunnel: GRANT_RECEIVED ignoré après CLOSED (anti tunnel orphelin)', () => {
+  const closed = run([{ type: 'OPEN_REQUESTED' }, { type: 'CLOSE_REQUESTED' }, { type: 'CLOSED' }]);
+  const after = reduce(closed, { type: 'GRANT_RECEIVED', expiresAtEpochMs: 1_000 });
+  assert.equal(after.phase, 'closed');
+});
+
+test('regression audit-p3 tunnel: EXPIRED/CONNECTION_ERROR depuis ready restent terminaux', () => {
+  const base = run([
+    { type: 'OPEN_REQUESTED' },
+    { type: 'GRANT_RECEIVED', expiresAtEpochMs: 1_000 },
+    { type: 'CONNECTING' },
+    { type: 'READY', expiresAtEpochMs: 2_000 },
+    { type: 'FORWARDER_BOUND', endpoint: webfig },
+  ]);
+  assert.equal(reduce(base, { type: 'CONNECTION_ERROR', error: 'ws' }).phase, 'error');
+  assert.equal(reduce(base, { type: 'EXPIRED' }).phase, 'expired');
+});

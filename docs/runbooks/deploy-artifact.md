@@ -84,4 +84,5 @@ Effets : crée `/opt/mikrolan2-releases` et le lien `current` → **l'ancien ré
 | « mémoire disponible insuffisante » | VPS déjà sous pression | attendre, vérifier `free -m`, `vps-capacity.md` |
 | « modules natifs inutilisables » | architecture, glibc ou OpenSSL différents | `prerequis` 2 ; la version n'a pas été activée |
 | « un autre déploiement est en cours » | verrou pris | attendre ; sinon `pgrep -f deploy-release` |
+| Suppression de compte en erreur, `EROFS … /var/lib/mikrolan/exports` dans `journalctl -u mikrolan-api` | `release.conf` installé avant l'ajout du dossier d'exports : il réinitialise `ReadWritePaths` | relancer `bootstrap-vps.sh --apply` puis `systemctl restart mikrolan-api` ; contrôler `systemctl show mikrolan-api -p ReadWritePaths` |
 | `ROLLBACK_FAILED` dans `deploys.log` | ni la nouvelle ni l'ancienne version ne répondent | `deploy-interrupted.md` |

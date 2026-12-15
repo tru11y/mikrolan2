@@ -45,3 +45,26 @@ export const reportPushFailureSchema = z
   })
   .strict();
 export type ReportPushFailureDto = z.infer<typeof reportPushFailureSchema>;
+
+// Reprise LAN (routeur LOCAL) : le mobile a lu les hotspot users sur le MikroTik et
+// n'envoie que les candidats (jamais utilisés, actifs). Le serveur reste seul juge
+// des doublons et du rattachement profil → forfait.
+export const importRouterUsersSchema = z
+  .object({
+    items: z
+      .array(
+        z
+          .object({
+            mikrotikId: z.string().min(1).max(64),
+            name: z.string().min(1).max(64),
+            password: z.string().max(64),
+            profile: z.string().min(1).max(128),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(2000),
+    observedRouterIdentity: z.string().min(1).max(128).optional(),
+  })
+  .strict();
+export type ImportRouterUsersDto = z.infer<typeof importRouterUsersSchema>;

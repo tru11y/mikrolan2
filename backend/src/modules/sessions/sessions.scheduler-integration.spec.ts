@@ -3,7 +3,7 @@ import { ManagementMode, RemotePeerStatus, RouterHealth } from '@prisma/client';
 import { SessionsService } from './sessions.service';
 
 const mockPrisma = {
-  router: { findMany: jest.fn() },
+  router: { findMany: jest.fn(), findUnique: jest.fn() },
   session: { findMany: jest.fn().mockResolvedValue([]) },
   voucher: { findMany: jest.fn().mockResolvedValue([]) },
 };

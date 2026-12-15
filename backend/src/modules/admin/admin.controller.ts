@@ -29,6 +29,7 @@ import {
 import { AdminBypassInterceptor } from '../../common/interceptors/admin-bypass.interceptor';
 import { AdminService } from './admin.service';
 import { AdminWireGuardService } from './admin-wireguard.service';
+import { AdminRouterDiagnosticsService } from './router-diagnostics.service';
 import {
   adminTicketMessageSchema,
   listAuditQuerySchema,
@@ -44,6 +45,8 @@ import {
   setTenantStatusSchema,
   setTicketStatusSchema,
   setUserStatusSchema,
+  adminChangeEmailSchema,
+  type AdminChangeEmailDto,
   updateConfigSchema,
   validateInvoiceSchema,
   type AdminTicketMessageDto,
@@ -92,6 +95,7 @@ export class AdminController {
     private readonly tiers: TiersService,
     private readonly remoteRouter: RemoteRouterService,
     private readonly adminWg: AdminWireGuardService,
+    private readonly routerDiag: AdminRouterDiagnosticsService,
   ) {}
 
   // ── Comptes clients ────────────────────────────────────
@@ -182,6 +186,17 @@ export class AdminController {
     @Body(new ZodValidationPipe(setUserStatusSchema)) dto: SetUserStatusDto,
   ) {
     return this.admin.setUserStatus(id, actor, dto);
+  }
+
+  /** Changement d'e-mail forcé (support) — dernier recours, client bloqué. */
+  @Post('users/:id/change-email')
+  @HttpCode(200)
+  adminChangeUserEmail(
+    @CurrentUser() actor: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(adminChangeEmailSchema)) dto: AdminChangeEmailDto,
+  ) {
+    return this.admin.adminChangeUserEmail(id, actor, dto);
   }
 
   // ── Demandes d'activation ──────────────────────────────
@@ -387,6 +402,26 @@ export class AdminController {
     return this.remoteRouter.adminSystemResource(tenantId, routerId);
   }
 
+  // ── Router full self-diagnose + auto-fix (SUPER_ADMIN) ─
+
+  @Get('tenants/:tenantId/routers/:routerId/diagnose')
+  routerDiagnose(
+    @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @Param('routerId', ParseUUIDPipe) routerId: string,
+  ) {
+    return this.routerDiag.diagnose(tenantId, routerId);
+  }
+
+  @Post('tenants/:tenantId/routers/:routerId/auto-fix')
+  @HttpCode(200)
+  routerAutoFix(
+    @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @Param('routerId', ParseUUIDPipe) routerId: string,
+    @CurrentUser() actor: TenantContext,
+  ) {
+    return this.routerDiag.autoFix(tenantId, routerId, actor);
+  }
+
   @Post('tenants/:tenantId/routers/:routerId/enter-diagnostic')
   @HttpCode(200)
   enterDiagnostic(
@@ -406,6 +441,14 @@ export class AdminController {
     @CurrentUser() actor: TenantContext,
   ) {
     return this.admin.confirmedReboot(tenantId, routerId, body.confirmToken, actor);
+  }
+
+  // ── Système ───────────────────────────────────────────
+
+  @Post('system/restart')
+  @HttpCode(202)
+  restartApi(@CurrentUser() actor: TenantContext) {
+    return this.admin.restartApi(actor);
   }
 
   // ── Revenue history (P0-05) ────────────────────────────

@@ -304,7 +304,7 @@ describe('NotificationsService', () => {
         },
       ]);
 
-      const result = await service.list({ limit: 10, unreadOnly: 'false' });
+      const result = await service.list({ limit: 10, unreadOnly: false });
 
       expect(result).toHaveLength(1);
       expect(result[0]).toEqual({
@@ -317,6 +317,21 @@ describe('NotificationsService', () => {
         read: false,
         createdAt: now.toISOString(),
       });
+    });
+    it('unreadOnly=false ne filtre PAS : les notifications lues restent visibles (regression audit-p3 notif)', async () => {
+      prisma.notification.findMany.mockResolvedValue([]);
+      await service.list({ limit: 10, unreadOnly: false });
+      expect(prisma.notification.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: {} }),
+      );
+    });
+
+    it('unreadOnly=true filtre sur readAt null (regression audit-p3 notif)', async () => {
+      prisma.notification.findMany.mockResolvedValue([]);
+      await service.list({ limit: 10, unreadOnly: true });
+      expect(prisma.notification.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { readAt: null } }),
+      );
     });
   });
 

@@ -20,10 +20,23 @@ describe('PurgeScheduleCron', () => {
       tenantPurge as never,
       eventLog as never,
     );
-    return { cron, tenantPurge, eventLog };
+    return { cron, tenantPurge, eventLog, prisma };
   }
 
   beforeEach(() => jest.clearAllMocks());
+
+  it('ne sélectionne jamais un compte ACTIVE (regression audit-p1 purge)', async () => {
+    const { cron, tenantPurge, prisma } = setup();
+    tenantPurge.purgeTenant.mockResolvedValue({ counts: {}, exportPath: '/tmp/x' });
+
+    await cron.runScheduledPurges();
+
+    expect(prisma.tenant.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: { not: 'ACTIVE' } }),
+      }),
+    );
+  });
 
   it('reports the failure and keeps processing the remaining tenants', async () => {
     const { cron, tenantPurge, eventLog } = setup();

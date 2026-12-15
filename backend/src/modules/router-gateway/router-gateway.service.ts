@@ -374,7 +374,18 @@ export class RouterGatewayService {
 
   /** Le collecteur prend (ou rend) la responsabilité des refresh de ce routeur. */
   setManaged(routerId: string, managed: boolean): void {
-    this.entry(routerId).managed = managed;
+    if (managed) {
+      this.entry(routerId).managed = true;
+      return;
+    }
+    // Ne recrée pas l'entrée d'un routeur oublié (supprimé) que le collecteur rend.
+    const e = this.entries.get(routerId);
+    if (e) e.managed = false;
+  }
+
+  /** Routeur supprimé : libère son entrée (sinon conservée jusqu'au redémarrage). */
+  forget(routerId: string): void {
+    this.entries.delete(routerId);
   }
 
   isManaged(routerId: string): boolean {

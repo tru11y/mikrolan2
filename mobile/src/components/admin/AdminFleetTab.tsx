@@ -22,10 +22,10 @@ import {
   useToast,
   withAlpha,
 } from '@/src/components/ui';
-import { useTheme } from '@/src/providers/theme-provider';
+import { useTheme, type ThemeColors } from '@/src/providers/theme-provider';
 import { AdminWireGuardTab } from './AdminWireGuardTab';
 
-function healthColor(health: string, theme: any): string {
+function healthColor(health: string, theme: ThemeColors): string {
   if (health === 'ONLINE') return theme.success;
   if (health === 'OFFLINE') return theme.danger;
   return theme.gold;

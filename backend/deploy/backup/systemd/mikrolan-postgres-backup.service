@@ -1,0 +1,17 @@
+[Unit]
+Description=MikroLan — dump PostgreSQL nightly (chiffré age) + copie hors-site S3
+Documentation=file:/opt/mikrolan2/backend/deploy/backup/README.md
+Requires=docker.service
+After=docker.service
+# Échec du dump OU de la copie S3 (exit != 0) → alerte : journal err + ligne backup.
+# Remplace l'alerting implicite du cron ; voir README section « Alerte sur échec ».
+OnFailure=mikrolan-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+# Wrapper root-only (lit le profil AWS `backup` de /home/ubuntu, root uniquement,
+# et le mot de passe Postgres via docker inspect). Aucun argument accepté.
+User=root
+ExecStart=/usr/local/sbin/mikrolan-postgres-backup
+Nice=10
+IOSchedulingClass=idle

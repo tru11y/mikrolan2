@@ -59,12 +59,20 @@ export interface Entitlement {
   prioritySupport: boolean;
   /** Option payante : mutualiser 2+ routeurs sur un seul hotspot (quota partagé). */
   routerLinking: boolean;
+  /** Option payante : vendre des tickets en ligne sur le compte marchand du tenant. */
+  onlineTicketSales: boolean;
 }
 
 function daysUntil(end: Date | null): number {
   if (!end) return 0;
   return Math.max(0, Math.ceil((end.getTime() - Date.now()) / 86_400_000));
 }
+
+/**
+ * Pays ouverts à la vente de tickets en ligne, tels que l'app les enregistre
+ * sur le compte. Phase pilote : Côte d'Ivoire seule, le temps de l'éprouver.
+ */
+const ONLINE_TICKET_SALES_COUNTRIES: readonly string[] = ["Côte d'Ivoire"];
 
 @Injectable()
 export class SubscriptionsService {
@@ -112,7 +120,8 @@ export class SubscriptionsService {
         currentPeriodEnd: true,
         routerLimitOverride: true,
         userLimitOverride: true,
-        tier: { select: { key: true, routerLimit: true, userLimit: true, remoteAccess: true, cloudBackup: true, a4Printing: true, prioritySupport: true, routerLinking: true } },
+        tier: { select: { key: true, routerLimit: true, userLimit: true, remoteAccess: true, cloudBackup: true, a4Printing: true, prioritySupport: true, routerLinking: true, onlineTicketSales: true } },
+        tenant: { select: { country: true } },
       },
     });
 
@@ -142,6 +151,9 @@ export class SubscriptionsService {
         a4Printing: sub.tier?.a4Printing ?? false,
         prioritySupport: sub.tier?.prioritySupport ?? false,
         routerLinking: sub.tier?.routerLinking ?? false,
+        onlineTicketSales:
+          (sub.tier?.onlineTicketSales ?? false) &&
+          ONLINE_TICKET_SALES_COUNTRIES.includes(sub.tenant?.country ?? ''),
       };
     }
 
@@ -160,6 +172,7 @@ export class SubscriptionsService {
         prioritySupport: false,
         // Option payante : non incluse en essai, souscrite via la formule Entreprise.
         routerLinking: false,
+        onlineTicketSales: false,
       };
     }
 
@@ -177,6 +190,7 @@ export class SubscriptionsService {
       a4Printing: false,
       prioritySupport: false,
       routerLinking: false,
+      onlineTicketSales: false,
     };
   }
 
@@ -196,6 +210,20 @@ export class SubscriptionsService {
         HttpStatus.FORBIDDEN,
         ErrorCode.ROUTER_LINKING_NOT_ENTITLED,
         'La liaison de routeurs est une option de la formule Entreprise. Mettez à niveau votre abonnement pour mutualiser plusieurs routeurs sur un même hotspot.',
+      );
+    }
+  }
+
+  /**
+   * Garde l'option payante « vente de tickets en ligne ». À appeler avant de
+   * configurer un compte marchand ou d'ouvrir un portail de paiement.
+   */
+  async assertOnlineTicketSales(tenantId: string): Promise<void> {
+    if (!(await this.getEntitlement(tenantId)).onlineTicketSales) {
+      throw new BusinessException(
+        HttpStatus.FORBIDDEN,
+        ErrorCode.ONLINE_TICKET_SALES_NOT_ENTITLED,
+        "La vente de tickets en ligne n'est pas incluse dans votre formule. Mettez à niveau votre abonnement pour encaisser vos clients par Mobile Money.",
       );
     }
   }
@@ -233,6 +261,26 @@ export class SubscriptionsService {
     return this.eventLog.guard({ action: AuditAction.SUBSCRIBE, entityType: 'Invoice', metadata: { kind: 'upgrade-request', tier: tierKey ?? null, billingPeriod }, actor: { tenantId, userId } }, () => this.requestUpgradeInner(tenantId, userId, note, tierKey, billingPeriod));
   }
 
+  /**
+   * Monter est libre ; descendre passe par le support (utilisateurs, accès
+   * distants et sauvegardes déjà créés à traiter à la main).
+   */
+  async assertNotDowngrade(tenantId: string, tier: { monthlyXof: number }): Promise<void> {
+    const current = await this.getEntitlement(tenantId);
+    if (current.tier !== 'PRO' || !current.tierKey) return;
+    const held = await this.prisma.subscriptionTier.findUnique({
+      where: { key: current.tierKey },
+      select: { monthlyXof: true },
+    });
+    if (held && tier.monthlyXof < held.monthlyXof) {
+      throw new BusinessException(
+        HttpStatus.FORBIDDEN,
+        ErrorCode.TIER_DOWNGRADE_NOT_ALLOWED,
+        'Pour passer à une formule inférieure, contactez le support.',
+      );
+    }
+  }
+
   private async requestUpgradeInner(
     tenantId: string,
     userId: string,
@@ -244,22 +292,7 @@ export class SubscriptionsService {
       ? await this.tiers.getByKeyOrThrow(tierKey)
       : await this.tiers.defaultUpgradeTier();
 
-    // Monter est libre ; descendre passe par le support (utilisateurs, accès
-    // distants et sauvegardes déjà créés à traiter à la main).
-    const current = await this.getEntitlement(tenantId);
-    if (current.tier === 'PRO' && current.tierKey) {
-      const held = await this.prisma.subscriptionTier.findUnique({
-        where: { key: current.tierKey },
-        select: { monthlyXof: true },
-      });
-      if (held && tier.monthlyXof < held.monthlyXof) {
-        throw new BusinessException(
-          HttpStatus.FORBIDDEN,
-          ErrorCode.TIER_DOWNGRADE_NOT_ALLOWED,
-          'Pour passer à une formule inférieure, contactez le support.',
-        );
-      }
-    }
+    await this.assertNotDowngrade(tenantId, tier);
 
     // Une demande en attente existe déjà : on la met à jour plutôt que d'en
     // empiler une seconde, sinon la file d'attente de l'administrateur se
