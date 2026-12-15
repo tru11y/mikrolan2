@@ -219,6 +219,7 @@ function MerchantAccountForm({
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
+  const theme = useTheme();
   const qc = useQueryClient();
   const toast = useToast();
   const [storeId, setStoreId] = useState(initialStoreId);
@@ -226,6 +227,7 @@ function MerchantAccountForm({
   const [apiKey, setApiKey] = useState('');
   const [webhookSecret, setWebhookSecret] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
 
   const tooShort = (value: string) =>
     value.trim().length < SECRET_MIN ? t('onlineSales.secretMin', { min: SECRET_MIN }) : null;
@@ -264,6 +266,33 @@ function MerchantAccountForm({
     <Card style={{ gap: space.md }}>
       <Title>{t('onlineSales.formTitle')}</Title>
       <Subtitle>{t('onlineSales.formIntro')}</Subtitle>
+      <View style={{ gap: space.sm }}>
+        <Button
+          title={showGuide ? t('onlineSales.guideHide') : t('onlineSales.guideShow')}
+          variant="ghost"
+          onPress={() => setShowGuide((v) => !v)}
+        />
+        {showGuide ? (
+          <View
+            style={{
+              gap: space.sm,
+              padding: space.md,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: theme.border,
+            }}
+          >
+            <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.heavy }}>
+              {t('onlineSales.guideTitle')}
+            </Text>
+            {(['guideStep1', 'guideStep2', 'guideStep3', 'guideStep4', 'guideStep5'] as const).map((k) => (
+              <Text key={k} selectable style={{ color: theme.textMuted, fontSize: type.caption, lineHeight: 18 }}>
+                {t(`onlineSales.${k}`)}
+              </Text>
+            ))}
+          </View>
+        ) : null}
+      </View>
       <Field
         label={t('onlineSales.storeId')}
         value={storeId}
