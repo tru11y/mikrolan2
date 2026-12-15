@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { usesApkReleases } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { api } from '@/src/lib/api';
 import { describeError } from '@/src/lib/errors';
 import { reportSilent } from '@/src/lib/report';
@@ -30,8 +31,9 @@ import {
  */
 export function useVersionPolicy() {
   const { isAuthenticated: signedIn } = useAuth();
-  // iOS : pas d'APK, les versions publiées par `/releases/latest` ne concernent pas ce build.
-  const isAuthenticated = signedIn && usesApkReleases(Platform.OS);
+  // iOS / build Play : pas d'APK hors-store, les versions publiées par `/releases/latest` ne
+  // concernent pas ce build (Play ou l'App Store gèrent les mises à jour).
+  const isAuthenticated = signedIn && usesApkReleases(Platform.OS, DISTRIBUTION);
   const [cached, setCached] = useState<VersionPolicy | null>(null);
 
   const installedCode = getInstalledVersionCode();

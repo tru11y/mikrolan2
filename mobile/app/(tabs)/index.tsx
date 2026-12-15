@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BackHandler, Platform, RefreshControl, ScrollView, StyleSheet, View, Text, Pressable } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { canPurchaseInApp } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -207,8 +208,9 @@ export default function MaisonScreen() {
   const hours = hourlySales(overview.data?.peakHours ?? []);
   const maxHour = Math.max(1, ...hours);
   const growth = overview.data?.comparison === 'to_date' ? overview.data.revenueGrowthPercent : null;
-  // Conformité App Store : masquer tout CTA d'achat in-app sur iOS (paiement hors-app).
-  const canPurchase = canPurchaseInApp(Platform.OS);
+  // Conformité App Store + Play : masquer tout CTA d'achat in-app selon la plateforme
+  // ET le canal de distribution (ex. build Play sans achat intégré).
+  const canPurchase = canPurchaseInApp(Platform.OS, DISTRIBUTION);
 
   // Une erreur réseau ne doit jamais se lire comme « aucune activité » : on
   // distingue explicitement chargement / erreur sans donnée / erreur avec
