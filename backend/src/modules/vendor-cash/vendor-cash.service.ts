@@ -82,6 +82,29 @@ function isUniqueViolation(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { code?: string }).code === 'P2002';
 }
 
+interface VendorState {
+  period: Period | null;
+  routerId: string | null;
+  firstHandoutAt: Date | null;
+  lastRemittanceAt: Date | null;
+  openExpected: ExpectedValue;
+  totalHandedOverXof: number;
+  gapCumulativeXof: number;
+  stockRemaining: number;
+  activeCount: number;
+}
+
+function groupBy<T, K>(rows: readonly T[], key: (row: T) => K): Map<K, T[]> {
+  const out = new Map<K, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const bucket = out.get(k);
+    if (bucket) bucket.push(row);
+    else out.set(k, [row]);
+  }
+  return out;
+}
+
 @Injectable()
 export class VendorCashService {
   private readonly logger = new Logger(VendorCashService.name);
@@ -228,6 +251,16 @@ export class VendorCashService {
   async fixRange(ctx: TenantContext, handoutId: string, dto: FixRangeDto) {
     assertCanReadCash(ctx);
     const handout = await this.loadHandout(handoutId);
+    // Un confiage dont les invendus sont repris n'est plus corrigeable : le
+    // recalage reprendrait les tickets rendus au stock et les remettrait au
+    // nom du vendeur, sur un confiage pourtant marqué rendu.
+    if (handout.returnedAt !== null) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.CASH_HANDOUT_ALREADY_RETURNED,
+        'Les invendus de ce confiage ont été repris : il ne peut plus être recalé.',
+      );
+    }
 
     const bounds = await this.prisma.voucher.findMany({
       where: { batchId: handout.batchId, code: { in: [dto.codeFrom, dto.codeTo] } },
@@ -416,9 +449,17 @@ export class VendorCashService {
       orderBy: { name: 'asc' },
     });
 
-    const items = await Promise.all(
-      vendors.map(async (v) => {
-        const state = await this.vendorState(v.id);
+    // Un seul aller-retour par table, puis tout se calcule en mémoire. L'ancienne
+    // version lançait quatre requêtes parallèles plus deux par vendeur : une
+    // douzaine de vendeurs suffisait à ouvrir ~70 connexions simultanées sur un
+    // écran ouvert en routine, avec des timeouts de pool à la clé.
+    const states = await this.vendorStates(vendors.map((v) => v.id));
+
+    const items = vendors.map((v) => {
+        // `vendorStates` renseigne chaque identifiant demandé : un défaut est un
+        // bug, pas un cas à rattraper en silence par une requête de secours.
+        const state = states.get(v.id);
+        if (!state) throw new Error(`VendorCash: état manquant pour ${v.id}`);
         return {
           vendorId: v.id,
           name: v.name,
@@ -432,8 +473,7 @@ export class VendorCashService {
           stockRemaining: state.stockRemaining,
           lastRemittanceAt: state.lastRemittanceAt?.toISOString() ?? null,
         } satisfies VendorCashSummaryItem;
-      }),
-    );
+    });
 
     return { vendors: items, unassigned: await this.unassignedConsumed() };
   }
@@ -621,7 +661,7 @@ export class VendorCashService {
     assertCanCancelRemittance(ctx);
     const existing = await this.prisma.cashRemittance.findFirst({
       where: { id: remittanceId },
-      select: { id: true, status: true, vendorId: true },
+      select: { id: true, status: true, vendorId: true, periodEnd: true },
     });
     if (!existing) {
       throw new BusinessException(
@@ -635,6 +675,24 @@ export class VendorCashService {
         HttpStatus.CONFLICT,
         ErrorCode.CASH_REMITTANCE_ALREADY_CANCELLED,
         'Cette remise est déjà annulée.',
+      );
+    }
+
+    // Seule la dernière remise du vendeur est annulable. La période d'une remise
+    // plus ancienne serait perdue sans retour possible : `vendorState` ouvre la
+    // période courante au `periodEnd` de la dernière remise enregistrée, donc les
+    // tickets de la période annulée ne figureraient plus dans aucun instantané
+    // figé ni dans la période ouverte, et l'écart cumulé chuterait d'autant.
+    const latest = await this.prisma.cashRemittance.findFirst({
+      where: { vendorId: existing.vendorId, status: CashRemittanceStatus.RECORDED },
+      select: { id: true },
+      orderBy: { periodEnd: 'desc' },
+    });
+    if (latest && latest.id !== existing.id) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.CASH_REMITTANCE_NOT_LAST,
+        'Seule la dernière remise du vendeur est annulable. Annulez d\'abord les plus récentes.',
       );
     }
 
@@ -700,6 +758,135 @@ export class VendorCashService {
    * C'est la clôture séquentielle : aucune période n'est oubliée ni comptée
    * deux fois, donc le cumul des écarts égale l'écart depuis le début.
    */
+  /**
+   * État de plusieurs vendeurs en quatre requêtes au total, au lieu de six par
+   * vendeur. Les chiffres sont produits par les mêmes fonctions pures que
+   * `vendorState` : seule la façon de lire la base change.
+   */
+  private async vendorStates(vendorIds: readonly string[]): Promise<Map<string, VendorState>> {
+    const out = new Map<string, VendorState>();
+    if (vendorIds.length === 0) return out;
+    const ids = [...vendorIds];
+
+    const [handouts, remittances] = await Promise.all([
+      this.prisma.vendorTicketHandout.findMany({
+        where: { vendorId: { in: ids } },
+        select: { id: true, vendorId: true, handedAt: true, routerId: true },
+        orderBy: { handedAt: 'asc' },
+      }),
+      this.prisma.cashRemittance.findMany({
+        where: { vendorId: { in: ids }, status: CashRemittanceStatus.RECORDED },
+        select: {
+          vendorId: true,
+          periodEnd: true,
+          expectedXof: true,
+          adjustmentXof: true,
+          amountXof: true,
+        },
+        orderBy: { periodEnd: 'asc' },
+      }),
+    ]);
+
+    const handoutsBy = groupBy(handouts, (h) => h.vendorId);
+    const remittancesBy = groupBy(remittances, (r) => r.vendorId);
+    const ownerOf = new Map(handouts.map((h) => [h.id, h.vendorId]));
+    const handoutIds = handouts.map((h) => h.id);
+    const now = new Date();
+
+    // Les périodes ouvertes diffèrent d'un vendeur à l'autre ; on lit large une
+    // seule fois (depuis la plus ancienne), puis on filtre par vendeur en mémoire.
+    const earliest = [...handoutsBy.values()]
+      .map((hs) => {
+        const vendorRems = remittancesBy.get(hs[0].vendorId) ?? [];
+        const last = vendorRems[vendorRems.length - 1];
+        return last?.periodEnd ?? hs[0].handedAt;
+      })
+      .reduce<Date | null>((min, d) => (min === null || d < min ? d : min), null);
+
+    const [rows, stock] = await Promise.all([
+      earliest === null
+        ? Promise.resolve([])
+        : this.prisma.voucher.findMany({
+            where: { handoutId: { in: handoutIds }, usedAt: { gt: earliest, lte: now } },
+            select: { ...COUNTABLE_SELECT, handoutId: true },
+          }),
+      this.prisma.voucher.groupBy({
+        by: ['handoutId'],
+        where: { handoutId: { in: handoutIds }, usedAt: null },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const stockBy = new Map<string, number>();
+    for (const g of stock) {
+      const owner = g.handoutId === null ? null : ownerOf.get(g.handoutId);
+      if (!owner) continue;
+      stockBy.set(owner, (stockBy.get(owner) ?? 0) + g._count._all);
+    }
+
+    const rowsBy = new Map<string, CountableRow[]>();
+    for (const row of rows) {
+      const owner = row.handoutId === null ? null : ownerOf.get(row.handoutId);
+      if (!owner) continue;
+      const bucket = rowsBy.get(owner);
+      if (bucket) bucket.push(row);
+      else rowsBy.set(owner, [row]);
+    }
+
+    for (const vendorId of ids) {
+      const vendorHandouts = handoutsBy.get(vendorId) ?? [];
+      const vendorRems = remittancesBy.get(vendorId) ?? [];
+      const closed: ClosedPeriod[] = vendorRems;
+      const totalHandedOverXof = vendorRems.reduce((sum, r) => sum + r.amountXof, 0);
+      const lastRemittance = vendorRems[vendorRems.length - 1] ?? null;
+      const firstHandout = vendorHandouts[0] ?? null;
+      const lastHandout = vendorHandouts[vendorHandouts.length - 1] ?? null;
+
+      if (!firstHandout) {
+        out.set(vendorId, {
+          period: null,
+          routerId: null,
+          firstHandoutAt: null,
+          lastRemittanceAt: lastRemittance?.periodEnd ?? null,
+          openExpected: { ...EMPTY_EXPECTED },
+          totalHandedOverXof,
+          gapCumulativeXof: computeCumulativeGap(closed, 0),
+          stockRemaining: 0,
+          activeCount: 0,
+        });
+        continue;
+      }
+
+      const period: Period = {
+        start: lastRemittance?.periodEnd ?? firstHandout.handedAt,
+        end: now,
+      };
+      const tickets = (rowsBy.get(vendorId) ?? [])
+        .filter((r) => r.usedAt !== null && r.usedAt > period.start && r.usedAt <= period.end)
+        .map(toCountable);
+      const openExpected = computeExpected(tickets, period);
+      if (openExpected.unknownCount > 0) {
+        this.logger.warn(
+          `VendorCash: ${openExpected.unknownCount} tickets consommés sans valeur exploitable — exclus de l'attendu.`,
+        );
+      }
+
+      out.set(vendorId, {
+        period,
+        routerId: lastHandout?.routerId ?? firstHandout.routerId,
+        firstHandoutAt: firstHandout.handedAt,
+        lastRemittanceAt: lastRemittance?.periodEnd ?? null,
+        openExpected,
+        totalHandedOverXof,
+        gapCumulativeXof: computeCumulativeGap(closed, openExpected.expectedXof),
+        stockRemaining: stockBy.get(vendorId) ?? 0,
+        activeCount: tickets.filter((t) => t.status === 'ACTIVE').length,
+      });
+    }
+
+    return out;
+  }
+
   private async vendorState(vendorId: string): Promise<{
     period: Period | null;
     routerId: string | null;
