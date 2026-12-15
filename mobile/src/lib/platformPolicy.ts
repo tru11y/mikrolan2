@@ -1,16 +1,22 @@
-// Règles produit qui dépendent de la plateforme. Pur (l'OS est passé en argument) pour `node --test`.
+// Règles produit qui dépendent de la plateforme. Pur (l'OS et la distribution sont passés en
+// arguments) pour `node --test`.
 
-/** Mises à jour par APK hébergé (`/releases/latest`, écran de téléchargement). Sur iOS, l'App Store s'en charge. */
-export function usesApkReleases(os: string): boolean {
-  return os !== 'ios';
+/**
+ * Mises à jour par APK hébergé (`/releases/latest`, écran de téléchargement). Sur iOS, l'App Store
+ * s'en charge. Sur le build Google Play (`distribution === 'play'`) les mises à jour hors-store sont
+ * interdites : c'est Play qui met à jour l'app.
+ */
+export function usesApkReleases(os: string, distribution = 'direct'): boolean {
+  return distribution !== 'play' && os !== 'ios';
 }
 
 /**
  * Vente de l'abonnement dans l'app (grille de prix, paiement SasPay). Interdite sur iOS
- * (App Store 3.1.1) : l'app n'y affiche que l'état de l'abonnement, sans prix ni lien d'achat.
+ * (App Store 3.1.1) et sur le build Google Play (`distribution === 'play'`, Play Billing obligatoire
+ * pour le numérique) : l'app n'y affiche que l'état de l'abonnement, sans prix ni lien d'achat.
  */
-export function canPurchaseInApp(os: string): boolean {
-  return os !== 'ios';
+export function canPurchaseInApp(os: string, distribution = 'direct'): boolean {
+  return distribution !== 'play' && os !== 'ios';
 }
 
 /** Connexion Google : iOS exige son propre client OAuth, sans lui le bouton est masqué. */

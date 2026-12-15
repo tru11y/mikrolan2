@@ -2,6 +2,7 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { useMemo, useState } from 'react';
 import { Platform, ScrollView, View, Text } from 'react-native';
 import { canPurchaseInApp } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { SubscriptionStatus } from '@/src/components/SubscriptionStatus';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
@@ -280,7 +281,7 @@ function TierCard({
 }
 
 export default function ProScreen() {
-  return canPurchaseInApp(Platform.OS) ? <ProPurchaseScreen /> : <SubscriptionStatus />;
+  return canPurchaseInApp(Platform.OS, DISTRIBUTION) ? <ProPurchaseScreen /> : <SubscriptionStatus />;
 }
 
 function ProPurchaseScreen() {
