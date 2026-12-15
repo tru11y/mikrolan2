@@ -392,6 +392,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     a4Printing: false,
     prioritySupport: false,
     routerLinking: false,
+    onlineTicketSales: false,
   };
 
   const needsLegalConsent = Boolean(
