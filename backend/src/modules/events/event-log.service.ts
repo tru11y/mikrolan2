@@ -24,6 +24,7 @@ export const ENTITY_CATEGORY: Record<string, EventCategory> = {
   Diagnostic: 'DIAGNOSTICS',
   Invoice: 'PAYMENTS',
   PaymentProof: 'PAYMENTS',
+  MerchantAccount: 'PAYMENTS',
   Subscription: 'PAYMENTS',
   SupportTicket: 'SUPPORT',
   Tenant: 'ACCOUNT',
