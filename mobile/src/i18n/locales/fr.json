@@ -114,6 +114,8 @@
     "orgPlaceholder": "Mon ISP",
     "country": "Pays",
     "countryPlaceholder": "Sélectionner votre pays",
+    "countrySearch": "Rechercher un pays",
+    "countryNoMatch": "Aucun pays ne correspond",
     "email": "E-mail",
     "emailPlaceholder": "vous@exemple.ci",
     "password": "Mot de passe",
