@@ -1016,11 +1016,9 @@ export default function GenerateVouchersScreen() {
                   </View>
                 </Press>
               </View>
-              {customQuantity ? (
-                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
-                  {t('tickets.quantityHint', { max: MAX_QUANTITY })}
-                </Text>
-              ) : null}
+              <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                {t('tickets.quantityHint', { max: MAX_QUANTITY })}
+              </Text>
             </View>
 
             {/* Format, avec le modèle d'impression juste à côté. */}
