@@ -34,7 +34,7 @@ import {
   withAlpha,
 } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
-import { ConsentCheckbox } from '@/src/components/ConsentCheckbox';
+import { ConsentCheckbox, REGULATORY_ATTESTATION_LABEL } from '@/src/components/ConsentCheckbox';
 
 export default function LoginScreen() {
   const theme = useTheme();
@@ -73,6 +73,7 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [country, setCountry] = useState('');
   const [acceptedLegal, setAcceptedLegal] = useState(false);
+  const [attestedCompliance, setAttestedCompliance] = useState(false);
   const [showCountryPicker, setShowCountryPicker] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [baseUrl, setBaseUrl] = useState(apiBaseUrl);
@@ -126,7 +127,7 @@ export default function LoginScreen() {
   const canSubmit =
     email.trim().length > 3 &&
     password.length >= (mode === 'signup' ? 10 : 1) &&
-    (mode === 'login' || (tenantName.trim().length >= 2 && acceptedLegal));
+    (mode === 'login' || (tenantName.trim().length >= 2 && acceptedLegal && attestedCompliance));
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -262,6 +263,20 @@ export default function LoginScreen() {
                     {t('common.privacyPolicy')}
                   </Text>
                   .
+                </Text>
+              </ConsentCheckbox>
+            ) : null}
+
+            {/* Attestation de régularité, distincte de l'acceptation des CGU. Libellé non
+                traduit : les fichiers i18n sont hors du périmètre de cette modification. */}
+            {mode === 'signup' ? (
+              <ConsentCheckbox
+                checked={attestedCompliance}
+                onToggle={() => setAttestedCompliance((v) => !v)}
+                accessibilityLabel={REGULATORY_ATTESTATION_LABEL}
+              >
+                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                  {REGULATORY_ATTESTATION_LABEL}
                 </Text>
               </ConsentCheckbox>
             ) : null}

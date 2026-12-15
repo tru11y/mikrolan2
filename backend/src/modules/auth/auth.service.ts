@@ -93,6 +93,9 @@ function legalAcceptanceData(now: Date) {
     termsVersion: LEGAL_VERSIONS.terms,
     privacyAcceptedAt: now,
     privacyVersion: LEGAL_VERSIONS.privacy,
+    // Attestation de régularité : horodatée et versionnée au même titre que les textes.
+    regulatoryAttestedAt: now,
+    regulatoryAttestationVersion: LEGAL_VERSIONS.terms,
   };
 }
 
@@ -103,6 +106,8 @@ function legacyLegalData() {
     termsVersion: LEGACY_LEGAL_VERSION,
     privacyAcceptedAt: null,
     privacyVersion: LEGACY_LEGAL_VERSION,
+    regulatoryAttestedAt: null,
+    regulatoryAttestationVersion: LEGACY_LEGAL_VERSION,
   };
 }
 
@@ -171,8 +176,14 @@ export class AuthService {
 
   async signup(dto: SignupDto): Promise<TokenPair> {
     const acceptance =
-      dto.termsVersion !== undefined && dto.privacyVersion !== undefined
-        ? { termsVersion: dto.termsVersion, privacyVersion: dto.privacyVersion }
+      dto.termsVersion !== undefined &&
+      dto.privacyVersion !== undefined &&
+      dto.regulatoryAttestation !== undefined
+        ? {
+            termsVersion: dto.termsVersion,
+            privacyVersion: dto.privacyVersion,
+            regulatoryAttestation: dto.regulatoryAttestation,
+          }
         : null;
     if (acceptance) assertCurrentLegalVersions(acceptance);
     const passwordHash = await argon2.hash(dto.password, ARGON);
@@ -343,6 +354,7 @@ export class AuthService {
           googleId: true,
           termsVersion: true,
           privacyVersion: true,
+          regulatoryAttestationVersion: true,
           emailVerifiedAt: true,
         },
       }),

@@ -31,6 +31,7 @@ describe('Auth (e2e)', () => {
           password: 'SecurePass123!',
           termsVersion: LEGAL_VERSIONS.terms,
           privacyVersion: LEGAL_VERSIONS.privacy,
+          regulatoryAttestation: true,
         })
         .expect(201);
 
@@ -50,6 +51,7 @@ describe('Auth (e2e)', () => {
           password: 'SecurePass123!',
           termsVersion: LEGAL_VERSIONS.terms,
           privacyVersion: LEGAL_VERSIONS.privacy,
+          regulatoryAttestation: true,
         })
         .expect(409);
     });
@@ -63,6 +65,7 @@ describe('Auth (e2e)', () => {
           password: 'abc',
           termsVersion: LEGAL_VERSIONS.terms,
           privacyVersion: LEGAL_VERSIONS.privacy,
+          regulatoryAttestation: true,
         })
         .expect(400);
     });
@@ -79,6 +82,7 @@ describe('Auth (e2e)', () => {
       expect(row.privacyVersion).toBe(LEGACY_LEGAL_VERSION);
       expect(row.termsAcceptedAt).toBeNull();
       expect(row.privacyAcceptedAt).toBeNull();
+      expect(row.regulatoryAttestedAt).toBeNull();
     });
 
     it('rejects a single legal version without its pair with 400', async () => {
@@ -103,6 +107,7 @@ describe('Auth (e2e)', () => {
           password: 'SecurePass123!',
           termsVersion: '1999-01-01',
           privacyVersion: LEGAL_VERSIONS.privacy,
+          regulatoryAttestation: true,
         })
         .expect(409);
       await request(app.getHttpServer())
@@ -118,6 +123,8 @@ describe('Auth (e2e)', () => {
       expect(row.privacyVersion).toBe(LEGAL_VERSIONS.privacy);
       expect(row.termsAcceptedAt).toBeInstanceOf(Date);
       expect(row.privacyAcceptedAt).toBeInstanceOf(Date);
+      expect(row.regulatoryAttestationVersion).toBe(LEGAL_VERSIONS.terms);
+      expect(row.regulatoryAttestedAt).toBeInstanceOf(Date);
     });
   });
 
@@ -127,12 +134,12 @@ describe('Auth (e2e)', () => {
       await request(app.getHttpServer())
         .post('/api/auth/legal-consent')
         .set('Authorization', `Bearer ${u.accessToken}`)
-        .send({ termsVersion: '1999-01-01', privacyVersion: LEGAL_VERSIONS.privacy })
+        .send({ termsVersion: '1999-01-01', privacyVersion: LEGAL_VERSIONS.privacy, regulatoryAttestation: true })
         .expect(409);
       await request(app.getHttpServer())
         .post('/api/auth/legal-consent')
         .set('Authorization', `Bearer ${u.accessToken}`)
-        .send({ termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy })
+        .send({ termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy, regulatoryAttestation: true })
         .expect(200);
     });
   });

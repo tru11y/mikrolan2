@@ -18,6 +18,7 @@ export default function SignupPage() {
   const [password, setPassword] = useState('');
   const [country, setCountry] = useState('');
   const [accepted, setAccepted] = useState(false);
+  const [attested, setAttested] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -37,6 +38,10 @@ export default function SignupPage() {
       setError('Vous devez accepter les conditions pour continuer.');
       return;
     }
+    if (!attested) {
+      setError('Vous devez attester de la régularité de votre exploitation pour continuer.');
+      return;
+    }
     setBusy(true);
     try {
       const tokens = await apiPost<AuthTokens>('/auth/signup', {
@@ -45,6 +50,7 @@ export default function SignupPage() {
         password,
         termsVersion: legal.data.terms,
         privacyVersion: legal.data.privacy,
+        regulatoryAttestation: true,
         ...(country.trim() ? { country: country.trim() } : {}),
       });
       setTokens(tokens);
@@ -78,6 +84,19 @@ export default function SignupPage() {
               onChange={(e) => setAccepted(e.target.checked)}
             />
             <span>J&apos;accepte les conditions d&apos;utilisation et la politique de confidentialité.</span>
+          </label>
+
+          <label className="flex items-start gap-2 text-sm text-muted">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4"
+              checked={attested}
+              onChange={(e) => setAttested(e.target.checked)}
+            />
+            <span>
+              Je déclare exploiter mon réseau conformément à la réglementation de mon pays et détenir les
+              autorisations requises.
+            </span>
           </label>
 
           {error && <ErrorBox message={error} />}

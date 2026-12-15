@@ -14,11 +14,12 @@ const STYLE = `
 export const TERMS_HTML = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CGU — MikroLan</title>${STYLE}</head><body>
 <h1>Conditions Générales d'Utilisation</h1>
-<p class="meta">Version du 22 octobre 2026</p>
+<p class="meta">Version du 15 décembre 2026</p>
 
 <h2>1. Objet</h2>
 <p>Les présentes Conditions Générales d'Utilisation (« CGU ») régissent l'utilisation de l'application mobile MikroLan (« l'Application ») éditée par Solqueflo Balley (« l'Éditeur »), accessible sur Android.</p>
 <p>L'Application permet l'onboarding, la gestion et la supervision de routeurs MikroTik (hotspot / FAI), avec facturation manuelle par mobile money (Wave / Orange Money). Elle est destinée à un usage professionnel.</p>
+<p>L'Application constitue un outil d'administration technique de routeurs. L'Éditeur n'a pas la qualité d'opérateur de communications électroniques : il ne fournit aucun accès à Internet, ne revend aucune capacité de transmission et n'intervient pas dans la relation entre l'Utilisateur et les personnes qui se connectent au réseau de celui-ci. L'Utilisateur exploite son réseau en son nom propre et pour son propre compte.</p>
 
 <h2>2. Acceptation</h2>
 <p>L'utilisation de l'Application suppose l'acceptation expresse des CGU et de la <a href="/api/legal/privacy">politique de confidentialité</a>, matérialisée par une case à cocher à l'inscription (ou un écran d'acceptation à la première connexion). La date et la version acceptées sont enregistrées. Si vous n'acceptez pas ces conditions, vous ne devez pas utiliser l'Application.</p>
@@ -29,6 +30,7 @@ export const TERMS_HTML = `<!DOCTYPE html>
   <li>Vous êtes responsable de la confidentialité de vos identifiants de connexion et des actions réalisées avec votre compte.</li>
   <li>Les informations fournies lors de l'inscription doivent être exactes et à jour.</li>
   <li>L'Éditeur peut suspendre ou supprimer tout compte en cas de violation des CGU.</li>
+  <li>L'Éditeur peut suspendre un compte dès qu'il a connaissance d'éléments sérieux indiquant que le réseau administré est exploité en méconnaissance de la réglementation applicable, le temps que l'Utilisateur justifie de sa situation.</li>
 </ul>
 
 <h2>4. Services et abonnement</h2>
@@ -49,7 +51,9 @@ export const TERMS_HTML = `<!DOCTYPE html>
   <li>Ne pas interférer avec le fonctionnement de l'Application ou de ses serveurs.</li>
   <li>Respecter les conditions d'utilisation de MikroTik pour les routeurs gérés.</li>
   <li>Être propriétaire des routeurs enregistrés ou habilité à les administrer.</li>
-  <li>Respecter la réglementation applicable à son activité de fourniture d'accès Internet ou de hotspot (licences et déclarations auprès de l'ARTCI, identification des utilisateurs finaux, information de ces derniers). Vous êtes seul responsable de cette activité et des contenus qui transitent par votre réseau.</li>
+  <li>Détenir, préalablement à toute mise à disposition d'un accès au public, l'ensemble des licences, autorisations, déclarations et enregistrements exigés par la réglementation de son pays d'exploitation, et les maintenir valides pendant toute la durée d'utilisation de l'Application.</li>
+  <li>Procéder à l'identification et à l'information des utilisateurs finaux dans la mesure où la réglementation applicable l'impose.</li>
+  <li>Assumer seul la responsabilité de son activité et des contenus qui transitent par son réseau, et garantir l'Éditeur contre toute réclamation, sanction ou condamnation résultant d'un manquement aux obligations du présent article.</li>
 </ul>
 
 <h2>7. Propriété intellectuelle</h2>
@@ -59,6 +63,7 @@ export const TERMS_HTML = `<!DOCTYPE html>
 <ul>
   <li>L'Application est fournie « en l'état », avec une obligation de moyens. L'Éditeur ne garantit pas un fonctionnement ininterrompu ou exempt d'erreurs.</li>
   <li>L'Éditeur ne saurait être tenu responsable d'une perte de données, d'une interruption de service réseau, ou d'un dysfonctionnement des routeurs MikroTik gérés via l'Application.</li>
+  <li>L'Éditeur n'exerce aucun contrôle sur la régularité administrative de l'activité de l'Utilisateur, sur les contenus transitant par son réseau, ni sur l'identité des personnes qui s'y connectent ; sa responsabilité ne saurait être recherchée à ce titre.</li>
   <li>La responsabilité de l'Éditeur est limitée au montant de l'abonnement payé sur les 12 derniers mois, sauf faute lourde ou dolosive ou disposition légale impérative.</li>
 </ul>
 
@@ -162,7 +167,7 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
 export const REMOTE_ACCESS_HTML = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Autorisation d'accès distant — MikroLan</title>${STYLE}</head><body>
 <h1>Autorisation d'accès distant aux routeurs</h1>
-<p class="meta">Version du 18 octobre 2026 — Annexe aux Conditions Générales</p>
+<p class="meta">Version du 15 décembre 2026 — Annexe aux Conditions Générales</p>
 
 <h2>1. Autorisation expresse</h2>
 <p>Le Client autorise expressément, de manière préalable, éclairée et révocable, l'Éditeur de MikroLan à accéder à distance aux routeurs MikroTik qu'il enregistre dans le service, aux seules fins et dans les limites décrites ci-dessous. Hors de ce cadre, tout accès est interdit.</p>
@@ -176,6 +181,7 @@ export const REMOTE_ACCESS_HTML = `<!DOCTYPE html>
   <li>Réaliser des opérations de diagnostic et de support à la demande du Client.</li>
   <li>Assurer la sécurité et l'intégrité du service.</li>
 </ul>
+<p>L'accès distant a pour seul objet le diagnostic et l'administration technique du routeur, dans la limite des opérations énumérées ci-dessus. L'Éditeur ne consulte ni n'enregistre le trafic des utilisateurs finaux.</p>
 
 <h2>3. Limites</h2>
 <p>L'Éditeur s'interdit de modifier la configuration du routeur en dehors des finalités ci-dessus ou de la demande du Client, de capturer ou d'enregistrer le contenu des communications des utilisateurs finaux, de consulter des données sans lien avec le service, et de communiquer les identifiants à des tiers (hors sous-traitants soumis aux mêmes garanties).</p>

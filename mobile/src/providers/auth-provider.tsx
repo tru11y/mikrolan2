@@ -270,7 +270,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           tenantName,
           email,
           password,
-          { termsVersion: legal.terms, privacyVersion: legal.privacy },
+          { termsVersion: legal.terms, privacyVersion: legal.privacy, regulatoryAttestation: true },
           country,
         ),
       );
@@ -369,7 +369,11 @@ export function AuthProvider({ children }: PropsWithChildren) {
   async function acceptLegal(): Promise<void> {
     const legal = me?.legal;
     if (!legal) return;
-    await api.auth.acceptLegal({ termsVersion: legal.terms, privacyVersion: legal.privacy });
+    await api.auth.acceptLegal({
+      termsVersion: legal.terms,
+      privacyVersion: legal.privacy,
+      regulatoryAttestation: true,
+    });
     setMe(await api.auth.me());
   }
 
@@ -397,7 +401,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const needsLegalConsent = Boolean(
     me?.legal &&
       (me.user.termsVersion !== me.legal.terms ||
-        me.user.privacyVersion !== me.legal.privacy),
+        me.user.privacyVersion !== me.legal.privacy ||
+        // L'attestation de régularité est versionnée sur les CGU : son absence vaut consentement manquant.
+        me.user.regulatoryAttestationVersion !== me.legal.terms),
   );
 
   const contextValue = useMemo<AuthContextValue>(

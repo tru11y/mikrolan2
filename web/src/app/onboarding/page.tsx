@@ -11,6 +11,7 @@ type LegalVersions = { terms: string; privacy: string; remoteAccess: string };
 export default function OnboardingPage() {
   const router = useRouter();
   const [accepted, setAccepted] = useState(false);
+  const [attested, setAttested] = useState(false);
 
   const legal = useQuery({
     queryKey: ['legal', 'versions'],
@@ -22,6 +23,7 @@ export default function OnboardingPage() {
       apiPost<{ accepted: boolean }>('/auth/legal-consent', {
         termsVersion: legal.data?.terms,
         privacyVersion: legal.data?.privacy,
+        regulatoryAttestation: true,
       }),
     onSuccess: () => router.replace('/'),
   });
@@ -66,11 +68,24 @@ export default function OnboardingPage() {
               </span>
             </label>
 
+            <label className="flex items-start gap-2 text-sm text-muted">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4"
+                checked={attested}
+                onChange={(e) => setAttested(e.target.checked)}
+              />
+              <span>
+                Je déclare exploiter mon réseau conformément à la réglementation de mon pays et détenir les
+                autorisations requises.
+              </span>
+            </label>
+
             {consent.error && <ErrorBox message={extractErrorMessage(consent.error)} />}
 
             <Button
               className="w-full"
-              disabled={!accepted}
+              disabled={!accepted || !attested}
               loading={consent.isPending}
               onClick={() => consent.mutate()}
             >

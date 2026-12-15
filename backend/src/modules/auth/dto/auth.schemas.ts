@@ -2,14 +2,18 @@ import { z } from 'zod';
 
 // Versions des textes que l'utilisateur dit avoir lues — le serveur refuse
 // toute version qui n'est plus la version publiée (preuve d'un consentement éclairé).
+// `regulatoryAttestation` : déclaration distincte de l'acceptation des CGU — l'utilisateur
+// atteste détenir les autorisations exigées par la réglementation de son pays d'exploitation.
+// Littéral `true` : une case décochée ne peut pas passer pour une attestation.
 const legalAcceptanceShape = {
   termsVersion: z.string().min(1).max(32),
   privacyVersion: z.string().min(1).max(32),
+  regulatoryAttestation: z.literal(true),
 };
 
 // Transitoire : les APK publiées avant la collecte du consentement n'envoient pas ces
 // champs. Absents, l'inscription reste possible et le consentement est marqué « legacy »
-// (à redemander à la connexion) ; fournis, ils doivent aller par paire.
+// (à redemander à la connexion) ; fournis, ils doivent aller ensemble, attestation comprise.
 export const signupSchema = z
   .object({
     tenantName: z.string().min(2).max(80),
@@ -18,10 +22,16 @@ export const signupSchema = z
     country: z.string().trim().min(1).max(80).optional(),
     termsVersion: legalAcceptanceShape.termsVersion.optional(),
     privacyVersion: legalAcceptanceShape.privacyVersion.optional(),
+    regulatoryAttestation: legalAcceptanceShape.regulatoryAttestation.optional(),
   })
-  .refine((d) => (d.termsVersion === undefined) === (d.privacyVersion === undefined), {
-    message: 'termsVersion et privacyVersion vont ensemble.',
-  });
+  .refine(
+    (d) =>
+      (d.termsVersion === undefined) === (d.privacyVersion === undefined) &&
+      (d.termsVersion === undefined) === (d.regulatoryAttestation === undefined),
+    {
+      message: 'termsVersion, privacyVersion et regulatoryAttestation vont ensemble.',
+    },
+  );
 export type SignupDto = z.infer<typeof signupSchema>;
 
 export const acceptLegalSchema = z.object(legalAcceptanceShape).strict();
