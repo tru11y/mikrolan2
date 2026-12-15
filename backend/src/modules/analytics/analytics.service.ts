@@ -17,6 +17,7 @@ import {
   localDayOfWeekAndHour,
   type NamedPeriod,
 } from './period.util';
+import { localDateKey } from './forecast/forecast.series';
 
 /**
  * Module Analytics/BI — audit/67. Source canonique unique du chiffre
@@ -300,7 +301,7 @@ export class AnalyticsService {
 
     const dailyMap = new Map<string, { revenueXof: number; salesCount: number }>();
     for (const line of currentLines) {
-      const dateKey = line.usedAt.toISOString().slice(0, 10);
+      const dateKey = localDateKey(line.usedAt, timezone);
       const entry = dailyMap.get(dateKey) ?? { revenueXof: 0, salesCount: 0 };
       entry.revenueXof += line.xof ?? 0;
       entry.salesCount += 1;
@@ -450,13 +451,11 @@ export class AnalyticsService {
     // Série temporelle quotidienne (jour local du tenant).
     const dailyMap = new Map<string, { revenueXof: number; salesCount: number }>();
     for (const line of currentLines) {
-      const { dayOfWeek } = localDayOfWeekAndHour(line.usedAt, timezone);
-      const dateKey = line.usedAt.toISOString().slice(0, 10);
+      const dateKey = localDateKey(line.usedAt, timezone);
       const entry = dailyMap.get(dateKey) ?? { revenueXof: 0, salesCount: 0 };
       entry.revenueXof += line.xof ?? 0;
       entry.salesCount += 1;
       dailyMap.set(dateKey, entry);
-      void dayOfWeek;
     }
     const timeSeries = [...dailyMap.entries()]
       .map(([date, v]) => ({ date, revenueXof: v.revenueXof, salesCount: v.salesCount }))

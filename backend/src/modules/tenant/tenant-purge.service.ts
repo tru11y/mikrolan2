@@ -1,7 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { rm, unlink } from 'node:fs/promises';
+import { basename, join, resolve, sep } from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RadiusClientsSyncService } from '../radius/radius-clients-sync.service';
 import { RoutersService } from '../routers/routers.service';
+import { resolveProofFile } from '../subscriptions/subscriptions.service';
 import { RgpdExportService } from './rgpd-export.service';
+
+// Racine du coffre à PDF, identique à `VAULT_DIR` de vouchers/ticket-vault.service.ts.
+const VAULT_DIR = join('private-uploads', 'ticket-vault');
+const VAULT_FILENAME_PATTERN = /^[A-Za-z0-9._-]+\.pdf$/i;
+const TENANT_DIR_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /**
  * Suppression DÉFINITIVE d'un tenant (hard delete), par opposition au
@@ -33,6 +42,7 @@ export class TenantPurgeService {
     private readonly prisma: PrismaService,
     private readonly routers: RoutersService,
     private readonly rgpdExport: RgpdExportService,
+    private readonly radiusClientsSync: RadiusClientsSyncService,
   ) {}
 
   /**
@@ -88,6 +98,8 @@ export class TenantPurgeService {
     add('releaseDownload', await this.prisma.releaseDownload.count({ where: { tenantId } }));
     add('refreshToken', await this.prisma.refreshToken.count({ where: { user: { tenantId } } }));
     add('emailChangeCode', await this.prisma.emailChangeCode.count({ where: { user: { tenantId } } }));
+    const emails = await this.tenantUserEmails(this.prisma, tenantId);
+    add('passwordResetCode', await this.prisma.passwordResetCode.count({ where: { email: { in: emails } } }));
     add('auditLog', await this.prisma.auditLog.count({ where: { tenantId } }));
     add('user', await this.prisma.user.count({ where: { tenantId } }));
 
@@ -109,9 +121,9 @@ export class TenantPurgeService {
     // ce fichier est la seule trace restante du compte.
     const exportPath = await this.rgpdExport.exportTenant(tenantId);
 
-    // Hors transaction : couper WireGuard est best-effort (réseau), un échec ne
-    // doit pas empêcher la purge en base.
-    await this.routers.teardownTenantRemoteAccess(tenantId);
+    // Relevés AVANT la transaction (elle supprime ces lignes) ; le tunnel n'est
+    // coupé qu'après le commit : une purge en échec laisse les routeurs joignables.
+    const peers = await this.routers.listTenantRemotePeers(tenantId);
 
     // ⚠️ Toute table/`where` modifié ci-dessous doit l'être aussi dans
     // `previewPurge` (l'aperçu dry-run compte exactement les mêmes lignes).
@@ -136,8 +148,23 @@ export class TenantPurgeService {
       ),
     );
 
+    // Fichiers sur disque à supprimer après le commit (relevés dans la transaction).
+    const files: { vault: string[]; proofs: string[] } = { vault: [], proofs: [] };
+
     await this.prisma.$transaction(
       async (tx) => {
+        // Absorbe les sessions/vouchers insérés depuis la pré-purge : sinon le
+        // delete de voucherBatch viole la FK RESTRICT et avorte la purge.
+        add('session', (await tx.session.deleteMany({ where: { tenantId } })).count);
+        add('voucher', (await tx.voucher.deleteMany({ where: { tenantId } })).count);
+
+        files.vault = (
+          await tx.ticketVault.findMany({ where: { tenantId }, select: { storagePath: true } })
+        ).map((v) => v.storagePath);
+        files.proofs = (
+          await tx.paymentProof.findMany({ where: { invoice: { tenantId } }, select: { imageUrl: true } })
+        ).map((p) => p.imageUrl);
+
         // Tickets support (messages avant tickets).
         add('ticketMessage', (await tx.ticketMessage.deleteMany({ where: { ticket: { tenantId } } })).count);
         add('supportTicket', (await tx.supportTicket.deleteMany({ where: { tenantId } })).count);
@@ -174,6 +201,10 @@ export class TenantPurgeService {
         add('releaseDownload', (await tx.releaseDownload.deleteMany({ where: { tenantId } })).count);
         add('refreshToken', (await tx.refreshToken.deleteMany({ where: { user: { tenantId } } })).count);
         add('emailChangeCode', (await tx.emailChangeCode.deleteMany({ where: { user: { tenantId } } })).count);
+        // Codes de reset indexés par e-mail (sans FK vers User) : à relever avant
+        // la suppression des utilisateurs.
+        const emails = await this.tenantUserEmails(tx, tenantId);
+        add('passwordResetCode', (await tx.passwordResetCode.deleteMany({ where: { email: { in: emails } } })).count);
         add('auditLog', (await tx.auditLog.deleteMany({ where: { tenantId } })).count);
         add('user', (await tx.user.deleteMany({ where: { tenantId } })).count);
 
@@ -186,7 +217,72 @@ export class TenantPurgeService {
     );
 
     this.logger.log(`Tenant ${tenantId} hard-purged`);
+
+    // Après le commit uniquement, et best-effort : un échec ici est journalisé
+    // sans faire échouer une purge déjà effective en base.
+    await this.routers.teardownRemotePeers(peers);
+    await this.removeTenantFiles(tenantId, files);
+    try {
+      // Retire de clients.conf les NAS des routeurs purgés (no-op si RADIUS désactivé).
+      await this.radiusClientsSync.sync();
+    } catch (err) {
+      this.logger.error(`Tenant ${tenantId}: RADIUS clients sync after purge failed: ${errMessage(err)}`);
+    }
+
     return { counts, exportPath };
+  }
+
+  private async tenantUserEmails(
+    db: Pick<PrismaService, 'user'>,
+    tenantId: string,
+  ): Promise<string[]> {
+    const users = await db.user.findMany({ where: { tenantId }, select: { email: true } });
+    return users.map((u) => u.email);
+  }
+
+  /** Supprime PDF du coffre, preuves de paiement et dossier coffre du tenant. Ne lève jamais. */
+  private async removeTenantFiles(
+    tenantId: string,
+    files: { vault: string[]; proofs: string[] },
+  ): Promise<void> {
+    const vaultRoot = resolve(process.cwd(), VAULT_DIR);
+
+    for (const storagePath of files.vault) {
+      const path = resolve(process.cwd(), storagePath);
+      if (!path.startsWith(vaultRoot + sep) || !VAULT_FILENAME_PATTERN.test(basename(path))) {
+        this.logger.warn(`Tenant ${tenantId}: vault path outside vault, file skipped`);
+        continue;
+      }
+      await this.unlinkQuietly(tenantId, path);
+    }
+
+    for (const imageUrl of files.proofs) {
+      let path: string;
+      try {
+        ({ path } = resolveProofFile(imageUrl));
+      } catch {
+        this.logger.warn(`Tenant ${tenantId}: invalid payment proof imageUrl, file skipped`);
+        continue;
+      }
+      await this.unlinkQuietly(tenantId, path);
+    }
+
+    if (!TENANT_DIR_PATTERN.test(tenantId)) return;
+    try {
+      // Emporte aussi les PDF orphelins (écrits sans ligne TicketVault).
+      await rm(join(vaultRoot, tenantId), { recursive: true, force: true });
+    } catch (err) {
+      this.logger.error(`Tenant ${tenantId}: vault directory removal failed: ${errMessage(err)}`);
+    }
+  }
+
+  private async unlinkQuietly(tenantId: string, path: string): Promise<void> {
+    try {
+      await unlink(path);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      this.logger.error(`Tenant ${tenantId}: file removal failed (${basename(path)}): ${errMessage(err)}`);
+    }
   }
 
   /**
@@ -207,4 +303,8 @@ export class TenantPurgeService {
     }
     return total;
   }
+}
+
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }

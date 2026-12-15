@@ -233,6 +233,27 @@ export function validateEnv(raw: Record<string, unknown>): AppConfig {
     ) {
       problems.push('RADIUS_INTERNAL_TOKEN est vide (secret partagé requis quand RADIUS_ENABLED)');
     }
+    // SasPay activé sans secret webhook : l'API démarre, les clients paient, mais
+    // chaque webhook est rejeté (signature impossible) → aucun abonnement activé.
+    // Fail-fast au démarrage plutôt qu'un échec d'encaissement silencieux.
+    if (parsed.data.SASPAY_ENABLED) {
+      if (parsed.data.SASPAY_API_KEY.length === 0) {
+        problems.push('SASPAY_API_KEY est vide (requis quand SASPAY_ENABLED)');
+      }
+      if (parsed.data.SASPAY_WEBHOOK_SECRET.length === 0) {
+        problems.push('SASPAY_WEBHOOK_SECRET est vide (webhooks rejetés, abonnements jamais activés quand SASPAY_ENABLED)');
+      }
+    }
+    // WireGuard activé sans clé serveur / IP publique : le provisioning annonce
+    // des accessUrls inopérantes aux routeurs.
+    if (parsed.data.WG_ENABLED) {
+      if (parsed.data.WG_SERVER_PUBLIC_KEY.length === 0) {
+        problems.push('WG_SERVER_PUBLIC_KEY est vide (requis quand WG_ENABLED)');
+      }
+      if (parsed.data.VPS_PUBLIC_IP.length === 0) {
+        problems.push('VPS_PUBLIC_IP est vide (requis quand WG_ENABLED)');
+      }
+    }
     if (parsed.data.SMTP_HOST.length === 0) {
       problems.push('SMTP_HOST est vide (mail désactivé silencieusement en prod)');
     }

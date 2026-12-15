@@ -11,6 +11,7 @@ import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import { registerRadiusStrictParsing } from './modules/radius/radius-json.util';
 import { AppModule } from './app.module';
 import { ContextLogger } from './common/observability/context-logger';
 import type { AppConfig } from './config/configuration';
@@ -43,6 +44,10 @@ async function bootstrap(): Promise<void> {
   // de conserver le corps brut (indispensable car la signature couvre les
   // octets exacts envoyés par SasPay, pas une re-sérialisation).
   const fastify = app.getHttpAdapter().getInstance();
+  registerRadiusStrictParsing(
+    fastify as unknown as Parameters<typeof registerRadiusStrictParsing>[0],
+    (raw) => Readable.from([Buffer.from(raw, 'utf8')]),
+  );
   fastify.addHook('preParsing', (req, _reply, payload, done) => {
     if (req.url === '/api/payments/saspay/webhook' || req.url.startsWith('/api/webhooks/jeko/')) {
       const chunks: Buffer[] = [];

@@ -43,7 +43,8 @@ export const listUsersQuerySchema = z.object({
 export type ListUsersQueryDto = z.infer<typeof listUsersQuerySchema>;
 
 export const listInvoicesQuerySchema = z.object({
-  status: z.nativeEnum(PaymentStatus).default(PaymentStatus.PENDING),
+  // Absent = tous les statuts (le back-office « Tous les statuts » n'envoie rien).
+  status: z.nativeEnum(PaymentStatus).optional(),
   cursor,
   limit,
 });

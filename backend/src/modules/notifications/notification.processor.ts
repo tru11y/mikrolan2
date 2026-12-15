@@ -1,5 +1,6 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Job } from 'bullmq';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EXPO_TIMEOUT_MS } from './notifications.service';
@@ -22,6 +23,17 @@ export class NotificationProcessor extends WorkerHost {
 
   async process(job: Job<PushJobData>): Promise<void> {
     const { notificationId, tokens, title, body, data } = job.data;
+
+    // Notification supprimée entre l'enqueue et le traitement (purge du tenant) :
+    // ne rien envoyer à un compte qui n'existe plus.
+    const exists = await this.prisma.notification.findUnique({
+      where: { id: notificationId },
+      select: { id: true },
+    });
+    if (!exists) {
+      this.logger.warn(`Notification ${notificationId} no longer exists, push skipped`);
+      return;
+    }
 
     const messages = tokens.map((to) => ({
       to,
@@ -67,10 +79,20 @@ export class NotificationProcessor extends WorkerHost {
       }
     });
 
-    await this.prisma.notification.update({
-      where: { id: notificationId },
-      data: { pushSentAt: new Date(), retryCount: job.attemptsMade },
-    });
+    try {
+      await this.prisma.notification.update({
+        where: { id: notificationId },
+        data: { pushSentAt: new Date(), retryCount: job.attemptsMade },
+      });
+    } catch (err) {
+      // Supprimée pendant l'envoi : le push est parti, relancer le job le
+      // renverrait (attempts: 3). On termine le job sans erreur.
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2025') {
+        this.logger.warn(`Notification ${notificationId} deleted during push, not retried`);
+        return;
+      }
+      throw err;
+    }
 
     this.logger.log(`Push sent for notification ${notificationId}`);
   }

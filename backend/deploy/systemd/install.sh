@@ -22,6 +22,8 @@ GROUPADD="${GROUPADD:-groupadd}"
 GETENT="${GETENT:-getent}"
 MKDIR="${MKDIR:-mkdir}"
 CHOWN="${CHOWN:-chown}"
+CHMOD="${CHMOD:-chmod}"
+EXPORT_DIR="${EXPORT_DIR:-/var/lib/mikrolan/exports}"
 
 log() { printf '%s [systemd-install] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 die() { log "ERREUR: $*" >&2; exit 1; }
@@ -53,6 +55,19 @@ if [ ! -d "$LOG_DIR" ]; then
   "$MKDIR" -p "$LOG_DIR"
 fi
 "$CHOWN" "$SERVICE_USER:$SERVICE_GROUP" "$LOG_DIR"
+
+# Répertoire des exports RGPD (TENANT_EXPORT_DIR), requis par ReadWritePaths de l'unit.
+# Droits posés à la création seulement : un dossier existant garde son propriétaire (exports déjà écrits).
+if [ ! -d "$EXPORT_DIR" ]; then
+  log "création du répertoire d'exports RGPD : $EXPORT_DIR"
+  "$MKDIR" -p "$EXPORT_DIR"
+  # Le parent doit rester traversable par le service, quel que soit l'umask de root.
+  "$CHMOD" 755 "$(dirname "$EXPORT_DIR")"
+  "$CHOWN" "$SERVICE_USER:$SERVICE_GROUP" "$EXPORT_DIR"
+  "$CHMOD" 700 "$EXPORT_DIR"
+else
+  log "répertoire d'exports RGPD déjà présent : $EXPORT_DIR (droits inchangés)"
+fi
 
 if [ -f "$DEST" ] && cmp -s "$SRC" "$DEST"; then
   log "unit déjà à jour : $DEST"

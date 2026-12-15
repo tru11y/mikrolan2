@@ -147,6 +147,23 @@ test('échappement CSV inchangé : guillemets, points-virgules, retours ligne', 
   assert.equal(csvCell(1234), '1234');
 });
 
+test('neutralise l’injection de formule sur une cellule texte (regression audit-p3 csv-inject)', () => {
+  // =, +, -, @ en tête → préfixe apostrophe pour qu'Excel/Sheets ne l'évalue pas.
+  assert.equal(csvCell('=HYPERLINK("http://x","v")'), '"\'=HYPERLINK(""http://x"",""v"")"');
+  assert.equal(csvCell('+1+2'), "'+1+2");
+  assert.equal(csvCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(csvCell('-cmd'), "'-cmd");
+});
+
+test('les NOMBRES négatifs ne sont jamais préfixés (pas de corruption de donnée) (regression audit-p3 csv-inject)', () => {
+  assert.equal(csvCell(-5), '-5');
+  assert.equal(csvCell(-5.5), '-5.5');
+});
+
+test('une cellule texte avec retour chariot est mise entre guillemets (regression audit-p3 csv-inject)', () => {
+  assert.equal(csvCell('a\rb'), '"a\rb"');
+});
+
 test('montants entiers préservés (jamais convertis en flottant/chaîne inutilement)', () => {
   const rows = buildMetricsCsvRows(baseSummary(), 'Ce Mois');
   assert.equal(typeof rows[2][1], 'number');

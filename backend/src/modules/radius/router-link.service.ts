@@ -106,6 +106,13 @@ function slugify(name: string): string {
   );
 }
 
+export interface RouterRemovalRadiusPlan {
+  needsSync: boolean;
+  activeLinkIds: string[];
+  /** use-radius à couper sur l'appareil (membre REMOTE d'un lien RADIUS actif). */
+  disableOnDevice: boolean;
+}
+
 @Injectable()
 export class RouterLinkService {
   private readonly logger = new Logger(RouterLinkService.name);
@@ -337,20 +344,7 @@ export class RouterLinkService {
         select: { mode: true },
       });
       if (router?.mode === ManagementMode.REMOTE) {
-        try {
-          await this.remote.run(routerId, async (c) => {
-            const profile = await profileNameForServer(c, HS_SERVER);
-            await disableHotspotRadius(c, profile);
-          });
-        } catch (err) {
-          this.logger.warn({
-            errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
-            linkId: id,
-            routerId,
-            stage: 'removeMember',
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
+        await this.disableRadiusOnDevice(routerId, id, 'removeMember');
       }
     }
 
@@ -373,6 +367,96 @@ export class RouterLinkService {
     }
 
     return this.getLink(tenantId, id);
+  }
+
+  /** Coupe use-radius sur le routeur. Best-effort : échec loggé, jamais propagé. */
+  /**
+   * Vrai si `routerId` est encore membre d'un AUTRE lien RADIUS ACTIF que
+   * `excludeLinkId`. `use-radius` est posé sur le profil hotspot de l'APPAREIL
+   * (global au routeur) : le couper pour un lien tuerait RADIUS sur tous les
+   * autres liens qu'il sert encore.
+   */
+  private async routerServesOtherActiveRadiusLink(
+    routerId: string,
+    excludeLinkId: string,
+  ): Promise<boolean> {
+    const other = await this.prisma.routerLinkMember.count({
+      where: {
+        routerId,
+        linkId: { not: excludeLinkId },
+        link: {
+          authMode: RouterLinkAuthMode.RADIUS,
+          status: RouterLinkStatus.ACTIVE,
+        },
+      },
+    });
+    return other > 0;
+  }
+
+  private async disableRadiusOnDevice(
+    routerId: string,
+    linkId: string,
+    stage: string,
+  ): Promise<void> {
+    // Ne jamais couper use-radius si le routeur sert encore un autre lien RADIUS
+    // actif : sinon ses tickets (et ceux de l'autre lien) seraient refusés.
+    if (await this.routerServesOtherActiveRadiusLink(routerId, linkId)) {
+      this.logger.log(
+        `use-radius conservé sur ${routerId} (membre d'un autre lien RADIUS actif, stage=${stage})`,
+      );
+      return;
+    }
+    try {
+      await this.remote.run(routerId, async (c) => {
+        const profile = await profileNameForServer(c, HS_SERVER);
+        await disableHotspotRadius(c, profile);
+      });
+    } catch (err) {
+      this.logger.warn({
+        errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
+        linkId,
+        routerId,
+        stage,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  /**
+   * À appeler AVANT la suppression d'un routeur (ses appartenances disparaissent
+   * avec lui) : relève, sans rien modifier, ce qu'il faudra démonter une fois la
+   * suppression validée — use-radius sur l'appareil, puis clients.conf et la
+   * distribuabilité (cf. syncAfterRouterRemoval).
+   */
+  async planRouterRemoval(routerId: string): Promise<RouterRemovalRadiusPlan> {
+    const memberships = await this.prisma.routerLinkMember.findMany({
+      where: { routerId, link: { authMode: RouterLinkAuthMode.RADIUS } },
+      select: {
+        linkId: true,
+        link: { select: { status: true } },
+        router: { select: { mode: true } },
+      },
+    });
+    const active = memberships.filter((m) => m.link.status === RouterLinkStatus.ACTIVE);
+    return {
+      needsSync: memberships.length > 0,
+      activeLinkIds: active.map((m) => m.linkId),
+      disableOnDevice: active.length > 0 && active[0].router.mode === ManagementMode.REMOTE,
+    };
+  }
+
+  /**
+   * À appeler APRÈS la suppression validée en base : retire le NAS de
+   * clients.conf (sinon son bloc, IP + secret, survit et s'appliquerait au
+   * prochain routeur réutilisant cette wgIp) puis recalcule la distribuabilité
+   * des vouchers des membres restants.
+   */
+  async syncAfterRouterRemoval(plan: RouterRemovalRadiusPlan): Promise<void> {
+    if (!plan.needsSync) return;
+    const pushed = await this.syncRadiusClients(plan.activeLinkIds[0] ?? 'router-removal', 'deactivate');
+    for (const linkId of plan.activeLinkIds) {
+      await this.reconcileDistributable(linkId, pushed);
+    }
   }
 
   /** Bascule DIRECT↔RADIUS. →RADIUS re-valide les membres ; →DIRECT rollback. */
@@ -689,20 +773,9 @@ export class RouterLinkService {
     });
     for (const member of members) {
       if (member.router.mode === ManagementMode.REMOTE) {
-        try {
-          await this.remote.run(member.routerId, async (c) => {
-            const profile = await profileNameForServer(c, HS_SERVER);
-            await disableHotspotRadius(c, profile);
-          });
-        } catch (err) {
-          this.logger.warn({
-            errorCode: ErrorCode.RADIUS_PROVISION_FAILED,
-            linkId,
-            routerId: member.routerId,
-            stage: 'deactivate',
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
+        // Passe par le helper gardé : ne coupe use-radius que si le routeur ne
+        // sert aucun autre lien RADIUS actif.
+        await this.disableRadiusOnDevice(member.routerId, linkId, 'deactivateLink');
       }
       await this.markMemberRadius(member.id, member.radiusReadyAt, false);
     }

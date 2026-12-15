@@ -1,8 +1,10 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent } from '@/src/lib/report';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Linking, ScrollView, Switch, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { randomUUID } from 'expo-crypto';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,7 +16,8 @@ import {
   getLocalCredentials,
 } from '@/src/lib/router-credentials';
 import { withApi } from '@/src/services/mikrotik-lan/MikroTikApiClient';
-import { resolveVerifiedLanRoute } from '@/src/lib/lanRouting';
+import { forgetRouterIdentity, resolveVerifiedLanRoute } from '@/src/lib/lanRouting';
+import { createVoucherIdempotencyRepo, type KeyValueStorage } from '@/src/lib/voucherIdempotency';
 import { useActiveRouter } from '@/src/providers/active-router-provider';
 import { useAuth } from '@/src/providers/auth-provider';
 import {
@@ -52,6 +55,15 @@ async function resolveAccessMode(routerId: string) {
   // `onLan` = identité du MikroTik joint vérifiée pour CE routerId (jamais un simple sous-réseau commun).
   const route = await resolveVerifiedLanRoute(routerId);
   return { onLan: route.state === 'VERIFIED', creds: route.creds };
+}
+
+// Le routeur est déjà supprimé côté serveur : un échec ici ne doit pas bloquer la sortie de l'écran.
+async function purgeRouterLocalData(routerId: string): Promise<void> {
+  const voucherIntentions = createVoucherIdempotencyRepo(AsyncStorage as unknown as KeyValueStorage, randomUUID);
+  await Promise.all([
+    forgetRouterIdentity(routerId).catch((e) => reportSilent('router-settings.forget-identity', e, { routerId })),
+    voucherIntentions.forgetRouter(routerId).catch((e) => reportSilent('router-settings.forget-vouchers', e, { routerId })),
+  ]);
 }
 
 export default function RouterSettingsScreen() {
@@ -114,12 +126,14 @@ export default function RouterSettingsScreen() {
   const [removeBusy, setRemoveBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const initedRouterRef = useRef<string | null>(null);
   useEffect(() => {
-    if (routerQuery.data) {
-      setAlias(routerQuery.data.alias ?? '');
-      setPushEnabled(routerQuery.data.pushNotifications);
-    }
-  }, [routerQuery.data]);
+    if (!routerQuery.data) return;
+    if (initedRouterRef.current === routerId) return;
+    initedRouterRef.current = routerId;
+    setAlias(routerQuery.data.alias ?? '');
+    setPushEnabled(routerQuery.data.pushNotifications);
+  }, [routerQuery.data, routerId]);
 
   async function togglePush(value: boolean) {
     if (!routerId) return;
@@ -155,6 +169,7 @@ export default function RouterSettingsScreen() {
     try {
       await api.routers.remove(routerId);
       await deleteLocalCredentials(routerId);
+      await purgeRouterLocalData(routerId);
       await clearActiveRouter();
       await qc.invalidateQueries({ queryKey: ['routers'] });
       setRemoveOpen(false);

@@ -184,6 +184,22 @@ describe('GET batches — real counts, not `generated`', () => {
     expect(by).toEqual({ 'b-failed': [10, 0], 'b-partial': [10, 8], 'b-done': [10, 10] });
   });
 
+  it('sellableCount counts only provisioned tickets never used, so a sold-out batch reads 0', async () => {
+    const sold = rows('b-sold', 3, 3).map((r) => ({ ...r, status: VoucherStatus.USED }));
+    const mixed = rows('b-mixed', 4, 4).map((r, i) => ({ ...r, status: i < 3 ? VoucherStatus.ACTIVE : VoucherStatus.GENERATED }));
+    const unprovisioned = rows('b-unprov', 2, 0);
+    const db = fakeDb([...sold, ...mixed, ...unprovisioned]);
+    const { service, prisma } = makeService();
+    prisma.voucher.groupBy = db.groupBy;
+    prisma.voucherBatch.findMany.mockResolvedValue([
+      { id: 'b-sold', seq: 1, quantity: 3, generated: 3, status: 'COMPLETED' },
+      { id: 'b-mixed', seq: 2, quantity: 4, generated: 4, status: 'COMPLETED' },
+      { id: 'b-unprov', seq: 3, quantity: 2, generated: 0, status: 'FAILED' },
+    ]);
+    const out = await service.listBatches('router-1');
+    expect(Object.fromEntries(out.map((b) => [b.id, b.sellableCount]))).toEqual({ 'b-sold': 0, 'b-mixed': 1, 'b-unprov': 0 });
+  });
+
   it('a batch without any voucher gets 0/0 (never undefined)', async () => {
     const { service, prisma } = makeService();
     prisma.voucherBatch.findMany.mockResolvedValue([{ id: 'empty', seq: 1, quantity: 5, generated: 0, status: 'FAILED' }]);

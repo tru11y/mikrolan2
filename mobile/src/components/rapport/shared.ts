@@ -3,7 +3,7 @@
 import { formatNumber } from '@/src/lib/format';
 
 export function fmtXof(n: number, lang: string | undefined): string {
-  return formatNumber(n, lang) + ' F';
+  return formatNumber(n, lang) + ' FCFA';
 }
 
 export function fmtBytes(bytesStr: string): string {

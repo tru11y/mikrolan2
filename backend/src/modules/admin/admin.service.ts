@@ -229,9 +229,14 @@ export class AdminService {
       throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a été supprimé : son statut ne peut plus changer.');
     }
 
+    // Réactivation : une purge planifiée ne doit pas survivre au retour en
+    // ACTIVE, sinon le cron effacerait un client actif à l'échéance.
     const updated = await this.prisma.tenant.update({
       where: { id },
-      data: { status: dto.status },
+      data:
+        dto.status === TenantStatus.ACTIVE
+          ? { status: dto.status, purgeScheduledAt: null, purgeScheduledByTenantId: null }
+          : { status: dto.status },
       select: { id: true, name: true, status: true },
     });
 
@@ -627,7 +632,7 @@ export class AdminService {
 
   async listInvoices(query: ListInvoicesQueryDto): Promise<Page<unknown>> {
     const rows = await this.prisma.invoice.findMany({
-      where: { status: query.status },
+      where: query.status ? { status: query.status } : {},
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
@@ -1450,6 +1455,27 @@ export class AdminService {
     );
 
     return { rebooted: true };
+  }
+
+  /**
+   * Redémarre le process API. systemd est en `Restart=on-failure` : un
+   * `process.exit(1)` suffit à le relancer (budget StartLimitBurst=5/120s).
+   * On audite AVANT de sortir pour que la trace soit persistée, puis on
+   * répond au client ; le `exit` est différé pour laisser la réponse partir.
+   */
+  async restartApi(actor: { userId: string; tenantId: string }): Promise<{
+    scheduled: true;
+    delayMs: number;
+  }> {
+    const delayMs = 1000;
+    await this.audit(actor.tenantId, actor.userId, AuditAction.REBOOT, 'Api', String(process.pid), {
+      reason: 'manual-restart',
+      pid: process.pid,
+      at: new Date().toISOString(),
+    });
+    this.logger.warn(`Redémarrage API demandé par user=${actor.userId} — exit(1) dans ${delayMs}ms`);
+    setTimeout(() => process.exit(1), delayMs).unref();
+    return { scheduled: true, delayMs };
   }
 
   private audit(
