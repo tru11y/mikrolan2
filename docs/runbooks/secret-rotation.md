@@ -28,7 +28,7 @@
 | `SASPAY_WEBHOOK_SECRET` | Secret HMAC-SHA256 de vérification des webhooks (partagé avec SasPay) | `payments/saspay/saspay-signature.ts:77`, `configuration.ts:99` | `.env` backend + dashboard SasPay |
 | `SMTP_PASS` (`SMTP_USER`/`SMTP_HOST`) | Auth SMTP Brevo (envoi mail/alertes) | `mail` module, `configuration.ts:73-76` | `.env` backend + console Brevo |
 | `SENTRY_DSN` | DSN ingestion Sentry (backend) | `backend/src/instrument.ts:5`, `configuration.ts:70` | `.env` backend |
-| `EXPO_PUBLIC_SENTRY_DSN` | DSN Sentry mobile (**embarqué dans l'APK** = public par nature) | `mobile/src/lib/sentry.ts:20` | build EAS / `.env` mobile |
+| `EXPO_PUBLIC_SENTRY_DSN` | DSN Sentry mobile (**embarqué dans l'APK** = public par nature) | `mobile/src/lib/sentry.ts:20` | `.env` mobile (build local / CI) |
 | `RADIUS_INTERNAL_TOKEN` | Secret partagé `X-Radius-Token` (`/internal/radius/*`), comparé en timingSafeEqual | module `radius`, `configuration.ts:125` | `.env` backend + conf NAS |
 | `SEED_SUPERADMIN_PASSWORD` (`_EMAIL`) | Mot de passe du SUPER_ADMIN initial (seed) | `backend/prisma/seed.ts:16` | passé au seed uniquement |
 | `GOOGLE_CLIENT_ID` | OAuth Google (public côté client, pas un secret strict) | `configuration.ts:87` | `.env` backend |

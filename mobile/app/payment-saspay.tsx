@@ -4,12 +4,15 @@ import {
   ActivityIndicator,
   AppState,
   Linking,
+  Platform,
   ScrollView,
   Text,
   View,
   type AppStateStatus,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { canPurchaseInApp } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
 import { api, type BillingPeriod } from '@/src/lib/api';
@@ -44,7 +47,11 @@ type Params = {
 const POLL_INTERVAL_MS = 3_000;
 const POLL_TIMEOUT_MS = 2 * 60_000;
 
-export default function PaymentSaspayScreen() {
+export default function PaymentSaspayRoute() {
+  return canPurchaseInApp(Platform.OS, DISTRIBUTION) ? <PaymentSaspayScreen /> : <Redirect href="/pro" />;
+}
+
+function PaymentSaspayScreen() {
   const theme = useTheme();
   const { t } = useTranslation();
   const toast = useToast();

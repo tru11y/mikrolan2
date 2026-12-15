@@ -2,6 +2,7 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   Text,
@@ -300,6 +301,13 @@ export default function AddRouterScreen() {
               <Banner tone="warning">
                 {t('addRouter.noRouterDetected', { port: portNum })}
               </Banner>
+            ) : null}
+            {Platform.OS === 'ios' && scan.kind === 'done' && scan.hosts.length === 0 ? (
+              <Press accessibilityRole="button" onPress={() => void Linking.openSettings()}>
+                <Text style={{ color: theme.primaryMuted, fontSize: 13 }}>
+                  {t('addRouter.iosLocalNetworkHint')}
+                </Text>
+              </Press>
             ) : null}
           </Card>
 

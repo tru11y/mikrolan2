@@ -27,3 +27,21 @@ vpn.mikrolan.net {
 		flush_interval -1
 	}
 }
+
+# Portail public de vente de tickets (PORTAL_BASE_URL) : page d'achat du client
+# final et retrait de la page de connexion par les routeurs. Seuls ces chemins
+# sont relayés, sous le préfixe /api de l'API ; le reste de l'API n'est pas
+# exposé sur cet hôte (les webhooks Jeko arrivent sur api.mikrolan.net).
+pay.mikrolan.net {
+	tls {
+		dns route53
+	}
+	@portal path /p/* /o/* /public/*
+	handle @portal {
+		rewrite * /api{uri}
+		reverse_proxy 127.0.0.1:3002
+	}
+	handle {
+		respond 404
+	}
+}

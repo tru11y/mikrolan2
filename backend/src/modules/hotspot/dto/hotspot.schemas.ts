@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LOGIN_PAGE_TEMPLATES } from '../login-page.templates';
 
 // Identifiant interne RouterOS (`.id`), toujours de la forme `*` suivi d'un
 // nombre hexadécimal, ex. `*1`, `*A`, `*1F`. Appliqué aux paramètres de route
@@ -103,6 +104,22 @@ const dnsHostname = z
   .regex(/^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$/, {
     message: 'Invalid DNS name',
   });
+
+const loginPageTitle = z.string().trim().min(1).max(40);
+
+export const deployLoginPageSchema = z
+  .object({
+    server: z.string().trim().min(1).max(64).default('hotspot1'),
+    template: z.enum(LOGIN_PAGE_TEMPLATES),
+    title: loginPageTitle.optional(),
+  })
+  .strict();
+export type DeployLoginPageDto = z.infer<typeof deployLoginPageSchema>;
+
+export const previewLoginPageQuerySchema = z
+  .object({ template: z.enum(LOGIN_PAGE_TEMPLATES), title: loginPageTitle.optional() })
+  .strict();
+export type PreviewLoginPageQueryDto = z.infer<typeof previewLoginPageQuerySchema>;
 
 export const hotspotSettingsQuerySchema = z
   .object({ server: z.string().trim().min(1).max(64).default('hotspot1') })
