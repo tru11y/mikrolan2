@@ -117,7 +117,9 @@ function ProPurchaseScreen() {
         contentContainerStyle={{
           padding: space.lg,
           gap: space.xl,
-          paddingBottom: navHeight + actionHeight,
+          // La barre d'action disparaît une fois la demande envoyée : sans ça,
+          // sa hauteur mesurée resterait en espace vide sous la dernière formule.
+          paddingBottom: navHeight + (showAction ? actionHeight : 0),
         }}
       >
         <FadeIn>
