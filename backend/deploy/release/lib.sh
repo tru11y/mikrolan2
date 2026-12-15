@@ -24,8 +24,26 @@ SYSTEMCTL="${SYSTEMCTL:-systemctl}"
 CURL="${CURL:-curl}"
 CHOWN="${CHOWN:-chown}"
 REQUIRE_ROOT="${REQUIRE_ROOT:-1}"
-# Sauvegarde obligatoire avant toute migration (le script existant du dépôt).
-BACKUP_CMD="${BACKUP_CMD:-$DATA_ROOT/deploy/backup/pg_backup.sh}"
+# Refuse d'exécuter en root une commande qui n'est pas root-only (propriétaire
+# root et aucun bit d'écriture groupe/autres). Garde contre l'escalade décrite
+# sur BACKUP_CMD. No-op hors prod (REQUIRE_ROOT != 1) pour ne pas gêner les tests.
+assert_root_only_cmd() {
+  local cmd="$1" resolved owner perms
+  [ "$REQUIRE_ROOT" = "1" ] || return 0
+  resolved="$(command -v "$cmd" 2>/dev/null || printf '%s' "$cmd")"
+  [ -f "$resolved" ] || die "commande introuvable : $resolved"
+  owner="$(stat -c '%u' "$resolved" 2>/dev/null || echo -1)"
+  perms="$(stat -c '%a' "$resolved" 2>/dev/null || echo 777)"
+  [ "$owner" = "0" ] || die "refus : $resolved n'appartient pas à root (uid=$owner) — escalade possible"
+  # 022 = write par groupe (020) ou autres (002).
+  [ "$(( 0${perms} & 022 ))" -eq 0 ] || die "refus : $resolved inscriptible par groupe/autres (mode=$perms) — escalade possible"
+}
+# Sauvegarde obligatoire avant toute migration. Par défaut, le wrapper root-only
+# installé HORS de l'arbre du service (root:root 0750) et non le script du dépôt
+# sous $DATA_ROOT, qui est inscriptible par l'utilisateur du service : un script
+# exécuté en root depuis un emplacement inscriptible par un compte non-root est
+# une escalade de privilèges (root exécute du code que mikrolan peut réécrire).
+BACKUP_CMD="${BACKUP_CMD:-/usr/local/sbin/mikrolan-postgres-backup}"
 # Commande de migration exécutée dans le répertoire de la nouvelle version, sous l'utilisateur du service.
 MIGRATE_CMD="${MIGRATE_CMD:-}"
 NODE_MAJOR_CMD="${NODE_MAJOR_CMD:-node -p process.versions.node.split('.')[0]}"

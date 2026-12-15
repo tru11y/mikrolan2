@@ -3,61 +3,74 @@ import { LoginThrottleService } from './login-throttle.service';
 function build() {
   const redis = {
     get: jest.fn(),
-    incr: jest.fn().mockResolvedValue(1),
-    expire: jest.fn().mockResolvedValue(1),
+    eval: jest.fn().mockResolvedValue(1),
     del: jest.fn().mockResolvedValue(1),
   };
   const service = new LoginThrottleService(redis as never);
   return { service, redis };
 }
 
-describe('LoginThrottleService', () => {
-  it('normalizes email into the key', async () => {
+describe('LoginThrottleService — verrou par IP', () => {
+  it('normalise l’IP dans la clé', async () => {
     const { service, redis } = build();
     redis.get.mockResolvedValueOnce(null);
-    await service.isLocked('  A@B.com ');
-    expect(redis.get).toHaveBeenCalledWith('login:fail:a@b.com');
+    await service.isIpLocked('  10.0.0.1 ');
+    expect(redis.get).toHaveBeenCalledWith('login:ip:10.0.0.1');
   });
 
-  it('is not locked below the threshold', async () => {
+  it('pas verrouillé sous le seuil, verrouillé au seuil', async () => {
     const { service, redis } = build();
     redis.get.mockResolvedValueOnce('9');
-    expect(await service.isLocked('a@b.com')).toBe(false);
-  });
-
-  it('is locked at the threshold', async () => {
-    const { service, redis } = build();
+    expect(await service.isIpLocked('10.0.0.1')).toBe(false);
     redis.get.mockResolvedValueOnce('10');
-    expect(await service.isLocked('a@b.com')).toBe(true);
+    expect(await service.isIpLocked('10.0.0.1')).toBe(true);
   });
 
-  it('fails open when Redis read throws', async () => {
+  it('fail-open quand la lecture Redis échoue', async () => {
     const { service, redis } = build();
     redis.get.mockRejectedValueOnce(new Error('down'));
-    expect(await service.isLocked('a@b.com')).toBe(false);
+    expect(await service.isIpLocked('10.0.0.1')).toBe(false);
   });
 
-  it('sets the window TTL only on the first failure', async () => {
+  it('INCR+EXPIRE atomique via un seul eval Lua (regression audit-p2 lockout)', async () => {
     const { service, redis } = build();
-    redis.incr.mockResolvedValueOnce(1);
-    await service.recordFailure('a@b.com');
-    expect(redis.expire).toHaveBeenCalledWith('login:fail:a@b.com', 900);
-
-    redis.incr.mockResolvedValueOnce(2);
-    redis.expire.mockClear();
-    await service.recordFailure('a@b.com');
-    expect(redis.expire).not.toHaveBeenCalled();
+    await service.recordIpFailure('10.0.0.1');
+    expect(redis.eval).toHaveBeenCalledTimes(1);
+    const [script, numKeys, key, ttl] = redis.eval.mock.calls[0];
+    expect(typeof script).toBe('string');
+    expect(script).toMatch(/INCR/);
+    expect(script).toMatch(/EXPIRE/);
+    expect(numKeys).toBe(1);
+    expect(key).toBe('login:ip:10.0.0.1');
+    expect(ttl).toBe('900');
   });
 
-  it('reset clears the key', async () => {
+  it('reset supprime la clé IP', async () => {
     const { service, redis } = build();
-    await service.reset('A@b.com');
-    expect(redis.del).toHaveBeenCalledWith('login:fail:a@b.com');
+    await service.resetIp('10.0.0.1');
+    expect(redis.del).toHaveBeenCalledWith('login:ip:10.0.0.1');
   });
 
-  it('recordFailure swallows Redis errors', async () => {
+  it('recordIpFailure avale les erreurs Redis', async () => {
     const { service, redis } = build();
-    redis.incr.mockRejectedValueOnce(new Error('down'));
-    await expect(service.recordFailure('a@b.com')).resolves.toBeUndefined();
+    redis.eval.mockRejectedValueOnce(new Error('down'));
+    await expect(service.recordIpFailure('10.0.0.1')).resolves.toBeUndefined();
+  });
+});
+
+describe('LoginThrottleService — verrou par compte MFA', () => {
+  it('normalise l’e-mail dans la clé MFA (distincte de la clé IP)', async () => {
+    const { service, redis } = build();
+    redis.get.mockResolvedValueOnce(null);
+    await service.isMfaLocked('  A@B.com ');
+    expect(redis.get).toHaveBeenCalledWith('login:mfa:a@b.com');
+  });
+
+  it('record/reset MFA agissent sur la clé login:mfa', async () => {
+    const { service, redis } = build();
+    await service.recordMfaFailure('a@b.com');
+    expect(redis.eval.mock.calls[0][2]).toBe('login:mfa:a@b.com');
+    await service.resetMfa('A@b.com');
+    expect(redis.del).toHaveBeenCalledWith('login:mfa:a@b.com');
   });
 });

@@ -226,6 +226,27 @@ sans trou).
 ### Fréquence recommandée
 
 Au moins **une fois par trimestre**, et systématiquement après tout changement de la config
-PITR (`pgbackrest.conf`, archivage WAL, image du conteneur) ou de la rétention. Pour
-automatiser, câbler le script sur un timer systemd avec `DRILL_LOG=` et un `OnFailure=`
-remontant vers l'astreinte (même schéma que les services de backup de ce dossier).
+PITR (`pgbackrest.conf`, archivage WAL, image du conteneur) ou de la rétention.
+
+#### Automatisation (timer systemd mensuel)
+
+Le drill est câblé sur un timer systemd (`pgbackrest-restore-drill.timer`, 1er du mois 05:00 UTC)
+avec `OnFailure=pgbackrest-backup-alert@` : tout code ≠ 0 remonte dans le journal `err`.
+Installation (action manuelle, root) :
+
+```bash
+# depuis une copie à jour du dépôt, sur le VPS
+sudo install -D -m 755 restore-drill.sh /usr/local/lib/mikrolan-backup/restore-drill.sh
+sudo install -D -m 644 systemd/pgbackrest-restore-drill.service /etc/systemd/system/pgbackrest-restore-drill.service
+sudo install -D -m 644 systemd/pgbackrest-restore-drill.timer   /etc/systemd/system/pgbackrest-restore-drill.timer
+# template d'alerte (déjà installé si les backups pgBackRest le sont) :
+sudo install -D -m 644 'systemd/pgbackrest-backup-alert@.service' '/etc/systemd/system/pgbackrest-backup-alert@.service'
+sudo systemctl daemon-reload
+sudo systemctl enable --now pgbackrest-restore-drill.timer
+
+sudo systemctl start pgbackrest-restore-drill.service   # premier run manuel
+journalctl -u pgbackrest-restore-drill.service -n 30 --no-pager
+```
+
+Le service ExecStart pointe `/usr/local/lib/mikrolan-backup/restore-drill.sh` ; surcharger
+les variables (`DRILL_LOG`, `DRILL_CONFIG`…) via un drop-in si besoin.

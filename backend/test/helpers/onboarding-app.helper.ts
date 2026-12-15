@@ -9,6 +9,8 @@ import {
 import { ThrottlerStorage } from '@nestjs/throttler';
 import { getQueueToken } from '@nestjs/bullmq';
 import multipart from '@fastify/multipart';
+import { Readable } from 'node:stream';
+import { registerRadiusStrictParsing } from '../../src/modules/radius/radius-json.util';
 import { AppModule } from '../../src/app.module';
 import { MailService } from '../../src/modules/mail/mail.service';
 import { REDIS_CLIENT } from '../../src/common/redis/redis.module';
@@ -134,6 +136,13 @@ export async function createOnboardingTestApp(): Promise<OnboardingTestApp> {
   );
   app.setGlobalPrefix('api');
   await app.register(multipart, { limits: { fileSize: 5 * 1024 * 1024 } });
+  // Même garde qu'en production (main.ts) : parse JSON strict des routes RADIUS.
+  registerRadiusStrictParsing(
+    app.getHttpAdapter().getInstance() as unknown as Parameters<
+      typeof registerRadiusStrictParsing
+    >[0],
+    (raw) => Readable.from([Buffer.from(raw, 'utf8')]),
+  );
 
   await app.init();
   await app.getHttpAdapter().getInstance().ready();

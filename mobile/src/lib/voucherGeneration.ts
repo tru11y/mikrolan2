@@ -32,3 +32,29 @@ export function finalGenerationOutcome(
   if (provisionedCount <= 0) return 'FAILED';
   return provisionedCount < totalCount ? 'PARTIAL_SUCCESS' : 'SUCCESS';
 }
+
+/**
+ * Confirmation serveur d'un push LAN déjà écrit sur le routeur. Un échec passager
+ * (réseau, 5xx) ne doit pas faire déclarer « 0 ticket poussé » alors que les
+ * utilisateurs hotspot existent : on réessaie avant d'abandonner. Un refus métier
+ * (4xx) est définitif, inutile d'insister.
+ */
+export async function confirmWithRetry<T>(
+  confirm: () => Promise<T>,
+  opts: {
+    attempts: number;
+    delayMs: number;
+    isRetryable: (error: unknown) => boolean;
+    sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<T> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await confirm();
+    } catch (error) {
+      if (attempt >= opts.attempts || !opts.isRetryable(error)) throw error;
+      await sleep(opts.delayMs);
+    }
+  }
+}

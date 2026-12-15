@@ -144,7 +144,7 @@ export class WireGuardReconciler implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Nettoie les peers ORPHELINS : présents sur l'interface wg du serveur mais
-   * sans ligne RemotePeer en base. Ce cas survient quand `teardownTenantRemoteAccess`
+   * sans ligne RemotePeer en base. Ce cas survient quand `teardownRemotePeers`
    * échoue à couper WireGuard (best-effort, hors transaction) alors que la purge
    * supprime quand même les lignes DB : le peer reste alors sur l'interface sans
    * source de vérité, consommant une entrée wg indéfiniment.

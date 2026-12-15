@@ -33,7 +33,7 @@ export function ConsentCheckbox({ checked, onToggle, accessibilityLabel, childre
           justifyContent: 'center',
         }}
       >
-        {checked ? <Ionicons name="checkmark" size={icon.sm} color={theme.onStrong} /> : null}
+        {checked ? <Ionicons name="checkmark" size={icon.sm} color={theme.primaryText} /> : null}
       </View>
       <View style={{ flex: 1 }}>{children}</View>
     </Pressable>

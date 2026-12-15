@@ -101,6 +101,23 @@ const envSchema = z.object({
   // ─── OAuth (optional — disabled if blank) ──
   GOOGLE_CLIENT_ID: z.string().default(''),
 
+  // ─── Vente de tickets en ligne (compte marchand du tenant, cf. ticket-sales) ──
+  JEKO_BASE_URL: z.string().default('https://api.jeko.africa'),
+  // Origine HTTPS du portail public (page de paiement + retour après paiement).
+  // Vide = vente en ligne indisponible.
+  PORTAL_BASE_URL: z.string().default(''),
+  // Hôtes de paiement à ouvrir aux clients non connectés d'un hotspot, en plus
+  // du portail lui-même (séparés par des virgules).
+  PORTAL_WALLED_GARDEN_HOSTS: z
+    .string()
+    .default('')
+    .transform((v) =>
+      v
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+
   // ─── SasPay (mobile money gateway — disabled if SASPAY_ENABLED=false) ──
   // En prod : sk_live_... + webhook secret partagé avec SasPay (dashboard >
   // Webhooks). En sandbox : sk_test_... L'API key donne accès total au
@@ -215,6 +232,27 @@ export function validateEnv(raw: Record<string, unknown>): AppConfig {
       parsed.data.RADIUS_INTERNAL_TOKEN.length === 0
     ) {
       problems.push('RADIUS_INTERNAL_TOKEN est vide (secret partagé requis quand RADIUS_ENABLED)');
+    }
+    // SasPay activé sans secret webhook : l'API démarre, les clients paient, mais
+    // chaque webhook est rejeté (signature impossible) → aucun abonnement activé.
+    // Fail-fast au démarrage plutôt qu'un échec d'encaissement silencieux.
+    if (parsed.data.SASPAY_ENABLED) {
+      if (parsed.data.SASPAY_API_KEY.length === 0) {
+        problems.push('SASPAY_API_KEY est vide (requis quand SASPAY_ENABLED)');
+      }
+      if (parsed.data.SASPAY_WEBHOOK_SECRET.length === 0) {
+        problems.push('SASPAY_WEBHOOK_SECRET est vide (webhooks rejetés, abonnements jamais activés quand SASPAY_ENABLED)');
+      }
+    }
+    // WireGuard activé sans clé serveur / IP publique : le provisioning annonce
+    // des accessUrls inopérantes aux routeurs.
+    if (parsed.data.WG_ENABLED) {
+      if (parsed.data.WG_SERVER_PUBLIC_KEY.length === 0) {
+        problems.push('WG_SERVER_PUBLIC_KEY est vide (requis quand WG_ENABLED)');
+      }
+      if (parsed.data.VPS_PUBLIC_IP.length === 0) {
+        problems.push('VPS_PUBLIC_IP est vide (requis quand WG_ENABLED)');
+      }
     }
     if (parsed.data.SMTP_HOST.length === 0) {
       problems.push('SMTP_HOST est vide (mail désactivé silencieusement en prod)');

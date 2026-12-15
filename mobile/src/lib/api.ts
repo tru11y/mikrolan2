@@ -4,7 +4,7 @@ import axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
 } from 'axios';
-import { classifyRefreshError, interceptorRefreshOutcome } from './authRestore';
+import { classifyRefreshError, interceptorRefreshOutcome, isReauthChallenge } from './authRestore';
 import { parseStoredTokens, serializeTokens } from './authTokens';
 import {
   deleteStoredValue,
@@ -116,7 +116,36 @@ export type Entitlement = {
   prioritySupport: boolean;
   /** Option payante : mutualiser 2+ routeurs sur un seul hotspot (quota partagé). */
   routerLinking: boolean;
+  /** Option payante : vendre des tickets en ligne, payés en Mobile Money. Absent d'un serveur antérieur. */
+  onlineTicketSales?: boolean;
 };
+
+/** Compte marchand de l'opérateur : le serveur ne renvoie jamais les clés. */
+export type MerchantAccount = {
+  provider: 'JEKO';
+  storeId: string;
+  /** Chemin du webhook à déclarer chez le fournisseur, relatif à l'origine de l'API. */
+  webhookPath: string;
+  updatedAt: string;
+};
+export type MerchantAccountPayload = {
+  provider: 'JEKO';
+  storeId: string;
+  apiKeyId: string;
+  apiKey: string;
+  webhookSecret: string;
+};
+export type PortalStatus = { enabled: boolean; portalUrl: string | null };
+/** Page de connexion du hotspot : modèles proposés et ce qui est en service sur le routeur. */
+export type LoginPageStatus = {
+  templates: { id: string; label: string }[];
+  current: { template: string; title: string; deployedAt: string } | null;
+  /** Le bouton « Payer ici » sera présent à la prochaine publication. */
+  payButton: boolean;
+  /** La page en service ne reflète plus l'état du portail : à republier. */
+  outdated: boolean;
+};
+export type LoginPagePayload = { template: string; title?: string };
 
 export type TicketTemplate = {
   showCompanyName: boolean;
@@ -274,6 +303,8 @@ export type Plan = {
   codeFormat: PlanCodeFormat;
   status: PlanStatus;
   displayOrder: number;
+  /** Proposé sur le portail de vente en ligne. Absent d'un serveur antérieur. */
+  publicSaleEnabled?: boolean;
 };
 export type PlanExpiration = 'ELAPSED' | 'RADIO_PAUSE';
 
@@ -351,7 +382,7 @@ export type CreatePlanPayload = {
   codeFormat?: PlanCodeFormat;
 };
 
-export type UpdatePlanPayload = Partial<CreatePlanPayload>;
+export type UpdatePlanPayload = Partial<CreatePlanPayload> & { publicSaleEnabled?: boolean };
 
 export type VoucherStatus =
   | 'GENERATED'
@@ -770,11 +801,37 @@ export type VoucherBatch = {
   voucherCount: number;
   /** Tickets confirmés côté RouterOS = réellement disponibles. */
   provisionedCount: number;
+  /** Tickets confirmés et jamais utilisés : il en reste à vendre. Absent sur un serveur plus ancien. */
+  sellableCount?: number;
   status: VoucherBatchStatus;
   createdAt: string;
   completedAt: string | null;
   plan: { name: string; priceXof: number };
 };
+
+export interface RouterImportPreview {
+  totalOnRouter: number;
+  importable: number;
+  alreadyInMikrolan: number;
+  alreadyUsed: number;
+  disabled: number;
+  invalid: number;
+  byPlan: { planId: string; planName: string; profile: string; count: number }[];
+  unmatchedProfiles: { profile: string; count: number; reason: 'NO_PLAN' | 'SEVERAL_PLANS' }[];
+}
+
+/** Ticket lu sur le routeur par le mobile (LAN), candidat à l'import. */
+export interface RouterImportLanItem {
+  mikrotikId: string;
+  name: string;
+  password: string;
+  profile: string;
+}
+
+export interface RouterImportResult extends RouterImportPreview {
+  imported: number;
+  batchIds: string[];
+}
 
 export type BatchDeletionPreview = {
   batchId: string | null;
@@ -1049,6 +1106,8 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
+    const errorCode = (error.response?.data as { errorCode?: unknown } | undefined)?.errorCode;
+    if (isReauthChallenge(error.response?.status, errorCode)) return Promise.reject(error);
     const original = error.config as RetryableConfig | undefined;
     if (
       error.response?.status === 401 &&
@@ -1249,6 +1308,7 @@ export const api = {
       googleIdToken?: string;
       appleIdentityToken?: string;
       appleNonce?: string;
+      totpCode?: string;
     }): Promise<void> {
       await apiClient.delete('/auth/me', { data: opts });
     },
@@ -1271,6 +1331,25 @@ export const api = {
     },
     async verifyEmail(email: string, code: string): Promise<void> {
       await apiClient.post('/auth/verify-email', { email, code });
+    },
+    /** Demande de changement d'e-mail : code envoyé à la nouvelle adresse. */
+    async requestEmailChange(
+      newEmail: string,
+      password: string,
+      totpCode?: string,
+    ): Promise<void> {
+      await apiClient.post('/auth/change-email/request', {
+        newEmail,
+        password,
+        ...(totpCode ? { totpCode } : {}),
+      });
+    },
+    async confirmEmailChange(code: string): Promise<{ changed: boolean; email: string }> {
+      const res = await apiClient.post<ApiEnvelope<{ changed: boolean; email: string }>>(
+        '/auth/change-email/confirm',
+        { code },
+      );
+      return unwrap(res);
     },
     async resendVerification(email: string): Promise<void> {
       await apiClient.post('/auth/resend-verification', { email });
@@ -1343,13 +1422,6 @@ export const api = {
     async deactivate(id: string): Promise<void> {
       await apiClient.post(`/router-links/${id}/deactivate`);
     },
-    async setAuthMode(id: string, authMode: RouterLinkAuthMode): Promise<RouterLinkView> {
-      const res = await apiClient.patch<ApiEnvelope<RouterLinkView>>(
-        `/router-links/${id}/auth-mode`,
-        { authMode },
-      );
-      return unwrap(res);
-    },
   },
 
   routers: {
@@ -1408,12 +1480,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    async remoteSystemResource(id: string): Promise<Record<string, string>> {
-      const res = await apiClient.get<ApiEnvelope<Record<string, string>>>(
-        `/routers/${id}/remote/system-resource`,
-      );
-      return unwrap(res);
-    },
     async provisionRemote(
       id: string,
       servicePorts?: Partial<ServicePorts>,
@@ -1452,12 +1518,6 @@ export const api = {
     /** Ferme la fenêtre d'accès distant (et la session tunnel côté backend). */
     async closeAccess(id: string): Promise<void> {
       await apiClient.post<ApiEnvelope<unknown>>(`/routers/${id}/remote/close-access`);
-    },
-    async revokeRemote(id: string): Promise<{ revoked: boolean }> {
-      const res = await apiClient.post<ApiEnvelope<{ revoked: boolean }>>(
-        `/routers/${id}/remote/revoke`,
-      );
-      return unwrap(res);
     },
     async activateRemote(id: string): Promise<{ activated: boolean }> {
       const res = await apiClient.post<ApiEnvelope<{ activated: boolean }>>(
@@ -1515,12 +1575,6 @@ export const api = {
     async listInterfaces(id: string): Promise<RouterInterface[]> {
       const res = await apiClient.get<ApiEnvelope<RouterInterface[]>>(
         `/routers/${id}/hotspot/interfaces`,
-      );
-      return unwrap(res);
-    },
-    async listHotspotServers(id: string): Promise<HotspotServer[]> {
-      const res = await apiClient.get<ApiEnvelope<HotspotServer[]>>(
-        `/routers/${id}/hotspot/servers`,
       );
       return unwrap(res);
     },
@@ -1670,16 +1724,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    // Recherche unitaire par code — n'est pas soumise au plafond des 500
-    // derniers tickets de `listVouchers`, donc reste correcte pour un ticket
-    // ancien présenté au comptoir.
-    async lookupVoucher(id: string, code: string): Promise<VoucherLookupResult> {
-      const res = await apiClient.get<ApiEnvelope<VoucherLookupResult>>(
-        `/routers/${id}/vouchers/lookup`,
-        { params: { code } },
-      );
-      return unwrap(res);
-    },
     /** Recherche paginée (curseur) par préfixe de code ; ne renvoie jamais le mot de passe. */
     async searchVouchers(
       id: string,
@@ -1730,31 +1774,36 @@ export const api = {
       );
       return unwrap(res);
     },
-    async uploadBatchPdf(
-      id: string,
-      batchId: string,
-      pdfUri: string,
-      fileName: string,
-    ): Promise<{ id: string; storagePath: string }> {
-      const form = new FormData();
-      form.append('file', {
-        uri: pdfUri,
-        type: 'application/pdf',
-        name: fileName,
-      } as unknown as Blob);
-      const res = await apiClient.post<ApiEnvelope<{ id: string; storagePath: string }>>(
-        `/routers/${id}/vouchers/batches/${batchId}/vault`,
-        form,
-        { headers: { 'Content-Type': 'multipart/form-data' } },
+    // Reprise des tickets déjà présents sur le routeur (lecture seule côté RouterOS).
+    async previewRouterImport(id: string): Promise<RouterImportPreview> {
+      const res = await apiClient.get<ApiEnvelope<RouterImportPreview>>(
+        `/routers/${id}/vouchers/import-preview`,
       );
       return unwrap(res);
     },
-    async listBatchPdfs(
+    async importRouterTickets(id: string): Promise<RouterImportResult> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportResult>>(
+        `/routers/${id}/vouchers/import`,
+      );
+      return unwrap(res);
+    },
+    async previewRouterImportLan(
       id: string,
-      batchId: string,
-    ): Promise<VaultEntry[]> {
-      const res = await apiClient.get<ApiEnvelope<VaultEntry[]>>(
-        `/routers/${id}/vouchers/batches/${batchId}/vault`,
+      payload: { items: RouterImportLanItem[]; observedRouterIdentity?: string },
+    ): Promise<RouterImportPreview> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportPreview>>(
+        `/routers/${id}/vouchers/import-lan/preview`,
+        payload,
+      );
+      return unwrap(res);
+    },
+    async importRouterTicketsLan(
+      id: string,
+      payload: { items: RouterImportLanItem[]; observedRouterIdentity?: string },
+    ): Promise<RouterImportResult> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportResult>>(
+        `/routers/${id}/vouchers/import-lan`,
+        payload,
       );
       return unwrap(res);
     },
@@ -1892,6 +1941,66 @@ export const api = {
         `/routers/${routerId}/plans/${planId}`,
       );
       return unwrap(res);
+    },
+  },
+
+  merchantAccount: {
+    async get(): Promise<MerchantAccount | null> {
+      const res = await apiClient.get<ApiEnvelope<MerchantAccount | null>>('/merchant-account');
+      return unwrap(res);
+    },
+    async save(payload: MerchantAccountPayload): Promise<MerchantAccount> {
+      const res = await apiClient.put<ApiEnvelope<MerchantAccount>>('/merchant-account', payload);
+      return unwrap(res);
+    },
+    /** Interroge le fournisseur avec les clés enregistrées ; rejette si elles n'ouvrent pas le magasin. */
+    async test(): Promise<void> {
+      await apiClient.post('/merchant-account/test');
+    },
+    async remove(): Promise<void> {
+      await apiClient.delete('/merchant-account');
+    },
+  },
+
+  ticketPortal: {
+    async status(routerId: string): Promise<PortalStatus> {
+      const res = await apiClient.get<ApiEnvelope<PortalStatus>>(`/routers/${routerId}/portal`);
+      return unwrap(res);
+    },
+    async enable(routerId: string): Promise<PortalStatus> {
+      const res = await apiClient.post<ApiEnvelope<PortalStatus>>(`/routers/${routerId}/portal`);
+      return unwrap(res);
+    },
+    async disable(routerId: string): Promise<void> {
+      await apiClient.delete(`/routers/${routerId}/portal`);
+    },
+  },
+
+  loginPage: {
+    async status(routerId: string): Promise<LoginPageStatus> {
+      const res = await apiClient.get<ApiEnvelope<LoginPageStatus>>(
+        `/routers/${routerId}/hotspot/login-page`,
+      );
+      return unwrap(res);
+    },
+    async preview(routerId: string, params: LoginPagePayload): Promise<string> {
+      const res = await apiClient.get<ApiEnvelope<{ html: string }>>(
+        `/routers/${routerId}/hotspot/login-page/preview`,
+        { params },
+      );
+      return unwrap(res).html;
+    },
+    /** Le routeur télécharge la page : compter quelques secondes de plus qu'un appel ordinaire. */
+    async deploy(routerId: string, payload: LoginPagePayload): Promise<LoginPageStatus> {
+      const res = await apiClient.put<ApiEnvelope<LoginPageStatus>>(
+        `/routers/${routerId}/hotspot/login-page`,
+        payload,
+        { timeout: 60_000 },
+      );
+      return unwrap(res);
+    },
+    async restore(routerId: string): Promise<void> {
+      await apiClient.delete(`/routers/${routerId}/hotspot/login-page`);
     },
   },
 
@@ -2061,6 +2170,17 @@ export const api = {
       >(`/admin/users/${id}/status`, { status, ...(reason ? { reason } : {}) });
       return unwrap(res);
     },
+    /** Changement d'e-mail forcé (support) — dernier recours, motif obligatoire. */
+    async changeUserEmail(
+      id: string,
+      newEmail: string,
+      reason: string,
+    ): Promise<{ id: string; email: string; emailVerified: boolean }> {
+      const res = await apiClient.post<
+        ApiEnvelope<{ id: string; email: string; emailVerified: boolean }>
+      >(`/admin/users/${id}/change-email`, { newEmail, reason });
+      return unwrap(res);
+    },
     async invoices(
       params: { status?: string; cursor?: string; limit?: number } = {},
     ): Promise<Page<AdminInvoice>> {
@@ -2150,14 +2270,6 @@ export const api = {
         `/admin/tenants/${tenantId}/routers/${routerId}/diagnostics`,
       );
       return unwrap(res);
-    },
-    /** @deprecated Use enterDiagnostic + confirmedReboot instead */
-    async rebootRouter(
-      tenantId: string,
-      routerId: string,
-      confirmToken: string,
-    ): Promise<void> {
-      await apiClient.post(`/admin/tenants/${tenantId}/routers/${routerId}/reboot`, { confirmToken });
     },
     async patchSubscription(
       tenantId: string,
@@ -2288,6 +2400,13 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<unknown>>('/admin/billing-audit');
       return unwrap(res);
     },
+    /** Redémarre le process API (systemd relance). La requête est coupée par le restart. */
+    async restartApi(): Promise<{ scheduled: true; delayMs: number }> {
+      const res = await apiClient.post<ApiEnvelope<{ scheduled: true; delayMs: number }>>(
+        '/admin/system/restart',
+      );
+      return unwrap(res);
+    },
   },
   support: {
     async contact(): Promise<{ whatsapp: string | null }> {
@@ -2323,31 +2442,6 @@ export const api = {
     },
   },
 
-  accounting: {
-    async revenueByPeriod(months = 12): Promise<RevenueByPeriodItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RevenueByPeriodItem[]>>(
-        '/accounting/revenue/by-period',
-        { params: { months } },
-      );
-      return unwrap(res);
-    },
-    async revenueByRouter(from?: string, to?: string): Promise<RevenueByRouterItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RevenueByRouterItem[]>>(
-        '/accounting/revenue/by-router',
-        { params: { from, to } },
-      );
-      return unwrap(res);
-    },
-    async invoices(
-      page = 1,
-      limit = 20,
-    ): Promise<{ items: InvoiceItem[]; total: number; page: number; limit: number }> {
-      const res = await apiClient.get<
-        ApiEnvelope<{ items: InvoiceItem[]; total: number; page: number; limit: number }>
-      >('/accounting/invoices', { params: { page, limit } });
-      return unwrap(res);
-    },
-  },
   analytics: {
     async overview(filters: AnalyticsFilters): Promise<AnalyticsOverview> {
       const res = await apiClient.get<ApiEnvelope<AnalyticsOverview>>('/analytics/overview', {
@@ -2387,28 +2481,6 @@ export const api = {
       const res = await apiClient.get<ApiEnvelope<SessionStats>>('/analytics/sessions', {
         params: filters,
       });
-      return unwrap(res);
-    },
-    async forecast(params: { horizonDays?: number; routerId?: string; planId?: string }): Promise<ForecastOverview> {
-      const res = await apiClient.get<ApiEnvelope<ForecastOverview>>('/analytics/forecast', { params });
-      return unwrap(res);
-    },
-    async forecastTraffic(routerId?: string): Promise<ForecastTraffic> {
-      const res = await apiClient.get<ApiEnvelope<ForecastTraffic>>('/analytics/forecast/traffic', {
-        params: { routerId },
-      });
-      return unwrap(res);
-    },
-    async forecastRouters(): Promise<RouterForecastItem[]> {
-      const res = await apiClient.get<ApiEnvelope<RouterForecastItem[]>>('/analytics/forecast/routers');
-      return unwrap(res);
-    },
-    async forecastPlans(): Promise<PlanForecastItem[]> {
-      const res = await apiClient.get<ApiEnvelope<PlanForecastItem[]>>('/analytics/forecast/plans');
-      return unwrap(res);
-    },
-    async insights(): Promise<BusinessInsight[]> {
-      const res = await apiClient.get<ApiEnvelope<BusinessInsight[]>>('/analytics/insights');
       return unwrap(res);
     },
   },

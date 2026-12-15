@@ -65,6 +65,20 @@ describe('AdminService.setTenantStatus — comptes supprimés', () => {
       expect.objectContaining({ where: { id: 't1' }, data: { status: 'SUSPENDED' } }),
     );
   });
+
+  it('réactiver efface la purge planifiée (regression audit-p1 purge)', async () => {
+    mockPrisma.tenant.findUnique.mockResolvedValue({ id: 't1', status: 'SUSPENDED', slug: 's' });
+    mockPrisma.tenant.update.mockResolvedValue({ id: 't1', name: 'T', status: 'ACTIVE' });
+
+    await buildService().setTenantStatus('t1', actor, { status: 'ACTIVE' } as any);
+
+    expect(mockPrisma.tenant.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 't1' },
+        data: { status: 'ACTIVE', purgeScheduledAt: null, purgeScheduledByTenantId: null },
+      }),
+    );
+  });
 });
 
 describe('AdminService.scheduleTenantPurge — notification RGPD', () => {
