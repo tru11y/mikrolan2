@@ -113,7 +113,13 @@ export default function LoginScreen() {
     try {
       if (mode === 'signup') {
         setPendingVerifyEmail(email.trim().toLowerCase());
-        await signup(tenantName.trim(), email.trim(), password, country || undefined);
+        await signup(
+          tenantName.trim(),
+          email.trim(),
+          password,
+          attestedCompliance,
+          country || undefined,
+        );
       } else {
         await login(email.trim(), password);
       }
@@ -341,6 +347,10 @@ export default function LoginScreen() {
             <Press
               onPress={() => {
                 clearError();
+                // Les deux cases repartent décochées : un consentement donné dans un mode
+                // ne doit pas survivre au passage dans l'autre.
+                setAcceptedLegal(false);
+                setAttestedCompliance(false);
                 setMode(mode === 'login' ? 'signup' : 'login');
               }}
               style={{ alignItems: 'center' }}

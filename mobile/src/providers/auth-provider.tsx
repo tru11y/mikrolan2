@@ -80,7 +80,7 @@ type AuthContextValue = {
   isLocked: boolean;
   /** Les CGU / la politique publiées ne sont pas celles que l'utilisateur a acceptées. */
   needsLegalConsent: boolean;
-  acceptLegal: () => Promise<void>;
+  acceptLegal: (regulatoryAttestation: boolean) => Promise<void>;
   apiBaseUrl: string;
   error: string | null;
   clearError: () => void;
@@ -88,6 +88,7 @@ type AuthContextValue = {
     tenantName: string,
     email: string,
     password: string,
+    regulatoryAttestation: boolean,
     country?: string,
   ) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
@@ -257,6 +258,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     tenantName: string,
     email: string,
     password: string,
+    regulatoryAttestation: boolean,
     country?: string,
   ): Promise<void> {
     setIsBusy(true);
@@ -270,7 +272,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           tenantName,
           email,
           password,
-          { termsVersion: legal.terms, privacyVersion: legal.privacy, regulatoryAttestation: true },
+          { termsVersion: legal.terms, privacyVersion: legal.privacy, regulatoryAttestation },
           country,
         ),
       );
@@ -366,13 +368,13 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setMe(await api.auth.me());
   }
 
-  async function acceptLegal(): Promise<void> {
+  async function acceptLegal(regulatoryAttestation: boolean): Promise<void> {
     const legal = me?.legal;
     if (!legal) return;
     await api.auth.acceptLegal({
       termsVersion: legal.terms,
       privacyVersion: legal.privacy,
-      regulatoryAttestation: true,
+      regulatoryAttestation,
     });
     setMe(await api.auth.me());
   }

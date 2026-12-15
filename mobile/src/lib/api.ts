@@ -1183,7 +1183,7 @@ export const api = {
       tenantName: string,
       email: string,
       password: string,
-      legal: { termsVersion: string; privacyVersion: string; regulatoryAttestation: true },
+      legal: { termsVersion: string; privacyVersion: string; regulatoryAttestation: boolean },
       country?: string,
     ): Promise<AuthTokens> {
       const res = await apiClient.post<ApiEnvelope<AuthTokens>>('/auth/signup', {
@@ -1198,7 +1198,7 @@ export const api = {
     async acceptLegal(legal: {
       termsVersion: string;
       privacyVersion: string;
-      regulatoryAttestation: true;
+      regulatoryAttestation: boolean;
     }): Promise<{ accepted: boolean }> {
       const res = await apiClient.post<ApiEnvelope<{ accepted: boolean }>>('/auth/legal-consent', legal);
       return unwrap(res);

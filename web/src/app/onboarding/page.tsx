@@ -23,7 +23,7 @@ export default function OnboardingPage() {
       apiPost<{ accepted: boolean }>('/auth/legal-consent', {
         termsVersion: legal.data?.terms,
         privacyVersion: legal.data?.privacy,
-        regulatoryAttestation: true,
+        regulatoryAttestation: attested,
       }),
     onSuccess: () => router.replace('/'),
   });
