@@ -85,6 +85,23 @@ describe('SubscriptionsService', () => {
       expect(e.routerLimit).toBe(3);
     });
 
+    it.each([
+      ["Côte d'Ivoire", true],
+      ['Sénégal', false],
+      [null, false],
+    ])('vente en ligne réservée à la Côte d\'Ivoire : pays %s → %s', async (country, expected) => {
+      const service = buildService();
+      mockPrisma.subscription.findUnique.mockResolvedValue({
+        plan: SubscriptionPlan.PRO,
+        status: SubscriptionStatus.ACTIVE,
+        currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000),
+        tier: { key: 'entreprise', onlineTicketSales: true },
+        tenant: { country },
+      });
+
+      expect((await service.getEntitlement('t1')).onlineTicketSales).toBe(expected);
+    });
+
     it('FREE plan → tier FREE, permanent local access', async () => {
       const service = buildService();
       mockPrisma.subscription.findUnique.mockResolvedValue({

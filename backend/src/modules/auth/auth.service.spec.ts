@@ -439,6 +439,7 @@ describe('AuthService', () => {
         a4Printing: true,
         prioritySupport: true,
         routerLinking: true,
+        onlineTicketSales: true,
       });
     });
 

@@ -8,7 +8,7 @@ import { resolve, sep } from 'node:path';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { EventLogService, describeFailure } from '../events/event-log.service';
-import { AuditAction, ManagementMode, Prisma, RemotePeer, RemotePeerStatus, RemoteTunnelCloseReason } from '@prisma/client';
+import { AuditAction, ManagementMode, Prisma, RemotePeer, RemotePeerStatus, RemoteTunnelCloseReason, TicketOrderStatus } from '@prisma/client';
 import { TunnelSessionRegistry } from '../remote-access/tunnel/tunnel-session.registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -289,6 +289,7 @@ export class RoutersService {
       { action: AuditAction.DELETE, entityType: 'Router', entityId: id },
       async () => {
         await this.findOne(id);
+        await this.assertNoLiveOrders(id);
         await this.hardCleanup(id);
         return { deleted: true };
       },
@@ -351,6 +352,32 @@ export class RoutersService {
   }
 
   /**
+   * Un acheteur en train de payer, ou qui a payé sans avoir encore reçu son
+   * ticket, perdrait toute trace de sa commande avec le routeur : la suppression
+   * attend que ces commandes soient réglées. Le SUPER_ADMIN n'est pas retenu
+   * (removeForAdmin) : c'est la voie du support pour un cas bloqué.
+   */
+  private async assertNoLiveOrders(routerId: string): Promise<void> {
+    const live = await this.prisma.ticketOrder.count({
+      where: {
+        routerId,
+        OR: [
+          { status: TicketOrderStatus.PAID },
+          { status: TicketOrderStatus.PENDING, providerPaymentId: { not: null } },
+        ],
+      },
+    });
+    if (live > 0) {
+      throw new BusinessException(
+        HttpStatus.CONFLICT,
+        ErrorCode.ROUTER_HAS_PENDING_ORDERS,
+        'Des achats en ligne sont en cours sur ce routeur. Fermez son portail de vente et réessayez dans 30 minutes ; si un ticket payé reste à livrer, contactez le support.',
+        { liveOrders: live },
+      );
+    }
+  }
+
+  /**
    * Full hard delete: every DB row tied to this router, then its live-cache
    * entry, its hotspot RADIUS delegation, its WG peer + DNAT, its archived
    * ticket PDFs and its RADIUS NAS entry. Shared by remove(), removeForAdmin()
@@ -394,6 +421,9 @@ export class RoutersService {
         await tx.session.deleteMany({
           where: { OR: [{ routerId }, { voucher: { routerId } }] },
         });
+        // FK RESTRICT vers Router et Plan : les commandes en ligne partent avec le routeur
+        // (remove() a déjà refusé s'il en restait une payée ou en cours de paiement).
+        await tx.ticketOrder.deleteMany({ where: { routerId } });
         await tx.voucher.deleteMany({ where: { routerId } });
         // FK RESTRICT : les PDF archivés référencent leur lot.
         const vaults = await tx.ticketVault.findMany({
