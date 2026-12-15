@@ -1,41 +1,84 @@
-# Remplacer par une adresse admin réelle (notifications d'expiration Let's Encrypt).
+# Snapshot FIDÈLE du Caddyfile de production (/etc/caddy/Caddyfile sur le VPS
+# Lightsail, service systemd `caddy`), relevé le 2026-12-15.
+#
+# RÈGLE : ne JAMAIS installer ce fichier tel quel à la place du live. Il sert de
+# référence versionnée pour éviter les dérives repo/prod. Toute modif prod se
+# fait chirurgicalement sur le live, puis on resynchronise ici. Le live sert à la
+# fois la landing statique (mikrolan.net) et la console Next.js
+# (console.mikrolan.net), qui ne sont pas générées depuis ce repo.
+#
+# Deux variantes historiques du repo NE sont PAS actives en prod (le live marche
+# sans elles) ; gardées en commentaire comme pistes à évaluer, pas à appliquer
+# sans décision :
+#   - `tls { dns route53 }` par hôte (ACME DNS-01) : le live n'a aucun bloc tls
+#     et obtient ses certificats via le challenge HTTP/TLS-ALPN par défaut.
+#   - `flush_interval -1` sur vpn.mikrolan.net : visait à désactiver le buffering
+#     pour le tunnel WSS bidirectionnel ; le live tourne sans et reste sain.
+
 {
 	email admin@mikrolan.net
 }
 
-# Caddy tient 80 + 443 sur ce VPS (nginx inactif, vérifié prod 2026-11-27 :
-# l'ancien commentaire « nginx v1 occupe 80/443 » est périmé). TLS auto via
-# le challenge DNS-01 Route53 (pas besoin du port 80 pour l'ACME).
-
 api.mikrolan.net {
-	tls {
-		dns route53
-	}
+	# Variante repo non active en prod : tls { dns route53 }
 	reverse_proxy 127.0.0.1:3002
 }
 
-# Tunnel d'accès distant WSS 443 (WiFi filtrant) : le téléphone ne voit que du
-# 443. Caddy termine le TLS et relaie l'Upgrade WebSocket nativement vers l'API
-# NestJS (gateway `ws` sur /remote-tunnel). Le backend pose l'en-tête
-# X-Forwarded-For (dernier saut = l'IP réelle du client, dérivée loopback-only).
-vpn.mikrolan.net {
-	tls {
-		dns route53
+# Landing publique statique (fichiers hors de ce repo, déployés dans
+# /var/www/mikrolan-landing sur le VPS). Expose la page, le téléchargement APK,
+# les textes légaux et quelques assets ; tout le reste répond 404.
+mikrolan.net {
+	root * /var/www/mikrolan-landing
+	encode gzip
+
+	@apk path /apk
+	@dl path /download/*
+	@assets path /demo.mp4 /poster.jpg /css/* /img/*
+	@page path /
+	@start path /start
+
+	handle @apk {
+		rewrite * /api/download/apk
+		reverse_proxy 127.0.0.1:3002
 	}
-	reverse_proxy 127.0.0.1:3002 {
-		# Pas de buffering : le tunnel est bidirectionnel et longue durée.
-		flush_interval -1
+	handle @dl {
+		rewrite * /api{uri}
+		reverse_proxy 127.0.0.1:3002
+	}
+	handle @assets {
+		file_server
+	}
+	handle @page {
+		rewrite * /index.html
+		file_server
+	}
+	handle @start {
+		rewrite * /start.html
+		file_server
+	}
+	handle {
+		respond "Not found" 404
 	}
 }
 
-# Portail public de vente de tickets (PORTAL_BASE_URL) : page d'achat du client
-# final et retrait de la page de connexion par les routeurs. Seuls ces chemins
-# sont relayés, sous le préfixe /api de l'API ; le reste de l'API n'est pas
+# Console web Next.js (mikrolan-web.service, PORT=3100). Build/déploiement hors
+# de ce repo ; voir docs/runbooks/deploy-web.md.
+console.mikrolan.net {
+	reverse_proxy 127.0.0.1:3100
+}
+
+# Tunnel d'accès distant WSS 443 (WiFi filtrant) : le téléphone ne voit que du
+# 443. Caddy termine le TLS et relaie l'Upgrade WebSocket vers l'API NestJS
+# (gateway `ws` sur /remote-tunnel).
+# Variante repo non active : reverse_proxy { flush_interval -1 }
+vpn.mikrolan.net {
+	reverse_proxy 127.0.0.1:3002
+}
+
+# Portail public de vente de tickets (bêta, PORTAL_BASE_URL). Seuls /p/* /o/*
+# /public/* sont relayés vers l'API (préfixe /api) ; le reste de l'API n'est pas
 # exposé sur cet hôte (les webhooks Jeko arrivent sur api.mikrolan.net).
 pay.mikrolan.net {
-	tls {
-		dns route53
-	}
 	@portal path /p/* /o/* /public/*
 	handle @portal {
 		rewrite * /api{uri}

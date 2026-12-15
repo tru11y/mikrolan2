@@ -60,8 +60,8 @@ Prérequis : le déploiement par artefact de l'API est déjà actif (`DEPLOY_MOD
    curl -fsS http://127.0.0.1:3100/ >/dev/null && echo "console OK"
    ```
 3. **DNS** : vérifier que `console.mikrolan.net` résout vers l'IP du VPS (voir ci-dessus).
-4. **Caddy** : insérer le bloc de `backend/deploy/caddy/console.caddy` dans
-   `/opt/mikrolan-nest/Caddyfile` (à côté du bloc `api.mikrolan.net`), puis :
+4. **Caddy** : le bloc `console.mikrolan.net` est déjà en prod ; référence versionnée dans `backend/deploy/Caddyfile`. En cas de réinstallation, reporter ce bloc dans
+   `/etc/caddy/Caddyfile` (à côté du bloc `api.mikrolan.net`), puis :
    ```bash
    sudo systemctl reload caddy
    ```
