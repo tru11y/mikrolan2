@@ -248,6 +248,8 @@ model Tenant {
   ticketVerifierAssignments TicketVerifierAssignment[]
   routerLinks               RouterLink[]
   routerLinkMembers         RouterLinkMember[]
+  merchantAccount           MerchantAccount?
+  ticketOrders              TicketOrder[]
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
   deletedAt                 DateTime?
@@ -392,6 +394,12 @@ model Router {
   syncFailCount             Int                        @default(0)
   ticketTemplate            Json? // options d'affichage du reçu ticket (voir ticket-template.schemas.ts)
   pushNotifications         Boolean                    @default(true) // notifs push OS pour ce routeur
+  // Jeton public du portail de vente en ligne (null = portail fermé). Imprévisible :
+  // c'est l'URL collée sur la page de login du hotspot.
+  portalToken               String?                    @unique
+  // Page de connexion mikrolan en service sur le hotspot (null = page d'origine du routeur).
+  // Garde le dossier d'avant pour y revenir (voir hotspot/login-page.service.ts).
+  loginPage                 Json?
   remotePeer                RemotePeer?
   telemetry                 RouterTelemetry[]
   plans                     Plan[]
@@ -400,6 +408,7 @@ model Router {
   sessions                  Session[]
   ticketVerifierAssignments TicketVerifierAssignment[]
   linkMemberships           RouterLinkMember[]
+  ticketOrders              TicketOrder[]
   createdAt                 DateTime                   @default(now())
   updatedAt                 DateTime                   @updatedAt
   deletedAt                 DateTime?
@@ -699,6 +708,8 @@ model SubscriptionTier {
   prioritySupport     Boolean        @default(false)
   // Option payante : mutualiser 2+ routeurs sur un seul hotspot (quota partagé RADIUS).
   routerLinking       Boolean        @default(false)
+  // Option payante : vendre des tickets en ligne (Mobile Money) sur le compte marchand du tenant.
+  onlineTicketSales   Boolean        @default(false)
   badge               String?
   tagline             String?
   features            Json // [{ label: string, included: boolean }]
@@ -710,6 +721,79 @@ model SubscriptionTier {
   updatedAt           DateTime       @updatedAt
 
   @@index([active, displayOrder])
+}
+
+// ─── COMPTE MARCHAND (vente de tickets en ligne, 1 par tenant) ───
+//
+// Le tenant encaisse sur SON compte Mobile Money : MikroLan ne voit jamais
+// transiter l'argent et ne prélève aucune commission. On ne garde ici que de
+// quoi créer un paiement et vérifier le webhook pour son compte.
+enum MerchantProvider {
+  JEKO
+}
+
+model MerchantAccount {
+  id            String           @id @default(uuid())
+  tenantId      String           @unique
+  tenant        Tenant           @relation(fields: [tenantId], references: [id])
+  provider      MerchantProvider
+  // Magasin dédié chez le fournisseur : un seul webhook par magasin.
+  storeId       String
+  // AES-256-GCM de {apiKeyId, apiKey, webhookSecret}. Jamais renvoyé, jamais loggé.
+  credEncrypted String
+  // Segment d'URL du webhook entrant : identifie le tenant avant toute vérification de signature.
+  webhookToken  String           @unique
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+}
+
+// ─── COMMANDE DE TICKET (achat en ligne par le client final) ───
+//
+// PENDING → PAID (webhook vérifié) → FULFILLED (ticket créé). FAILED/EXPIRED
+// sont terminaux. L'id sert de référence unique chez le fournisseur.
+enum TicketOrderStatus {
+  PENDING
+  PAID
+  FULFILLED
+  FAILED
+  EXPIRED
+}
+
+model TicketOrder {
+  id                String            @id @default(uuid())
+  tenantId          String
+  tenant            Tenant            @relation(fields: [tenantId], references: [id])
+  routerId          String
+  router            Router            @relation(fields: [routerId], references: [id])
+  planId            String
+  plan              Plan              @relation(fields: [planId], references: [id])
+  // Prix figé à la commande : un changement de tarif ne touche pas un paiement en cours.
+  amountXof         Int
+  paymentMethod     String
+  // Seul secret détenu par l'acheteur : donne accès au statut puis au code du ticket.
+  publicToken       String            @unique
+  idempotencyKey    String
+  providerPaymentId String?           @unique
+  paymentUrl        String?
+  status            TicketOrderStatus @default(PENDING)
+  // Unique : une commande ne peut jamais produire deux tickets.
+  voucherId         String?           @unique
+  expiresAt         DateTime
+  paidAt            DateTime?
+  fulfilledAt       DateTime?
+  // Dernière interrogation du prestataire : sert à répartir le suivi entre commandes.
+  lastCheckedAt     DateTime?
+  // Livraison du ticket : nombre d'essais échoués et date du prochain essai autorisé.
+  fulfillAttempts   Int               @default(0)
+  nextFulfillAt     DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@unique([routerId, idempotencyKey])
+  @@index([tenantId, status, createdAt])
+  @@index([routerId])
+  @@index([planId])
+  @@index([status, expiresAt])
 }
 
 // ─── SUBSCRIPTION (1 par tenant) ─────────────────────────
@@ -871,8 +955,11 @@ model Plan {
   codeFormat      PlanCodeFormat @default(ALPHANUMERIC)
   status          PlanStatus     @default(ACTIVE)
   displayOrder    Int            @default(0)
+  // Proposé à l'achat sur le portail public, au prix priceXof. Opt-in par forfait.
+  publicSaleEnabled Boolean      @default(false)
   voucherBatches  VoucherBatch[]
   vouchers        Voucher[]
+  ticketOrders    TicketOrder[]
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
   deletedAt       DateTime?

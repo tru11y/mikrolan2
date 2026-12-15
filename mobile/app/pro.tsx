@@ -1,6 +1,9 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { useMemo, useState } from 'react';
-import { ScrollView, View, Text } from 'react-native';
+import { Platform, ScrollView, View, Text } from 'react-native';
+import { canPurchaseInApp } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
+import { SubscriptionStatus } from '@/src/components/SubscriptionStatus';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { router as navRouter } from 'expo-router';
@@ -278,6 +281,10 @@ function TierCard({
 }
 
 export default function ProScreen() {
+  return canPurchaseInApp(Platform.OS, DISTRIBUTION) ? <ProPurchaseScreen /> : <SubscriptionStatus />;
+}
+
+function ProPurchaseScreen() {
   const theme = useTheme();
   const { t } = useTranslation();
   const navHeight = useBottomNavHeight();
