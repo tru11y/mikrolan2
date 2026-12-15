@@ -132,6 +132,12 @@ export default function AddRouterScreen() {
 
   const portNum = Number.parseInt(port, 10) || 8728;
 
+  // Modifier l'adresse ou les identifiants invalide le test précédent : sinon l'étape 2
+  // resterait cochée « validée » avec des identifiants jamais testés.
+  function resetTest() {
+    setTest((prev) => (prev.kind === 'idle' ? prev : { kind: 'idle' }));
+  }
+
   async function runScan() {
     setError(null);
     setScan({ kind: 'scanning', done: 0, total: 255 });
@@ -245,7 +251,10 @@ export default function AddRouterScreen() {
                     label={t('addRouter.address')}
                     placeholder="192.168.88.1"
                     value={address}
-                    onChangeText={setAddress}
+                    onChangeText={(v) => {
+                      setAddress(v);
+                      resetTest();
+                    }}
                     autoCapitalize="none"
                     keyboardType="numbers-and-punctuation"
                   />
@@ -255,7 +264,10 @@ export default function AddRouterScreen() {
                     label={t('addRouter.port')}
                     placeholder="8728"
                     value={port}
-                    onChangeValue={setPort}
+                    onChangeValue={(v) => {
+                      setPort(v);
+                      resetTest();
+                    }}
                     min={1}
                     max={65535}
                   />
@@ -303,6 +315,7 @@ export default function AddRouterScreen() {
                       onPress={() => {
                         setAddress(h);
                         setScan({ kind: 'idle' });
+                        resetTest();
                       }}
                     >
                       <Row
@@ -347,19 +360,25 @@ export default function AddRouterScreen() {
             <Step
               index={2}
               title={t('addRouter.stepConnect')}
-              hint={t('addRouter.stepConnectHint')}
+              hint={t(hasRemote ? 'addRouter.stepConnectHintRemote' : 'addRouter.stepConnectHint')}
               done={test.kind === 'ok'}
             >
               <Field
                 label={t('addRouter.routerosUser')}
                 value={username}
-                onChangeText={setUsername}
+                onChangeText={(v) => {
+                  setUsername(v);
+                  resetTest();
+                }}
                 autoCapitalize="none"
               />
               <Field
                 label={t('addRouter.routerosPassword')}
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={(v) => {
+                  setPassword(v);
+                  resetTest();
+                }}
                 secureTextEntry
               />
               <Button

@@ -893,6 +893,7 @@
     "stepFind": "Find the router",
     "stepConnect": "Connect to the router",
     "stepConnectHint": "RouterOS admin credentials. They stay on your phone.",
+    "stepConnectHintRemote": "RouterOS admin credentials. Encrypted and kept on our servers for remote access.",
     "stepName": "Name and save"
   },
   "sessions": {

@@ -893,6 +893,7 @@
     "stepFind": "Trouver le routeur",
     "stepConnect": "Se connecter au routeur",
     "stepConnectHint": "Identifiants administrateur RouterOS. Ils restent sur votre téléphone.",
+    "stepConnectHintRemote": "Identifiants administrateur RouterOS. Chiffrés et conservés sur nos serveurs pour l’accès à distance.",
     "stepName": "Nommer et enregistrer"
   },
   "sessions": {
