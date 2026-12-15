@@ -25,6 +25,7 @@ import { HotspotModule } from './modules/hotspot/hotspot.module';
 import { VouchersModule } from './modules/vouchers/vouchers.module';
 import { TicketVerificationModule } from './modules/ticket-verification/ticket-verification.module';
 import { TicketVerifiersModule } from './modules/ticket-verifiers/ticket-verifiers.module';
+import { VendorCashModule } from './modules/vendor-cash/vendor-cash.module';
 import { SessionsModule } from './modules/sessions/sessions.module';
 import { MetricsModule } from './modules/metrics/metrics.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -80,6 +81,7 @@ import { AlertingModule } from './modules/alerting/alerting.module';
     VouchersModule,
     TicketVerificationModule,
     TicketVerifiersModule,
+    VendorCashModule,
     SessionsModule,
     RouterGatewayModule,
     MetricsModule,
