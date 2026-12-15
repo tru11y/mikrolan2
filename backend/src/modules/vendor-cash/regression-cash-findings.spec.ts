@@ -37,3 +37,68 @@ describe('rapprochement de caisse — défauts corrigés', () => {
     });
   });
 });
+
+/**
+ * `summary` lit désormais en lot. Ce test garde la propriété qui compte :
+ * un écran ouvert en routine ne doit pas lancer une rafale de requêtes
+ * proportionnelle au nombre de vendeurs.
+ */
+describe('synthèse de caisse — lecture en lot', () => {
+  it('ne fait pas dépendre le nombre de requêtes du nombre de vendeurs', async () => {
+    const { VendorCashService } = await import('./vendor-cash.service');
+    const { UserRole, UserStatus } = await import('@prisma/client');
+
+    const vendors = Array.from({ length: 12 }, (_, i) => ({
+      id: `V-${i}`,
+      name: `Vendeur ${i}`,
+      email: `v${i}@example.com`,
+      status: UserStatus.ACTIVE,
+      verifierAssignment: { routerId: 'R-1' },
+    }));
+
+    const calls = { handoutFindMany: 0, remittanceFindMany: 0, voucherFindMany: 0, groupBy: 0 };
+    const db = {
+      user: { findMany: jest.fn().mockResolvedValue(vendors) },
+      vendorTicketHandout: {
+        findMany: jest.fn(async () => {
+          calls.handoutFindMany += 1;
+          return [];
+        }),
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+      cashRemittance: {
+        findMany: jest.fn(async () => {
+          calls.remittanceFindMany += 1;
+          return [];
+        }),
+      },
+      voucher: {
+        findMany: jest.fn(async () => {
+          calls.voucherFindMany += 1;
+          return [];
+        }),
+        groupBy: jest.fn(async () => {
+          calls.groupBy += 1;
+          return [];
+        }),
+      },
+    };
+    const eventLog = { success: jest.fn(), failure: jest.fn() };
+    const service = new VendorCashService(
+      db as never,
+      eventLog as never,
+    );
+
+    const result = await service.summary({
+      tenantId: 'T-1',
+      userId: 'U-1',
+      role: UserRole.OWNER,
+    });
+
+    expect(result.vendors).toHaveLength(12);
+    // Une lecture des confiages pour la synthèse, une pour le stock non confié.
+    expect(calls.handoutFindMany).toBeLessThanOrEqual(2);
+    expect(calls.remittanceFindMany).toBe(1);
+    expect(calls.groupBy).toBeLessThanOrEqual(1);
+  });
+});
