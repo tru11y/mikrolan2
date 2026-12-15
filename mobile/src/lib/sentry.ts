@@ -1,7 +1,11 @@
 import * as Sentry from '@sentry/react-native';
+import * as Application from 'expo-application';
 import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 import { applySentry } from './sentryConfig';
 import { scrubBreadcrumb, scrubEvent, shouldDropBreadcrumb } from './sentryScrub';
+
+const isIos = Platform.OS === 'ios';
 
 // DSN injecté au build (EXPO_PUBLIC_SENTRY_DSN), jamais versionné. Absent : Sentry reste inactif.
 applySentry(
@@ -20,9 +24,12 @@ applySentry(
     dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
     env: process.env.EXPO_PUBLIC_SENTRY_ENV,
     isDev: __DEV__,
-    packageName: Constants.expoConfig?.android?.package,
+    packageName: isIos ? Constants.expoConfig?.ios?.bundleIdentifier : Constants.expoConfig?.android?.package,
     version: Constants.expoConfig?.version,
-    versionCode: Constants.expoConfig?.android?.versionCode,
+    // iOS : le buildNumber réellement embarqué fait foi, app.json n'est qu'un repli.
+    versionCode: isIos
+      ? (Application.nativeBuildVersion ?? Constants.expoConfig?.ios?.buildNumber)
+      : Constants.expoConfig?.android?.versionCode,
   },
 );
 
