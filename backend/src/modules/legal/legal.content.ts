@@ -167,7 +167,7 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
 export const REMOTE_ACCESS_HTML = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Autorisation d'accès distant — MikroLan</title>${STYLE}</head><body>
 <h1>Autorisation d'accès distant aux routeurs</h1>
-<p class="meta">Version du 15 décembre 2026 — Annexe aux Conditions Générales</p>
+<p class="meta">Version du 18 octobre 2026 — Annexe aux Conditions Générales</p>
 
 <h2>1. Autorisation expresse</h2>
 <p>Le Client autorise expressément, de manière préalable, éclairée et révocable, l'Éditeur de MikroLan à accéder à distance aux routeurs MikroTik qu'il enregistre dans le service, aux seules fins et dans les limites décrites ci-dessous. Hors de ce cadre, tout accès est interdit.</p>
@@ -181,7 +181,6 @@ export const REMOTE_ACCESS_HTML = `<!DOCTYPE html>
   <li>Réaliser des opérations de diagnostic et de support à la demande du Client.</li>
   <li>Assurer la sécurité et l'intégrité du service.</li>
 </ul>
-<p>L'accès distant a pour seul objet le diagnostic et l'administration technique du routeur, dans la limite des opérations énumérées ci-dessus. L'Éditeur ne consulte ni n'enregistre le trafic des utilisateurs finaux.</p>
 
 <h2>3. Limites</h2>
 <p>L'Éditeur s'interdit de modifier la configuration du routeur en dehors des finalités ci-dessus ou de la demande du Client, de capturer ou d'enregistrer le contenu des communications des utilisateurs finaux, de consulter des données sans lien avec le service, et de communiquer les identifiants à des tiers (hors sous-traitants soumis aux mêmes garanties).</p>
