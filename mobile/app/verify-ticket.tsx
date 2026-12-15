@@ -2,38 +2,41 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { api, type VoucherVerificationResult } from '@/src/lib/api';
 import { reportSilent } from '@/src/lib/report';
 import { describeError } from '@/src/lib/errors';
-import { fmtDateFull, formatNumber } from '@/src/lib/format';
-import { effectiveState, fmtDayTime, fmtPlanDuration, fmtRemaining, remainingMs, verdictSpec, type VerdictSpec } from '@/src/lib/ticketVerification';
+import { fmtDateFull } from '@/src/lib/format';
 import {
+  effectiveState,
+  fmtDayTime,
+  fmtRemaining,
+  remainingMs,
+  verdictSpec,
+  type VerdictSpec,
+} from '@/src/lib/ticketVerification';
+import { hasValidityWindow, ticketMetaLine } from '@/src/lib/ticketPresentation';
+import {
+  Badge,
+  Banner,
   Button,
   Card,
+  IconChip,
   Label,
-  Mono,
   radius,
   Row,
   space,
-  Subtitle,
-  Title,
   type,
   weight,
   withAlpha,
-  type IoniconName,
 } from '@/src/components/ui';
+import { CopyLine } from '@/src/components/tickets/CopyLine';
+import { DetailLine, DetailSection } from '@/src/components/tickets/TicketDetails';
 import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
 
 type Verdict = VerdictSpec & { result: VoucherVerificationResult; titleText: string; detailText: string };
-
-/** JJ/MM/AAAA HH:MM:SS, format des dates de session de cet écran. */
-function fmtDate(iso: string): string {
-  return fmtDateFull(iso);
-}
 
 function fmtBytes(raw: string): string {
   const n = Number(raw);
@@ -41,32 +44,6 @@ function fmtBytes(raw: string): string {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} Ko`;
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} Mo`;
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} Go`;
-}
-
-// Masque l'adresse MAC : on garde juste le dernier octet pour confirmer
-// l'appareil sans exposer l'identifiant matériel complet au vérificateur.
-function maskMac(mac: string): string {
-  const parts = mac.split(':');
-  if (parts.length < 2) return '••';
-  return parts.map((p, i) => (i === parts.length - 1 ? p : '••')).join(':');
-}
-
-function InfoRow({ label, value, color }: { label: string; value: string; color?: string }) {
-  const theme = useTheme();
-  return (
-    <Row>
-      <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{label}</Text>
-      <Text
-        style={{
-          color: color ?? theme.text,
-          fontSize: type.caption,
-          fontWeight: color ? weight.bold : weight.regular,
-        }}
-      >
-        {value}
-      </Text>
-    </Row>
-  );
 }
 
 export default function VerifyTicketScreen() {
@@ -82,6 +59,8 @@ export default function VerifyTicketScreen() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [openDetails, setOpenDetails] = useState(false);
+  const [openSession, setOpenSession] = useState(false);
 
   async function verify() {
     const wanted = code.trim();
@@ -89,13 +68,20 @@ export default function VerifyTicketScreen() {
     setBusy(true);
     setError(null);
     setVerdict(null);
+    setOpenDetails(false);
+    setOpenSession(false);
     try {
       const result = await api.vouchers.verify(wanted, undefined, routerId);
       const spec = verdictSpec(result.state);
       const serverMs = Date.parse(result.serverNow);
       setClockOffsetMs(Number.isNaN(serverMs) ? 0 : serverMs - Date.now());
       setNowMs(Date.now());
-      setVerdict({ ...spec, titleText: t(`verifyTicket.${spec.title}`), detailText: t(`verifyTicket.${spec.detail}`), result });
+      setVerdict({
+        ...spec,
+        titleText: t(`verifyTicket.${spec.title}`),
+        detailText: t(`verifyTicket.${spec.detail}`),
+        result,
+      });
     } catch (e) {
       const described = describeError(e);
       if (described.status === 401 || described.status === 404) {
@@ -129,14 +115,28 @@ export default function VerifyTicketScreen() {
     invalid: theme.danger,
   };
   const r = verdict?.result;
-  const remaining = r ? remainingMs({ expiresAt: r.expiresAt, durationSeconds: r.durationSeconds, nowMs, clockOffsetMs }) : 0;
+  const remaining = r
+    ? remainingMs({ expiresAt: r.expiresAt, durationSeconds: r.durationSeconds, nowMs, clockOffsetMs })
+    : 0;
   const eff = r ? effectiveState(r.state, r.usedAt, remaining) : null;
   const shown: Verdict | null =
     verdict && r && eff && eff !== r.state
-      ? { ...verdictSpec(eff), result: r, titleText: t(`verifyTicket.${verdictSpec(eff).title}`), detailText: t(`verifyTicket.${verdictSpec(eff).detail}`) }
+      ? {
+          ...verdictSpec(eff),
+          result: r,
+          titleText: t(`verifyTicket.${verdictSpec(eff).title}`),
+          detailText: t(`verifyTicket.${verdictSpec(eff).detail}`),
+        }
       : verdict;
   const accent = shown ? toneColor[shown.tone] : theme.primary;
   const s = r?.session;
+  const expired = remaining <= 0 && Boolean(r?.expiresAt);
+  const sessionStatusLabel =
+    s?.status === 'ACTIVE'
+      ? t('verifyTicket.statusActive')
+      : s?.status === 'TERMINATED'
+        ? t('verifyTicket.statusTerminated')
+        : t('verifyTicket.statusExpired');
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -147,191 +147,169 @@ export default function VerifyTicketScreen() {
           padding: space.lg,
           paddingBottom: navHeight,
         }}
+        keyboardShouldPersistTaps="handled"
       >
-        <View>
-          <Title>{t('verifyTicket.title')}</Title>
-          <Subtitle>{t('verifyTicket.subtitle')}</Subtitle>
-        </View>
-
         <Card style={{ gap: space.md }}>
           <Label>{t('verifyTicket.codeLabel')}</Label>
-          <Row style={{ gap: space.sm, alignItems: 'stretch' }}>
-            <View
-              style={{
-                flex: 1,
-                backgroundColor: theme.surfaceAlt,
-                borderRadius: radius.md,
-                paddingHorizontal: space.md,
-                justifyContent: 'center',
+          <View
+            style={{
+              backgroundColor: theme.surfaceAlt,
+              borderRadius: radius.md,
+              paddingHorizontal: space.md,
+              justifyContent: 'center',
+              minHeight: 48,
+            }}
+          >
+            <TextInput
+              value={code}
+              onChangeText={(v) => {
+                setCode(v.replace(/\s/g, ''));
+                setVerdict(null);
               }}
-            >
-              <TextInput
-                value={code}
-                onChangeText={(v) => {
-                  setCode(v.replace(/\s/g, ''));
-                  setVerdict(null);
-                }}
-                onSubmitEditing={verify}
-                returnKeyType="search"
-                autoCapitalize="characters"
-                autoCorrect={false}
-                placeholder={t('verifyTicket.codePlaceholder')}
-                placeholderTextColor={theme.textMuted}
-                accessibilityLabel={t('verifyTicket.codeInputA11y')}
-                style={{
-                  color: theme.text,
-                  fontFamily: theme.mono,
-                  fontSize: type.bodyLg,
-                  paddingVertical: space.md,
-                  letterSpacing: 1,
-                }}
-              />
-            </View>
-          </Row>
-          <Button
-            title={t('verifyTicket.verify')}
-            onPress={verify}
-            loading={busy}
-            disabled={!code.trim()}
-          />
+              onSubmitEditing={verify}
+              returnKeyType="search"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              placeholder={t('verifyTicket.codePlaceholder')}
+              placeholderTextColor={theme.textMuted}
+              accessibilityLabel={t('verifyTicket.codeInputA11y')}
+              style={{
+                color: theme.text,
+                fontFamily: theme.mono,
+                fontSize: type.bodyLg,
+                paddingVertical: space.md,
+                letterSpacing: 1,
+              }}
+            />
+          </View>
+          <Button title={t('verifyTicket.verify')} onPress={verify} loading={busy} disabled={!code.trim()} />
+          {shown ? null : (
+            <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('verifyTicket.subtitle')}</Text>
+          )}
         </Card>
 
-        {error ? (
-          <Card style={{ borderColor: withAlpha(theme.danger, 0.4) }}>
-            <Row style={{ gap: space.sm, justifyContent: 'flex-start' }}>
-              <Ionicons name="cloud-offline-outline" size={20} color={theme.danger} />
-              <Text style={{ color: theme.text, flex: 1, fontSize: type.body }}>
-                {error}
-              </Text>
-            </Row>
-          </Card>
-        ) : null}
+        {error ? <Banner tone="danger">{error}</Banner> : null}
 
         {shown ? (
-          <Card style={{ gap: space.md, borderColor: withAlpha(accent, 0.5) }}>
+          <Card style={{ gap: space.md, borderWidth: 1, borderColor: withAlpha(accent, 0.5) }}>
+            {/* Le verdict d'abord : c'est la seule chose qu'un vendeur doit lire pour décider. */}
             <Row style={{ gap: space.md, justifyContent: 'flex-start' }}>
+              <IconChip name={shown.icon} color={accent} size="lg" outlined />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={{ color: accent, fontSize: type.h2, fontWeight: weight.bold }}>{shown.titleText}</Text>
+                <Text style={{ color: theme.textMuted, fontSize: type.caption, marginTop: 2 }}>{shown.detailText}</Text>
+              </View>
+            </Row>
+
+            {r && eff && hasValidityWindow(eff) ? (
               <View
                 style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: radius.lg,
-                  backgroundColor: withAlpha(accent, 0.13),
-                  alignItems: 'center',
-                  justifyContent: 'center',
+                  borderRadius: radius.md,
+                  backgroundColor: withAlpha(accent, 0.08),
+                  padding: space.md,
+                  gap: 2,
                 }}
               >
-                <Ionicons name={shown.icon} size={26} color={accent} />
-              </View>
-              <View style={{ flex: 1 }}>
+                <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                  {r.usedAt ? t('verifyTicket.remaining') : t('verifyTicket.totalDuration')}
+                </Text>
                 <Text
                   style={{
-                    color: accent,
-                    fontSize: type.bodyLg,
+                    color: expired ? theme.danger : accent,
+                    fontSize: type.h1,
                     fontWeight: weight.bold,
                   }}
                 >
-                  {shown.titleText}
+                  {fmtRemaining(remaining, t('verifyTicket.expiredShort'))}
                 </Text>
-                <Text
-                  style={{
-                    color: theme.textMuted,
-                    fontSize: type.caption,
-                    marginTop: 2,
-                  }}
-                >
-                  {shown.detailText}
+                <Text style={{ color: theme.textMuted, fontSize: type.micro }}>
+                  {r.usedAt && r.expiresAt
+                    ? `${t('verifyTicket.expiresAt')} · ${fmtDayTime(r.expiresAt) ?? '—'}`
+                    : t('verifyTicket.afterFirstConnection')}
                 </Text>
               </View>
-            </Row>
+            ) : null}
 
             {r ? (
-              <View
-                style={{
-                  gap: space.sm,
-                  paddingTop: space.md,
-                  borderTopWidth: 1,
-                  borderTopColor: theme.border,
-                }}
-              >
-                <InfoRow label={t('verifyTicket.code')} value={r.code} />
-                {r.routerName ? <InfoRow label={t('verifyTicket.router')} value={r.routerName} /> : null}
-                <InfoRow
+              <>
+                <CopyLine
+                  label={t('verifyTicket.code')}
+                  value={r.code}
+                  accessibilityLabel={t('verifyTicket.copyValue', { label: t('verifyTicket.code') })}
+                  strong
+                />
+                <DetailLine
                   label={t('verifyTicket.plan')}
-                  value={`${r.planName} · ${fmtPlanDuration(r.durationMinutes)} · ${formatNumber(r.priceXof, i18n.language)} FCFA`}
+                  value={ticketMetaLine(
+                    { name: r.planName, durationMinutes: r.durationMinutes, priceXof: r.priceXof },
+                    i18n.language,
+                  )}
                 />
-                {fmtDayTime(r.createdAt) ? <InfoRow label={t('verifyTicket.createdAt')} value={fmtDayTime(r.createdAt) as string} /> : null}
-                <InfoRow
-                  label={t('verifyTicket.firstConnection')}
-                  value={fmtDayTime(r.usedAt) ?? t('verifyTicket.neverUsed')}
-                />
-                {eff !== 'REVOKED' && eff !== 'UNAVAILABLE' ? (
-                  <>
-                    <InfoRow
-                      label={t('verifyTicket.expiresAt')}
-                      value={r.expiresAt ? (fmtDayTime(r.expiresAt) ?? '—') : t('verifyTicket.afterFirstConnection')}
+
+                <DetailSection
+                  title={t('verifyTicket.details')}
+                  hint={t('verifyTicket.toggleHint')}
+                  open={openDetails}
+                  onToggle={() => setOpenDetails((v) => !v)}
+                >
+                  {r.routerName ? <DetailLine label={t('verifyTicket.router')} value={r.routerName} /> : null}
+                  {fmtDayTime(r.createdAt) ? (
+                    <DetailLine label={t('verifyTicket.createdAt')} value={fmtDayTime(r.createdAt) as string} />
+                  ) : null}
+                  <DetailLine
+                    label={t('verifyTicket.firstConnection')}
+                    value={fmtDayTime(r.usedAt) ?? t('verifyTicket.neverUsed')}
+                  />
+                  <Row style={{ gap: space.md, minHeight: 24 }}>
+                    <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                      {t('verifyTicket.provisioning')}
+                    </Text>
+                    <Badge
+                      label={r.provisioned ? t('verifyTicket.provisioned') : t('verifyTicket.notProvisioned')}
+                      tone={r.provisioned ? 'success' : 'warning'}
                     />
-                    <InfoRow
-                      label={t('verifyTicket.remaining')}
-                      value={fmtRemaining(remaining, t('verifyTicket.expiredShort'))}
-                      color={remaining <= 0 && r.expiresAt ? theme.danger : undefined}
+                  </Row>
+                  {r.source === 'LEGACY' ? (
+                    <DetailLine
+                      label={t('verifyTicket.source')}
+                      value={t('verifyTicket.sourceLegacy')}
+                      color={theme.warning}
                     />
-                  </>
-                ) : null}
-                <InfoRow label={t('verifyTicket.state')} value={t(`verifyTicket.${shown.title}`)} />
-                <InfoRow
-                  label={t('verifyTicket.provisioning')}
-                  value={r.provisioned ? t('verifyTicket.provisioned') : t('verifyTicket.notProvisioned')}
-                  color={r.provisioned ? theme.success : theme.warning}
-                />
-                {r.source === 'LEGACY' ? (
-                  <InfoRow label={t('verifyTicket.source')} value={t('verifyTicket.sourceLegacy')} color={theme.warning} />
-                ) : null}
-              </View>
+                  ) : null}
+                </DetailSection>
+              </>
             ) : null}
 
             {s ? (
-              <View
-                style={{
-                  gap: space.sm,
-                  paddingTop: space.md,
-                  borderTopWidth: 1,
-                  borderTopColor: theme.border,
-                }}
+              <DetailSection
+                title={t('verifyTicket.session')}
+                hint={t('verifyTicket.toggleHint')}
+                open={openSession}
+                onToggle={() => setOpenSession((v) => !v)}
               >
-                <Text
-                  style={{
-                    color: theme.text,
-                    fontSize: type.caption,
-                    fontWeight: weight.bold,
-                    marginBottom: 2,
-                  }}
-                >
-                  {t('verifyTicket.session')}
-                </Text>
-                <InfoRow
+                <DetailLine
                   label={t('verifyTicket.state')}
-                  value={
-                    s.status === 'ACTIVE'
-                      ? t('verifyTicket.statusActive')
-                      : s.status === 'TERMINATED'
-                        ? t('verifyTicket.statusTerminated')
-                        : t('verifyTicket.statusExpired')
-                  }
+                  value={sessionStatusLabel}
                   color={s.status === 'ACTIVE' ? theme.success : theme.textMuted}
                 />
-                <InfoRow label={t('verifyTicket.start')} value={fmtDate(s.startedAt)} />
+                <DetailLine label={t('verifyTicket.start')} value={fmtDateFull(s.startedAt)} />
                 {s.terminatedAt ? (
-                  <InfoRow label={t('verifyTicket.end')} value={fmtDate(s.terminatedAt)} />
+                  <DetailLine label={t('verifyTicket.end')} value={fmtDateFull(s.terminatedAt)} />
                 ) : null}
                 {s.lastSeenAt ? (
-                  <InfoRow label={t('verifyTicket.lastActivity')} value={fmtDate(s.lastSeenAt)} />
+                  <DetailLine label={t('verifyTicket.lastActivity')} value={fmtDateFull(s.lastSeenAt)} />
                 ) : null}
-                <InfoRow label={t('verifyTicket.downloaded')} value={fmtBytes(s.bytesIn)} />
-                <InfoRow label={t('verifyTicket.uploaded')} value={fmtBytes(s.bytesOut)} />
-                {s.macAddress ? <InfoRow label={t('verifyTicket.mac')} value={maskMac(s.macAddress)} /> : null}
-              </View>
+                <DetailLine label={t('verifyTicket.downloaded')} value={fmtBytes(s.bytesIn)} />
+                <DetailLine label={t('verifyTicket.uploaded')} value={fmtBytes(s.bytesOut)} />
+                {s.macAddress ? (
+                  <CopyLine
+                    label={t('verifyTicket.mac')}
+                    value={s.macAddress}
+                    accessibilityLabel={t('verifyTicket.copyValue', { label: t('verifyTicket.mac') })}
+                  />
+                ) : null}
+              </DetailSection>
             ) : null}
-
           </Card>
         ) : null}
       </ScrollView>

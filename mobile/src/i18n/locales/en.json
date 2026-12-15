@@ -404,6 +404,14 @@
     "unblockMessage": "Only do this after checking in Files that the previous batch was either created or abandoned. Otherwise you may create the same batch twice.",
     "viewFiles": "View Files"
   },
+  "lotTickets": {
+    "count_one": "{{count}} ticket",
+    "count_other": "{{count}} tickets",
+    "rowHint": "Tap to copy the code and see the actions",
+    "codeLabel": "Code",
+    "copyCode": "Copy the ticket code",
+    "revokedNotice": "Cancelled ticket: it can no longer be shared or reprinted."
+  },
   "verifyTicket": {
     "title": "Verify a ticket",
     "subtitle": "Enter the code presented by the client to confirm it is authentic and still valid.",
@@ -457,12 +465,12 @@
       "REVOKED": "Revoked"
     },
     "states": {
-      "AVAILABLE": "🟢 Available",
-      "IN_USE": "🟢 In use",
-      "ENDED": "⚪ Finished",
-      "EXPIRED": "🔴 Expired",
-      "REVOKED": "🟠 Revoked",
-      "UNAVAILABLE": "⚠️ Ticket not available"
+      "AVAILABLE": "Valid ticket",
+      "IN_USE": "Ticket in use",
+      "ENDED": "Ticket finished",
+      "EXPIRED": "Ticket expired",
+      "REVOKED": "Ticket revoked",
+      "UNAVAILABLE": "Ticket not available"
     },
     "stateDetails": {
       "AVAILABLE": "Ticket registered on the router, never used.",
@@ -474,11 +482,14 @@
     },
     "neverUsed": "Never used",
     "provisioning": "Provisioning",
-    "provisioned": "✅ Registered on the router",
-    "notProvisioned": "⚠️ Not registered on the router",
+    "provisioned": "Registered",
+    "notProvisioned": "Not registered",
     "remaining": "Time left",
     "afterFirstConnection": "After first connection",
-    "expiredShort": "Expired"
+    "expiredShort": "Expired",
+    "details": "Ticket details",
+    "toggleHint": "Tap to show or hide",
+    "copyValue": "Copy {{label}}"
   },
   "rapport": {
     "lotSellable_one": "{{count}} left",
