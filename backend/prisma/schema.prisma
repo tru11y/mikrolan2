@@ -1388,10 +1388,14 @@ model CashRemittance {
   status         CashRemittanceStatus @default(RECORDED)
   recordedById   String
   recordedBy     User                 @relation("CashRemittanceRecorder", fields: [recordedById], references: [id])
+  /// Clé d'idempotence fournie par le client : une remise retapée après un
+  /// timeout réseau ne doit pas créer un second reçu sur la même période.
+  clientRequestId String?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
-  @@unique([tenantId, vendorId, routerId, periodEnd])
+  @@unique([tenantId, clientRequestId])
+  @@unique([tenantId, vendorId, periodEnd])
   @@index([tenantId])
   @@index([tenantId, vendorId, periodEnd])
   @@index([routerId])

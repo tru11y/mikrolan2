@@ -1872,9 +1872,9 @@
     "vendorTitle": "Seller cash",
     "remittanceTitle": "{{name}}'s handover",
     "handoutTitle": "Hand out tickets",
-    "expectedSince": "Expected since {{date}}",
-    "expected": "Tickets used",
-    "handedOverAmount": "Handed over",
+    "expectedSince": "Since {{date}}",
+    "expected": "Expected — current period",
+    "handedOverAmount": "Handed over — total",
     "gapCumulative": "Cumulative difference",
     "gapNone": "No difference",
     "stockRemaining": "{{count}} tickets still in the stack",
@@ -1958,6 +1958,7 @@
     "errNoVendorOnRouter": "No seller is assigned to this batch's router.",
     "errLoad": "Could not load cash data. Check your connection.",
     "errSave": "Saving failed. Try again.",
-    "errUncertain": "The operation may have been saved. Check the history before entering it again."
+    "errUncertain": "The operation may have been saved. Check the history before entering it again.",
+    "archivedVendor": "Archived account"
   }
 }
