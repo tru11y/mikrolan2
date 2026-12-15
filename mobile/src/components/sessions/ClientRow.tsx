@@ -1,16 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import type { LiveSession } from '@/src/lib/api';
 import { fmtDurationHMS, parseRouterOsUptime } from '@/src/lib/format';
+import { reportSilent } from '@/src/lib/report';
 import { Button, icon, Mono, Press, radius, Row, space, type, weight, withAlpha } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
 
-function fmtBytes(v: string | number): string {
-  const n = typeof v === 'number' ? v : Number(v);
-  const bytes = Number.isFinite(n) ? n : 0;
+function fmtBytes(v: number): string {
+  const bytes = Number.isFinite(v) ? v : 0;
   if (bytes < 1024) return `${bytes} o`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} Ko`;
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} Mo`;
@@ -24,11 +24,20 @@ function CopyLine({ label, value }: { label: string; value: string }) {
   const theme = useTheme();
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
 
   async function copy() {
-    await Clipboard.setStringAsync(value);
+    try {
+      await Clipboard.setStringAsync(value);
+    } catch (err) {
+      reportSilent('sessions.copy', err, { label });
+      return;
+    }
     setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1500);
   }
 
   return (

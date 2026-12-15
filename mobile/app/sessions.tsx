@@ -129,6 +129,12 @@ export default function SessionsScreen() {
     })();
   }, [routerId, localCredsPresentQuery.isSuccess, localCredsPresentQuery.data, qc]);
 
+  // Le champ de recherche disparaît sous le seuil : sans ça, un filtre saisi
+  // plus tôt continuerait de vider la liste sans moyen de l'effacer.
+  useEffect(() => {
+    if (sessions.length <= SEARCH_FROM && search) setSearch('');
+  }, [sessions.length, search]);
+
   async function terminate(mikrotikId: string) {
     setError(null);
     setTerminating(true);
