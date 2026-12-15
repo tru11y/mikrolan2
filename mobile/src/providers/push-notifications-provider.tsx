@@ -8,6 +8,7 @@ import {
   PropsWithChildren,
 } from 'react';
 import { Platform } from 'react-native';
+import { canPurchaseInApp } from '@/src/lib/platformPolicy';
 import { router } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
@@ -25,7 +26,7 @@ export type PushStatus =
   | 'registered'
   | 'unsupported' // simulateur / pas d'appareil physique
   | 'permission_denied'
-  | 'missing_config' // extra.eas.projectId absent — build EAS non configuré
+  | 'missing_config' // extra.eas.projectId absent (identifiant du projet Expo, requis par Expo Push Service)
   | 'failed';
 
 const PushStatusContext = createContext<PushStatus>('idle');
@@ -94,7 +95,8 @@ function routeForNotification(data: Record<string, unknown> | undefined): string
   // période connue sont acceptées, la route elle-même n'est jamais lue dans le payload.
   if (type === 'SUBSCRIPTION_RENEWAL' && typeof data.tierKey === 'string' && /^[a-z0-9_-]{1,40}$/.test(data.tierKey)) {
     const period = data.billingPeriod === 'ANNUAL' ? 'ANNUAL' : 'MONTHLY';
-    return `/payment-saspay?tierKey=${data.tierKey}&billingPeriod=${period}`;
+    if (!canPurchaseInApp(Platform.OS)) return '/pro';
+    return`/payment-saspay?tierKey=${data.tierKey}&billingPeriod=${period}`;
   }
   if (type === 'PAYMENT_REJECTED' || type === 'SUBSCRIPTION_ACTIVATED') {
     return '/pro';

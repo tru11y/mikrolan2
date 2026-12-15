@@ -2,6 +2,7 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { reportSilent, swallow } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
 import { Linking, Modal, Platform, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
+import { canPurchaseInApp, usesApkReleases } from '@/src/lib/platformPolicy';
 import * as Crypto from 'expo-crypto';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
@@ -672,7 +673,18 @@ export default function AccountScreen() {
 
         {/* Actions */}
         <SectionCard delay={200}>
-          {!isPro ? (
+          {!canPurchaseInApp(Platform.OS) ? (
+            <>
+              <SettingRow
+                icon="ribbon-outline"
+                iconColor={theme.warning}
+                title={t('account.subscriptionTitle')}
+                subtitle={t('account.subscriptionSubtitle')}
+                onPress={() => router.push('/pro')}
+              />
+              <SectionSep />
+            </>
+          ) : !isPro ? (
             <>
               <SettingRow
                 icon="diamond-outline"
@@ -735,14 +747,18 @@ export default function AccountScreen() {
             subtitle={t('account.supportSubtitle')}
             onPress={() => router.push('/support')}
           />
-          <SectionSep />
-          <SettingRow
-            icon="download-outline"
-            iconColor={theme.primary}
-            title={t('account.appDownloadTitle')}
-            subtitle={t('account.appDownloadSubtitle')}
-            onPress={() => router.push('/app-download')}
-          />
+          {usesApkReleases(Platform.OS) ? (
+            <>
+              <SectionSep />
+              <SettingRow
+                icon="download-outline"
+                iconColor={theme.primary}
+                title={t('account.appDownloadTitle')}
+                subtitle={t('account.appDownloadSubtitle')}
+                onPress={() => router.push('/app-download')}
+              />
+            </>
+          ) : null}
           {revokeMsg && !editingRevoke ? (
             <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
               <Banner tone={revokeMsg.tone}>{revokeMsg.text}</Banner>

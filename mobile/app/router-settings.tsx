@@ -1,7 +1,7 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { reportSilent } from '@/src/lib/report';
 import { useEffect, useRef, useState } from 'react';
-import { Linking, ScrollView, Switch, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, Switch, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { randomUUID } from 'expo-crypto';
@@ -37,6 +37,8 @@ import {
 import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
+
+const MIKROTIK_APP_STORE_URL = 'https://apps.apple.com/app/mikrotik/id1323064830';
 
 type Item = {
   id: string;
@@ -393,6 +395,12 @@ export default function RouterSettingsScreen() {
                     tone: 'primary',
                     onPress: () => {
                       closeSheet();
+                      if (Platform.OS === 'ios') {
+                        void Linking.openURL(MIKROTIK_APP_STORE_URL).catch((e) =>
+                          reportSilent('router-settings.mikrotik-app-store', e),
+                        );
+                        return;
+                      }
                       const pkg = 'com.mikrotik.android.tikapp';
                       IntentLauncher.startActivityAsync(
                         'android.intent.action.MAIN',
