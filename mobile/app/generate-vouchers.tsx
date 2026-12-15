@@ -28,7 +28,17 @@ import { reportSilent, swallow } from '@/src/lib/report';
 import { TicketCard } from '@/src/components/TicketCard';
 import { printTickets, printTicketsDirect } from '@/src/lib/ticketsPdf';
 import { LAST_BATCH_KEY, parseLastBatch, serializeLastBatch } from '@/src/lib/lastBatch';
-import { Banner, Button, ErrorState, Press, Skeleton, type, useToast, weight, withAlpha } from '@/src/components/ui';
+import {
+  Banner,
+  Button,
+  ErrorState,
+  Press,
+  Skeleton,
+  type as typeScale,
+  useToast,
+  weight,
+  withAlpha,
+} from '@/src/components/ui';
 import { useTheme, type ThemeColors } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
@@ -931,7 +941,7 @@ export default function GenerateVouchersScreen() {
                               style={{
                                 flexShrink: 1,
                                 color: theme.text,
-                                fontSize: type.bodyLg,
+                                fontSize: typeScale.bodyLg,
                                 fontWeight: weight.semibold,
                               }}
                             >
@@ -939,10 +949,10 @@ export default function GenerateVouchersScreen() {
                             </Text>
                             {p.id === bestPlanId ? <Ionicons name="star" size={12} color={theme.gold} /> : null}
                           </View>
-                          <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                          <Text style={{ color: theme.textMuted, fontSize: typeScale.caption }}>
                             {formatNumber(p.priceXof, i18n.language)} FCFA · {fmtDuration(p.durationMinutes)}
                           </Text>
-                          <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+                          <Text style={{ color: theme.textMuted, fontSize: typeScale.caption }}>
                             {readyByPlan.has(p.id)
                               ? t('tickets.readyCount', {
                                   count: readyByPlan.get(p.id) ?? 0,
@@ -1016,7 +1026,7 @@ export default function GenerateVouchersScreen() {
                   </View>
                 </Press>
               </View>
-              <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
+              <Text style={{ color: theme.textMuted, fontSize: typeScale.caption }}>
                 {t('tickets.quantityHint', { max: MAX_QUANTITY })}
               </Text>
             </View>
