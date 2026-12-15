@@ -1,12 +1,7 @@
 // node --test --experimental-strip-types src/lib/paymentStatus.test.ts
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  billingPeriodKey,
-  formatPaymentAmount,
-  paymentOutcome,
-  type PaymentIntentStatus,
-} from './paymentStatus.ts';
+import { billingPeriodKey, formatPaymentAmount, paymentOutcome, type PaymentIntentStatus } from './paymentStatus.ts';
 
 test('en attente : aucun verdict', () => {
   assert.equal(paymentOutcome('PENDING'), null);
