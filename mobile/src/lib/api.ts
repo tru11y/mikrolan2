@@ -2549,7 +2549,191 @@ export const api = {
       await apiClient.delete(`/ticket-verifiers/${id}`, { signal });
     },
   },
+  // Rapprochement de caisse vendeur — docs/CAISSE_RAPPROCHEMENT.md
+  vendorCash: {
+    async summary(): Promise<VendorCashSummary> {
+      const res = await apiClient.get<ApiEnvelope<VendorCashSummary>>('/vendor-cash/summary');
+      return unwrap(res);
+    },
+    async vendor(vendorId: string): Promise<VendorCashDetail> {
+      const res = await apiClient.get<ApiEnvelope<VendorCashDetail>>(
+        `/vendor-cash/vendors/${vendorId}`,
+      );
+      return unwrap(res);
+    },
+    async distribution(batchId: string): Promise<BatchDistribution> {
+      const res = await apiClient.get<ApiEnvelope<BatchDistribution>>(
+        `/vendor-cash/batches/${batchId}/handouts`,
+      );
+      return unwrap(res);
+    },
+    async handOut(
+      batchId: string,
+      body: { vendorId: string; quantity?: number },
+      signal?: AbortSignal,
+    ): Promise<HandoutReceipt> {
+      const res = await apiClient.post<ApiEnvelope<HandoutReceipt>>(
+        `/vendor-cash/batches/${batchId}/handouts`,
+        body,
+        { signal },
+      );
+      return unwrap(res);
+    },
+    async fixRange(
+      handoutId: string,
+      body: { codeFrom: string; codeTo: string },
+      signal?: AbortSignal,
+    ): Promise<HandoutReceipt> {
+      const res = await apiClient.patch<ApiEnvelope<HandoutReceipt>>(
+        `/vendor-cash/handouts/${handoutId}`,
+        body,
+        { signal },
+      );
+      return unwrap(res);
+    },
+    async returnUnsold(
+      handoutId: string,
+      signal?: AbortSignal,
+    ): Promise<{ id: string; released: number; keptBecauseUsed: number }> {
+      const res = await apiClient.post<
+        ApiEnvelope<{ id: string; released: number; keptBecauseUsed: number }>
+      >(`/vendor-cash/handouts/${handoutId}/return`, {}, { signal });
+      return unwrap(res);
+    },
+    async recordRemittance(
+      vendorId: string,
+      body: {
+        amountXof: number;
+        adjustmentXof?: number;
+        adjustmentNote?: string;
+        note?: string;
+      },
+      signal?: AbortSignal,
+    ): Promise<RemittanceReceipt> {
+      const res = await apiClient.post<ApiEnvelope<RemittanceReceipt>>(
+        `/vendor-cash/vendors/${vendorId}/remittances`,
+        body,
+        { signal },
+      );
+      return unwrap(res);
+    },
+    async cancelRemittance(remittanceId: string, signal?: AbortSignal): Promise<void> {
+      await apiClient.post(`/vendor-cash/remittances/${remittanceId}/cancel`, {}, { signal });
+    },
+  },
 };
+
+// ─── Rapprochement de caisse vendeur ───
+// L'écart n'est jamais stocké : il vaut expectedXof + adjustmentXof - amountXof.
+
+export interface VendorCashSummaryItem {
+  vendorId: string;
+  name: string | null;
+  email: string;
+  routerId: string | null;
+  /** Null tant qu'aucun ticket ne lui a été confié. */
+  since: string | null;
+  expectedXof: number;
+  handedOverXof: number;
+  gapCumulativeXof: number;
+  /** Tickets confiés non encore consommés : explique les écarts négatifs. */
+  stockRemaining: number;
+  lastRemittanceAt: string | null;
+}
+
+export interface VendorCashSummary {
+  vendors: VendorCashSummaryItem[];
+  /** Tickets consommés qu'aucun vendeur n'avait en main. */
+  unassigned: { ticketCount: number; valueXof: number };
+}
+
+export interface VendorHandoutLine {
+  id: string;
+  batchSeq: number;
+  planName: string;
+  quantity: number;
+  seqFrom: number | null;
+  seqTo: number | null;
+  soldCount: number;
+  remainingCount: number;
+  handedAt: string;
+}
+
+export interface VendorRemittanceLine {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  amountXof: number;
+  expectedXof: number;
+  adjustmentXof: number;
+  adjustmentNote: string | null;
+  note: string | null;
+  ticketCount: number;
+  estimatedCount: number;
+  status: 'RECORDED' | 'CANCELLED';
+  gapXof: number;
+}
+
+export interface VendorCashDetail {
+  vendorId: string;
+  name: string | null;
+  email: string;
+  routerId: string | null;
+  period: { start: string | null; end: string | null };
+  expectedXof: number;
+  ticketCount: number;
+  estimatedCount: number;
+  unknownCount: number;
+  activeCount: number;
+  stockRemaining: number;
+  gapCumulativeXof: number;
+  handouts: VendorHandoutLine[];
+  remittances: VendorRemittanceLine[];
+}
+
+export interface BatchDistributionHandout {
+  id: string;
+  vendorId: string;
+  vendorName: string | null;
+  vendorEmail: string;
+  quantity: number;
+  seqFrom: number | null;
+  seqTo: number | null;
+  soldCount: number;
+  remainingCount: number;
+  handedAt: string;
+  returnedAt: string | null;
+}
+
+export interface BatchDistribution {
+  batchId: string;
+  totalTickets: number;
+  unassignedCount: number;
+  /** false = lot imprimé avant la mise à jour, ou importé : non découpable. */
+  splittable: boolean;
+  handouts: BatchDistributionHandout[];
+}
+
+export interface HandoutReceipt {
+  id: string;
+  vendorId?: string;
+  vendorName?: string | null;
+  quantity: number;
+  seqFrom: number | null;
+  seqTo: number | null;
+  codeFrom: string | null;
+  codeTo: string | null;
+}
+
+export interface RemittanceReceipt {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  amountXof: number;
+  expectedXof: number;
+  adjustmentXof: number;
+  gapXof: number;
+}
 
 export type VerifierStatus = 'ACTIVE' | 'SUSPENDED' | 'DELETED';
 

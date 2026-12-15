@@ -13,6 +13,7 @@ import { Badge, Banner, Button, Card, Empty, ErrorState, Field, Press, Row, Skel
 import { useTheme } from '@/src/providers/theme-provider';
 import { AppHeader } from '@/src/components/AppHeader';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
+import { BatchDistribution } from '@/src/components/cash/BatchDistribution';
 
 const PAGE = 30;
 type Action = 'share' | 'print' | 'download';
@@ -96,6 +97,7 @@ export default function LotTicketsScreen() {
               placeholder="3d12…"
             />
             {error ? <Banner tone="danger">{error}</Banner> : null}
+            {batchId ? <BatchDistribution batchId={batchId} routerId={routerId} /> : null}
           </View>
         }
         renderItem={({ item }) => (

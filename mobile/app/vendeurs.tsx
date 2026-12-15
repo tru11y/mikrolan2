@@ -35,6 +35,7 @@ import {
   Press,
   radius,
   Row,
+  SegmentedOption,
   Skeleton,
   space,
   type,
@@ -45,6 +46,7 @@ import {
 import { useTheme } from '@/src/providers/theme-provider';
 import { useAuth } from '@/src/providers/auth-provider';
 import { AppHeader } from '@/src/components/AppHeader';
+import { CashTab } from '@/src/components/cash/CashTab';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 
 const QUERY_KEY = ['ticket-verifiers'];
@@ -567,6 +569,8 @@ export default function VendeursScreen() {
   const { me, isReady } = useAuth();
   const navHeight = useBottomNavHeight();
   const [adding, setAdding] = useState(false);
+  // Deux onglets : « Équipe » (l'existant, inchangé) et « Caisse » (nouveau).
+  const [tab, setTab] = useState<'team' | 'cash'>('team');
   const role = me?.user.role;
   const allowed = role === 'OWNER' || role === 'ADMIN';
 
@@ -598,6 +602,25 @@ export default function VendeursScreen() {
         }}
         keyboardShouldPersistTaps="handled"
       >
+        <Row style={{ gap: space.sm }}>
+          <SegmentedOption
+            active={tab === 'team'}
+            onPress={() => setTab('team')}
+            title={t('cash.tabTeam')}
+            icon="people-outline"
+          />
+          <SegmentedOption
+            active={tab === 'cash'}
+            onPress={() => setTab('cash')}
+            title={t('cash.tabCash')}
+            icon="cash-outline"
+          />
+        </Row>
+
+        {tab === 'cash' ? <CashTab /> : null}
+
+        {tab !== 'team' ? null : (
+        <>
         <Text style={{ color: theme.textMuted, fontSize: type.caption }}>{t('verifiers.intro')}</Text>
 
         {list.isLoading ? (
@@ -639,6 +662,8 @@ export default function VendeursScreen() {
               </Text>
             </View>
           </Press>
+        )}
+        </>
         )}
       </ScrollView>
       <BottomNav />
