@@ -34,14 +34,16 @@ test('pas de fenêtre de validité pour un ticket révoqué ou absent du routeur
   }
 });
 
-test('les écrans de ticket affichent les valeurs techniques en entier et copiables', () => {
+test('les écrans de ticket rendent le code copiable et gardent la MAC masquée', () => {
   const root = join(import.meta.dirname, '..', '..');
   const verify = readFileSync(join(root, 'app', 'verify-ticket.tsx'), 'utf8');
   const row = readFileSync(join(root, 'src', 'components', 'tickets', 'TicketRow.tsx'), 'utf8');
   const lot = readFileSync(join(root, 'app', 'lot-tickets.tsx'), 'utf8');
-  // Régression : la MAC était tronquée (`••:••:xx`) et le code non copiable.
-  assert.doesNotMatch(verify, /maskMac/);
+  // Le code du ticket doit rester copiable en entier…
   assert.match(verify, /CopyLine/);
+  // …mais la MAC du client reste masquée : cet écran peut être tenu par un
+  // vendeur employé, qui n'a pas à lire l'identifiant matériel complet.
+  assert.match(verify, /maskMac\(s\.macAddress\)/);
   assert.match(row, /CopyLine/);
   // Régression ticketSearch : la pagination par curseur doit rester intacte.
   assert.doesNotMatch(lot, /maxPages/);

@@ -46,6 +46,14 @@ function fmtBytes(raw: string): string {
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} Go`;
 }
 
+// Masque l'adresse MAC : on garde juste le dernier octet pour confirmer
+// l'appareil sans exposer l'identifiant matériel complet au vérificateur.
+function maskMac(mac: string): string {
+  const parts = mac.split(':');
+  if (parts.length < 2) return '••';
+  return parts.map((p, i) => (i === parts.length - 1 ? p : '••')).join(':');
+}
+
 export default function VerifyTicketScreen() {
   const theme = useTheme();
   const { t, i18n } = useTranslation();
@@ -301,13 +309,7 @@ export default function VerifyTicketScreen() {
                 ) : null}
                 <DetailLine label={t('verifyTicket.downloaded')} value={fmtBytes(s.bytesIn)} />
                 <DetailLine label={t('verifyTicket.uploaded')} value={fmtBytes(s.bytesOut)} />
-                {s.macAddress ? (
-                  <CopyLine
-                    label={t('verifyTicket.mac')}
-                    value={s.macAddress}
-                    accessibilityLabel={t('verifyTicket.copyValue', { label: t('verifyTicket.mac') })}
-                  />
-                ) : null}
+                {s.macAddress ? <DetailLine label={t('verifyTicket.mac')} value={maskMac(s.macAddress)} /> : null}
               </DetailSection>
             ) : null}
           </Card>
