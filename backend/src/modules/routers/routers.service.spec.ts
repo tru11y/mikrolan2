@@ -223,6 +223,7 @@ describe('RoutersService', () => {
             routerLinkMember: { deleteMany: jest.fn() },
             ticketVerifierAssignment: { deleteMany: jest.fn() },
             session: { deleteMany: jest.fn() },
+            ticketOrder: { deleteMany: jest.fn() },
             voucher: { deleteMany: jest.fn() },
             ticketVault: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
             voucherBatch: { deleteMany: jest.fn() },
@@ -390,6 +391,7 @@ describe('RoutersService', () => {
         routerLinkMember: { deleteMany: step('routerLinkMember') },
         ticketVerifierAssignment: { deleteMany: step('ticketVerifierAssignment') },
         session: { deleteMany: step('session') },
+        ticketOrder: { deleteMany: step('ticketOrder') },
         voucher: { deleteMany: step('voucher') },
         ticketVault: {
           findMany: jest.fn().mockResolvedValue(opts.vaults ?? []),
