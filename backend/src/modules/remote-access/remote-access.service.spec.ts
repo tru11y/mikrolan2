@@ -4,6 +4,7 @@ import { RemoteAccessService } from './remote-access.service';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { HttpStatus } from '@nestjs/common';
+import { LEGAL_VERSIONS } from '../legal/legal.versions';
 
 jest.mock('../../common/context/tenant-context', () => ({
   getTenantContext: jest.fn(() => ({ tenantId: 't1', userId: 'u1', role: 'ADMIN' })),
@@ -37,7 +38,7 @@ function setup(overrides: { handshakes?: Record<string, number>; tcpReachable?: 
       update: jest.fn().mockResolvedValue({}),
     },
     tenant: {
-      findUnique: jest.fn().mockResolvedValue({ remoteAccessVersion: '2026-10-18' }),
+      findUnique: jest.fn().mockResolvedValue({ remoteAccessVersion: LEGAL_VERSIONS.remoteAccess }),
       update: jest.fn().mockResolvedValue({}),
     },
     $transaction: jest.fn(),

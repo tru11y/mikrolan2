@@ -10,6 +10,13 @@ type ConsentCheckboxProps = PropsWithChildren<{
   accessibilityLabel: string;
 }>;
 
+/**
+ * Attestation de régularité exigée à l'inscription et à chaque ré-acceptation des CGU.
+ * Libellé non traduit : les fichiers i18n sont hors du périmètre de cette modification.
+ */
+export const REGULATORY_ATTESTATION_LABEL =
+  'Je déclare exploiter mon réseau conformément à la réglementation de mon pays et détenir les autorisations requises.';
+
 /** Case à cocher explicite (jamais pré-cochée) : le consentement doit être un acte positif. */
 export function ConsentCheckbox({ checked, onToggle, accessibilityLabel, children }: ConsentCheckboxProps) {
   const theme = useTheme();

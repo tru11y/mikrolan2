@@ -7,7 +7,7 @@ import { useAuth } from '@/src/providers/auth-provider';
 import { useTheme } from '@/src/providers/theme-provider';
 import { extractErrorMessage } from '@/src/lib/api';
 import { Banner, Button, Press, radius, space, type, withAlpha } from './ui';
-import { ConsentCheckbox } from './ConsentCheckbox';
+import { ConsentCheckbox, REGULATORY_ATTESTATION_LABEL } from './ConsentCheckbox';
 
 const TERMS_URL = 'https://api.mikrolan.net/api/legal/terms';
 const PRIVACY_URL = 'https://api.mikrolan.net/api/legal/privacy';
@@ -24,6 +24,7 @@ export function LegalConsentGate() {
   const insets = useSafeAreaInsets();
   const { isAuthenticated, needsLegalConsent, acceptLegal, logout, isBusy } = useAuth();
   const [checked, setChecked] = useState(false);
+  const [attested, setAttested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -103,8 +104,16 @@ export function LegalConsentGate() {
           <Text style={{ color: theme.text, fontSize: type.body }}>{t('legal.consentCheckbox')}</Text>
         </ConsentCheckbox>
 
+        <ConsentCheckbox
+          checked={attested}
+          onToggle={() => setAttested((v) => !v)}
+          accessibilityLabel={REGULATORY_ATTESTATION_LABEL}
+        >
+          <Text style={{ color: theme.text, fontSize: type.body }}>{REGULATORY_ATTESTATION_LABEL}</Text>
+        </ConsentCheckbox>
+
         <View style={{ gap: space.md }}>
-          <Button title={t('legal.consentAccept')} onPress={() => void accept()} loading={busy} disabled={!checked} />
+          <Button title={t('legal.consentAccept')} onPress={() => void accept()} loading={busy} disabled={!checked || !attested} />
           <Button title={t('legal.consentLogout')} variant="ghost" onPress={() => void logout()} loading={isBusy} />
         </View>
       </ScrollView>

@@ -61,6 +61,7 @@ export type Me = {
     googleId: string | null;
     termsVersion: string | null;
     privacyVersion: string | null;
+    regulatoryAttestationVersion: string | null;
     emailVerified: boolean;
   };
   tenant: {
@@ -1182,7 +1183,7 @@ export const api = {
       tenantName: string,
       email: string,
       password: string,
-      legal: { termsVersion: string; privacyVersion: string },
+      legal: { termsVersion: string; privacyVersion: string; regulatoryAttestation: true },
       country?: string,
     ): Promise<AuthTokens> {
       const res = await apiClient.post<ApiEnvelope<AuthTokens>>('/auth/signup', {
@@ -1194,7 +1195,11 @@ export const api = {
       });
       return unwrap(res);
     },
-    async acceptLegal(legal: { termsVersion: string; privacyVersion: string }): Promise<{ accepted: boolean }> {
+    async acceptLegal(legal: {
+      termsVersion: string;
+      privacyVersion: string;
+      regulatoryAttestation: true;
+    }): Promise<{ accepted: boolean }> {
       const res = await apiClient.post<ApiEnvelope<{ accepted: boolean }>>('/auth/legal-consent', legal);
       return unwrap(res);
     },

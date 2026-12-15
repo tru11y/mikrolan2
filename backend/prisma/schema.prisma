@@ -285,6 +285,10 @@ model User {
   termsVersion         String?
   privacyAcceptedAt    DateTime?
   privacyVersion       String?
+  // Attestation de régularité : l'utilisateur déclare détenir les autorisations
+  // exigées par la réglementation de son pays d'exploitation (version = version des CGU attestées).
+  regulatoryAttestedAt DateTime?
+  regulatoryAttestationVersion String?
   // Vérification d'email (double opt-in). Null = non vérifié. Enforcement SOFT :
   // ne bloque jamais le login, sert à fiabiliser les communications légales/RGPD.
   emailVerifiedAt      DateTime?

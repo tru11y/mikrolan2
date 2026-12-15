@@ -22,7 +22,11 @@ jest.mock('google-auth-library', () => {
 });
 
 const PASSWORD = 'P@ssw0rd123!';
-const LEGAL = { termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy };
+const LEGAL = {
+  termsVersion: LEGAL_VERSIONS.terms,
+  privacyVersion: LEGAL_VERSIONS.privacy,
+  regulatoryAttestation: true,
+} as const;
 
 function p2002(target: unknown): Prisma.PrismaClientKnownRequestError {
   return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {

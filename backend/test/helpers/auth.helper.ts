@@ -24,6 +24,7 @@ export async function signupUser(
     password: overrides.password ?? 'SecurePass123!',
     termsVersion: LEGAL_VERSIONS.terms,
     privacyVersion: LEGAL_VERSIONS.privacy,
+    regulatoryAttestation: true,
   };
   const res = await request(app.getHttpServer())
     .post('/api/auth/signup')

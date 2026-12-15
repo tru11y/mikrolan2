@@ -59,7 +59,14 @@ describe('Compliance (e2e)', () => {
       const u = await signupUser(app);
       await prisma.user.update({
         where: { email: u.email.toLowerCase() },
-        data: { termsVersion: null, termsAcceptedAt: null, privacyVersion: null, privacyAcceptedAt: null },
+        data: {
+          termsVersion: null,
+          termsAcceptedAt: null,
+          privacyVersion: null,
+          privacyAcceptedAt: null,
+          regulatoryAttestationVersion: null,
+          regulatoryAttestedAt: null,
+        },
       });
 
       const before = await me(u.accessToken);
@@ -69,12 +76,17 @@ describe('Compliance (e2e)', () => {
       await request(app.getHttpServer())
         .post('/api/auth/legal-consent')
         .set(bearer(u.accessToken))
-        .send({ termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy })
+        .send({
+          termsVersion: LEGAL_VERSIONS.terms,
+          privacyVersion: LEGAL_VERSIONS.privacy,
+          regulatoryAttestation: true,
+        })
         .expect(200);
 
       const after = await me(u.accessToken);
       expect(after.user.termsVersion).toBe(after.legal.terms);
       expect(after.user.privacyVersion).toBe(after.legal.privacy);
+      expect(after.user.regulatoryAttestationVersion).toBe(after.legal.terms);
     });
 
     it('Google : le compte créé n’a aucun consentement enregistré → demandé après connexion', async () => {

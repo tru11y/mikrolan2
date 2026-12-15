@@ -129,7 +129,11 @@ function buildService() {
 
 // ─── Shared fixtures ─────────────────────────────────────
 const PASSWORD = 'P@ssw0rd123!';
-const LEGAL = { termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy };
+const LEGAL = {
+  termsVersion: LEGAL_VERSIONS.terms,
+  privacyVersion: LEGAL_VERSIONS.privacy,
+  regulatoryAttestation: true,
+} as const;
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -180,6 +184,8 @@ describe('AuthService', () => {
             privacyVersion: LEGAL_VERSIONS.privacy,
             termsAcceptedAt: expect.any(Date),
             privacyAcceptedAt: expect.any(Date),
+            regulatoryAttestationVersion: LEGAL_VERSIONS.terms,
+            regulatoryAttestedAt: expect.any(Date),
           }),
         }),
       );
@@ -199,6 +205,8 @@ describe('AuthService', () => {
             privacyVersion: LEGACY_LEGAL_VERSION,
             termsAcceptedAt: null,
             privacyAcceptedAt: null,
+            regulatoryAttestationVersion: LEGACY_LEGAL_VERSION,
+            regulatoryAttestedAt: null,
           }),
         }),
       );
@@ -214,6 +222,7 @@ describe('AuthService', () => {
           password: PASSWORD,
           termsVersion: '1999-01-01',
           privacyVersion: LEGAL_VERSIONS.privacy,
+          regulatoryAttestation: true,
         }),
       ).rejects.toMatchObject({ status: 409 });
       expect(mockPrisma.tenant.create).not.toHaveBeenCalled();
@@ -510,6 +519,8 @@ describe('AuthService', () => {
           privacyVersion: LEGAL_VERSIONS.privacy,
           termsAcceptedAt: expect.any(Date),
           privacyAcceptedAt: expect.any(Date),
+          regulatoryAttestationVersion: LEGAL_VERSIONS.terms,
+          regulatoryAttestedAt: expect.any(Date),
         }),
       });
     });
@@ -518,7 +529,11 @@ describe('AuthService', () => {
       const service = buildService();
 
       await expect(
-        service.acceptLegal('u1', { termsVersion: LEGAL_VERSIONS.terms, privacyVersion: '1999-01-01' }),
+        service.acceptLegal('u1', {
+          termsVersion: LEGAL_VERSIONS.terms,
+          privacyVersion: '1999-01-01',
+          regulatoryAttestation: true,
+        }),
       ).rejects.toMatchObject({ status: 409 });
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
