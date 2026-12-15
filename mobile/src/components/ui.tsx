@@ -1064,9 +1064,14 @@ function useAccentColor() {
 export function Mono({
   children,
   style,
-}: PropsWithChildren<{ style?: TextStyle }>) {
+  numberOfLines,
+}: PropsWithChildren<{ style?: TextStyle; numberOfLines?: number }>) {
   const s = useStyles();
-  return <Text style={[s.monoText, style]}>{children}</Text>;
+  return (
+    <Text style={[s.monoText, style]} numberOfLines={numberOfLines}>
+      {children}
+    </Text>
+  );
 }
 
 export function SectionTitle({ children }: PropsWithChildren) {
