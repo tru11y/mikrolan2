@@ -1,13 +1,67 @@
 const STYLE = `
 <style>
+  :root {
+    --bg: #0b0b10;
+    --surface: #15151d;
+    --border: #2a2a38;
+    --accent: #7c5cff;
+    --text: #f5f5fa;
+    --muted: #9a9aad;
+    --radius: 1rem;
+  }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0B0B12; color: #E4E4E7; line-height: 1.7; padding: 24px; max-width: 720px; margin: 0 auto; }
-  h1 { font-size: 1.5rem; margin-bottom: 8px; color: #fff; }
-  h2 { font-size: 1.15rem; margin-top: 28px; margin-bottom: 8px; color: #fff; }
-  p, li { font-size: 0.95rem; margin-bottom: 10px; }
-  ul { padding-left: 20px; }
-  a { color: #6366F1; }
-  .meta { font-size: 0.8rem; color: #71717A; margin-bottom: 24px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 1rem;
+    line-height: 1.75;
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+  }
+  h1 { font-size: 1.65rem; line-height: 1.25; letter-spacing: -0.02em; color: #fff; margin-bottom: 0.75rem; }
+  h2 {
+    font-size: 1.1rem;
+    line-height: 1.4;
+    color: #fff;
+    margin: 2.25rem 0 0.75rem;
+    padding-left: 0.75rem;
+    border-left: 3px solid var(--accent);
+  }
+  p, li { margin-bottom: 0.75rem; }
+  strong { color: #fff; font-weight: 600; }
+  ul { padding-left: 1.35rem; margin-bottom: 0.25rem; }
+  li::marker { color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--border); }
+  a:hover, a:focus { border-bottom-color: var(--accent); }
+  .meta {
+    font-size: 0.875rem;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    margin-bottom: 2rem;
+  }
+  table {
+    width: 100%;
+    font-size: 0.9375rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    border-collapse: separate !important;
+    border-spacing: 0;
+    overflow: hidden;
+  }
+  tr { border-bottom-color: var(--border) !important; }
+  td { padding: 0.625rem 0.875rem !important; vertical-align: top; }
+  @media (max-width: 30rem) {
+    body { padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.45rem; }
+    table { display: block; overflow-x: auto; }
+  }
 </style>
 `;
 
