@@ -200,7 +200,12 @@
     "deleteConfirmMessage": "Cette action est irréversible. Après la reconnexion, votre compte et votre accès à MikroLan seront supprimés.",
     "darkMode": "Mode sombre",
     "darkModeOn": "Thème sombre activé",
-    "darkModeOff": "Thème clair activé"
+    "darkModeOff": "Thème clair activé",
+    "groupProfile": "Profil",
+    "groupPreferences": "Préférences",
+    "groupSecurity": "Sécurité",
+    "groupManage": "Gérer mon activité",
+    "groupDanger": "Zone sensible"
   },
   "appDownload": {
     "title": "Téléchargement de l'application",
