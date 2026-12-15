@@ -101,7 +101,7 @@ export interface PlanRevenueItem {
   dataQuality: RevenueDataQuality;
 }
 
-interface ValuedLine {
+export interface ValuedLine {
   xof: number | null;
   source: RevenueDataSource;
 }
@@ -116,6 +116,46 @@ export interface ActivationLine {
 }
 
 const logger = new Logger('RevenueService');
+
+/**
+ * Valorisation d'un voucher activé — LOGIQUE CANONIQUE, extraite telle quelle
+ * de `RevenueService.valueLine` pour être réutilisée sans dupliquer la règle
+ * (le rapprochement de caisse l'appelle : docs/CAISSE_RAPPROCHEMENT.md §3.1).
+ * Comportement strictement inchangé ; `RevenueService.valueLine` délègue ici.
+ */
+export function valueVoucherLine(
+  price: number | null,
+  source: string | null,
+  currentPlanPrice: number | undefined,
+): ValuedLine {
+  const KNOWN_SOURCES = new Set(['EXACT', 'ESTIMATED_FROM_CURRENT_PLAN_PRICE', 'UNKNOWN']);
+
+  if (source !== null && !KNOWN_SOURCES.has(source)) {
+    logger.warn('RevenueService: priceSnapshotSource hors liste fermée — classé INVALID_SOURCE.');
+    return { xof: null, source: 'INVALID_SOURCE' };
+  }
+
+  if (source === 'EXACT') {
+    // Snapshot annoncé exact mais valeur non exploitable : corrompu,
+    // jamais requalifié silencieusement en ESTIMATED (audit/54 §3.2).
+    if (price === null || !Number.isFinite(price) || price <= 0) {
+      logger.warn('RevenueService: priceSnapshotSource=EXACT avec prix non positif — classé INVALID_SOURCE.');
+      return { xof: null, source: 'INVALID_SOURCE' };
+    }
+    return { xof: price, source: 'EXACT' };
+  }
+
+  if (source === 'UNKNOWN') {
+    return { xof: null, source: 'UNKNOWN' };
+  }
+
+  // source === 'ESTIMATED_FROM_CURRENT_PLAN_PRICE' ou null (pas encore
+  // backfillé) : reconstruit au prix courant du plan si valide.
+  if (typeof currentPlanPrice === 'number' && currentPlanPrice > 0) {
+    return { xof: currentPlanPrice, source: 'ESTIMATED_FROM_CURRENT_PLAN_PRICE' };
+  }
+  return { xof: null, source: 'UNKNOWN' };
+}
 
 @Injectable()
 export class RevenueService {
@@ -402,33 +442,7 @@ export class RevenueService {
     source: string | null,
     currentPlanPrice: number | undefined,
   ): ValuedLine {
-    const KNOWN_SOURCES = new Set(['EXACT', 'ESTIMATED_FROM_CURRENT_PLAN_PRICE', 'UNKNOWN']);
-
-    if (source !== null && !KNOWN_SOURCES.has(source)) {
-      logger.warn('RevenueService: priceSnapshotSource hors liste fermée — classé INVALID_SOURCE.');
-      return { xof: null, source: 'INVALID_SOURCE' };
-    }
-
-    if (source === 'EXACT') {
-      // Snapshot annoncé exact mais valeur non exploitable : corrompu,
-      // jamais requalifié silencieusement en ESTIMATED (audit/54 §3.2).
-      if (price === null || !Number.isFinite(price) || price <= 0) {
-        logger.warn('RevenueService: priceSnapshotSource=EXACT avec prix non positif — classé INVALID_SOURCE.');
-        return { xof: null, source: 'INVALID_SOURCE' };
-      }
-      return { xof: price, source: 'EXACT' };
-    }
-
-    if (source === 'UNKNOWN') {
-      return { xof: null, source: 'UNKNOWN' };
-    }
-
-    // source === 'ESTIMATED_FROM_CURRENT_PLAN_PRICE' ou null (pas encore
-    // backfillé) : reconstruit au prix courant du plan si valide.
-    if (typeof currentPlanPrice === 'number' && currentPlanPrice > 0) {
-      return { xof: currentPlanPrice, source: 'ESTIMATED_FROM_CURRENT_PLAN_PRICE' };
-    }
-    return { xof: null, source: 'UNKNOWN' };
+    return valueVoucherLine(price, source, currentPlanPrice);
   }
 
   private dataQuality(
