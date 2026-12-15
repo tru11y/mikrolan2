@@ -3,10 +3,12 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { rm } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { EventLogService, describeFailure } from '../events/event-log.service';
-import { AuditAction, ManagementMode, Prisma, RemotePeer, RemoteTunnelCloseReason, TicketOrderStatus } from '@prisma/client';
+import { AuditAction, ManagementMode, Prisma, RemotePeer, RemotePeerStatus, RemoteTunnelCloseReason, TicketOrderStatus } from '@prisma/client';
 import { TunnelSessionRegistry } from '../remote-access/tunnel/tunnel-session.registry';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
@@ -15,6 +17,14 @@ import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { WireGuardService } from '../../common/wireguard/wireguard.service';
 import { ClientEventDto, CreateRouterDto, UpdateRouterDto } from './dto/router.schemas';
 import { TicketTemplateDto } from './dto/ticket-template.schemas';
+import { RouterLinkService, type RouterRemovalRadiusPlan } from '../radius/router-link.service';
+import { VAULT_DIR } from '../vouchers/ticket-vault.service';
+import { withRouterOsApi } from '../../common/routeros/routeros-api.client';
+import { disableHotspotRadius, profileNameForServer, HS_SERVER } from '../../common/routeros/hotspot.ops';
+
+const ROUTEROS_API_PORT = 8728;
+const DEVICE_TIMEOUT_MS = 8_000;
+import { RouterGatewayService } from '../router-gateway/router-gateway.service';
 
 // credEncrypted n'est jamais renvoyé : `toPublic` le remplace par `hasCredentials`.
 const ROUTER_PUBLIC = {
@@ -38,6 +48,9 @@ const ROUTER_PUBLIC = {
 
 type RouterRow = Prisma.RouterGetPayload<{ select: typeof ROUTER_PUBLIC }>;
 
+// Espace de clés du verrou advisory du quota de routeurs (2e clé = hash du tenant).
+const ROUTER_QUOTA_LOCK_NS = 7_410_002;
+
 function toPublic(row: RouterRow) {
   const { credEncrypted, ...rest } = row;
   return { ...rest, hasCredentials: Boolean(credEncrypted) };
@@ -53,32 +66,27 @@ export class RoutersService {
     private readonly wg: WireGuardService,
     private readonly eventLog: EventLogService,
     private readonly tunnelRegistry: TunnelSessionRegistry,
+    private readonly routerLinks: RouterLinkService,
+    private readonly gateway: RouterGatewayService,
   ) {}
-
-  // Remote (cloud + WireGuard) management requires a paid plan.
-  private async assertRemoteAllowed(mode?: ManagementMode): Promise<void> {
-    if (mode !== ManagementMode.REMOTE) return;
-    const tenantId = getTenantContext()?.tenantId;
-    if (!tenantId || !(await this.subscriptions.isRemoteAllowed(tenantId))) {
-      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.SUBSCRIPTION_TIER_INSUFFICIENT, 'La gestion à distance nécessite un abonnement payant actif.');
-    }
-  }
 
   // `routerLimit` was computed in the entitlement (subscriptions.service.ts)
   // and exposed to the app, but never enforced server-side — a tenant could
-  // create unlimited routers regardless of their tier. `null` = unlimited.
-  private async assertRouterLimit(tenantId: string): Promise<void> {
-    const entitlement = await this.subscriptions.getEntitlement(tenantId);
-    if (entitlement.routerLimit === null) return;
-    const count = await this.prisma.router.count({
+  // create unlimited routers regardless of their tier.
+  private async assertRouterLimit(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    routerLimit: number,
+  ): Promise<void> {
+    const count = await tx.router.count({
       where: { tenantId, deletedAt: null },
     });
-    if (count >= entitlement.routerLimit) {
+    if (count >= routerLimit) {
       throw new BusinessException(
         HttpStatus.FORBIDDEN,
         ErrorCode.ROUTER_LIMIT_REACHED,
-        `Votre formule autorise ${entitlement.routerLimit} routeur${entitlement.routerLimit > 1 ? 's' : ''}. Passez à une formule supérieure pour en ajouter.`,
-        { limit: entitlement.routerLimit, used: count },
+        `Votre formule autorise ${routerLimit} routeur${routerLimit > 1 ? 's' : ''}. Passez à une formule supérieure pour en ajouter.`,
+        { limit: routerLimit, used: count },
       );
     }
   }
@@ -88,7 +96,7 @@ export class RoutersService {
       {
         action: AuditAction.CREATE,
         entityType: 'Router',
-        metadata: { identity: dto.identity, mode: dto.mode ?? 'LOCAL' },
+        metadata: { identity: dto.identity, mode: ManagementMode.LOCAL },
       },
       () => this.createRouter(dto),
       (router) => ({ entityId: router.id }),
@@ -96,37 +104,46 @@ export class RoutersService {
   }
 
   private async createRouter(dto: CreateRouterDto) {
-    await this.assertRemoteAllowed(dto.mode);
     const tenantId = getTenantContext()?.tenantId;
-    if (tenantId) await this.assertRouterLimit(tenantId);
+    if (!tenantId) {
+      throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.TENANT_CONTEXT_MISSING, 'Contexte tenant manquant');
+    }
+    const { routerLimit } = await this.subscriptions.getEntitlement(tenantId);
     const credEncrypted = dto.credentials
       ? this.crypto.encrypt(JSON.stringify(dto.credentials))
       : null;
 
-    // If a soft-deleted router with the same identity exists, hard-delete it
-    // and all its data so the new one goes through the full onboarding process.
-    // Filtered explicitly by tenantId rather than relying solely on the Prisma
-    // middleware, which is skipped for SUPER_ADMIN — without this a platform
-    // admin creating a router could hard-delete another tenant's data.
-    const soft = await this.prisma.router.findFirst({
+    // Un ancien routeur soft-deleted de même identité est invisible pour le
+    // tenant mais occupe toujours la contrainte d'unicité (tenantId, identity) :
+    // on le purge pour que le nouveau puisse être créé.
+    const stale = await this.prisma.router.findFirst({
       where: { identity: dto.identity, tenantId, deletedAt: { not: null } },
       select: { id: true },
     });
-    if (soft) {
-      await this.hardCleanup(soft.id);
-    }
+    if (stale) await this.hardCleanup(stale.id);
 
     try {
-      const created = await this.prisma.router.create({
-        data: {
-          identity: dto.identity,
-          alias: dto.alias,
-          model: dto.model,
-          localAddress: dto.localAddress,
-          mode: dto.mode,
-          credEncrypted: credEncrypted ?? undefined,
-        } as Prisma.RouterCreateInput,
-        select: ROUTER_PUBLIC,
+      const created = await this.prisma.$transaction(async (tx) => {
+        if (routerLimit !== null) {
+          // Verrou par tenant jusqu'au COMMIT : deux créations simultanées ne
+          // peuvent plus compter le même total et dépasser la formule.
+          await tx.$executeRaw(
+            Prisma.sql`SELECT pg_advisory_xact_lock(${ROUTER_QUOTA_LOCK_NS}::int, hashtext(${tenantId}))`,
+          );
+          await this.assertRouterLimit(tx, tenantId, routerLimit);
+        }
+        // `dto.mode` est ignoré : un routeur naît LOCAL, seul le provisionnement
+        // de l'accès distant (activate/revoke) le fait passer en REMOTE.
+        return tx.router.create({
+          data: {
+            identity: dto.identity,
+            alias: dto.alias,
+            model: dto.model,
+            localAddress: dto.localAddress,
+            credEncrypted: credEncrypted ?? undefined,
+          } as Prisma.RouterCreateInput,
+          select: ROUTER_PUBLIC,
+        });
       });
       return toPublic(created);
     } catch (e) {
@@ -186,13 +203,13 @@ export class RoutersService {
 
   async update(id: string, dto: UpdateRouterDto) {
     await this.findOne(id); // ownership + existence (404 if cross-tenant)
-    await this.assertRemoteAllowed(dto.mode);
 
     const data: Prisma.RouterUpdateInput = {};
     if (dto.alias !== undefined) data.alias = dto.alias;
     if (dto.model !== undefined) data.model = dto.model;
     if (dto.localAddress !== undefined) data.localAddress = dto.localAddress;
-    if (dto.mode !== undefined) data.mode = dto.mode;
+    // `dto.mode` ignoré (cf. createRouter) : le basculer ici désynchroniserait le
+    // routeur de son RemotePeer et retirerait son NAS de clients.conf.
     if (dto.credentials !== undefined) {
       data.credEncrypted = dto.credentials
         ? this.crypto.encrypt(JSON.stringify(dto.credentials))
@@ -248,6 +265,25 @@ export class RoutersService {
     };
   }
 
+  /**
+   * Nom d'utilisateur SEUL (jamais le mot de passe) pour préremplir un
+   * formulaire côté console web. Ne déchiffre que pour extraire `username`, ne
+   * renvoie aucun secret et n'écrit aucun audit DOWNLOAD.
+   */
+  async getCredentialUsername(id: string): Promise<{ username: string } | null> {
+    const tenantId = getTenantContext()?.tenantId;
+    const router = tenantId
+      ? await this.prisma.router.findFirst({
+          where: { id, tenantId, deletedAt: null },
+          select: { id: true, credEncrypted: true },
+        })
+      : null;
+    if (!router) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.ROUTER_NOT_FOUND, 'Routeur introuvable.');
+    if (!router.credEncrypted) return null;
+    const creds = JSON.parse(this.crypto.decrypt(router.credEncrypted)) as { username: string };
+    return { username: creds.username };
+  }
+
   remove(id: string) {
     return this.eventLog.track(
       { action: AuditAction.DELETE, entityType: 'Router', entityId: id },
@@ -280,13 +316,17 @@ export class RoutersService {
     );
   }
 
+  /** Peers d'accès distant d'un tenant, à relever AVANT la purge de ses lignes. */
+  listTenantRemotePeers(tenantId: string): Promise<RemotePeer[]> {
+    return this.prisma.remotePeer.findMany({ where: { tenantId } });
+  }
+
   /**
-   * Coupe l'accès distant (peer WireGuard + DNAT) de tous les routeurs d'un
-   * tenant, sans toucher à la base. Best-effort : un échec est journalisé puis
-   * ignoré pour ne pas bloquer la purge du compte (cf. purgeTenant).
+   * Coupe l'accès distant (tunnel, peer WireGuard, DNAT) des peers fournis, sans
+   * toucher à la base : utilisable après la suppression de leurs lignes (cf.
+   * purgeTenant). Best-effort : un échec est journalisé puis ignoré.
    */
-  async teardownTenantRemoteAccess(tenantId: string): Promise<void> {
-    const peers = await this.prisma.remotePeer.findMany({ where: { tenantId } });
+  async teardownRemotePeers(peers: RemotePeer[]): Promise<void> {
     for (const peer of peers) {
       await this.teardownPeerWireguard(peer);
     }
@@ -338,33 +378,132 @@ export class RoutersService {
   }
 
   /**
-   * Full hard delete: WG peer + DNAT iptables + every DB row tied to this
-   * router. Shared by remove() and create() (stale soft-deleted cleanup).
+   * Full hard delete: every DB row tied to this router, then its live-cache
+   * entry, its hotspot RADIUS delegation, its WG peer + DNAT, its archived
+   * ticket PDFs and its RADIUS NAS entry. Shared by remove(), removeForAdmin()
+   * and create() (stale soft-deleted cleanup).
+   *
+   * La base est validée AVANT tout effet système : si la transaction échoue, le
+   * routeur garde son tunnel, son RADIUS, et reste entièrement fonctionnel. Tout
+   * ce qu'il faut pour joindre l'appareil ensuite (peer, identifiants) est donc
+   * relevé avant. Après le commit, les nettoyages sont best-effort (le
+   * reconciler WireGuard élague un peer resté sur l'interface).
    */
   private async hardCleanup(routerId: string): Promise<void> {
     const peer = await this.prisma.remotePeer.findFirst({
       where: { routerId },
     });
-    if (peer) await this.teardownPeerWireguard(peer);
-
-    await this.prisma.$transaction(async (tx) => {
-      // FK RESTRICT : ces enfants référencent routerId et bloqueraient le
-      // delete du routeur ou de son peer s'ils subsistaient.
-      await tx.routerLinkMember.deleteMany({ where: { routerId } });
-      await tx.ticketVerifierAssignment.deleteMany({ where: { routerId } });
-      await tx.session.deleteMany({ where: { routerId } });
-      // FK RESTRICT vers Router et Plan : les commandes en ligne partent avec le routeur
-      // (remove() a déjà refusé s'il en restait une payée ou en cours de paiement).
-      await tx.ticketOrder.deleteMany({ where: { routerId } });
-      await tx.voucher.deleteMany({ where: { routerId } });
-      await tx.voucherBatch.deleteMany({ where: { routerId } });
-      await tx.plan.deleteMany({ where: { routerId } });
-      await tx.notification.deleteMany({ where: { routerId } });
-      await tx.routerTelemetry.deleteMany({ where: { routerId } });
-      // FK RESTRICT : purger les sessions tunnel avant de supprimer le peer.
-      if (peer) await tx.remoteTunnelSession.deleteMany({ where: { peerId: peer.id } });
-      if (peer) await tx.remotePeer.delete({ where: { id: peer.id } });
-      await tx.router.delete({ where: { id: routerId } });
+    const router = await this.prisma.router.findFirst({
+      where: { id: routerId },
+      select: { credEncrypted: true },
     });
+    const radiusPlan = await this.planRadiusRemoval(routerId);
+
+    const vaultPaths = await this.prisma.$transaction(
+      async (tx) => {
+        // Verrous de ligne sur les parents : une insertion concurrente d'enfant
+        // (session RADIUS, session tunnel, télémétrie, PDF archivé…) prend un
+        // FOR KEY SHARE sur son parent et attend donc ce COMMIT, au lieu de
+        // s'intercaler entre deux deleteMany et de faire échouer la suppression
+        // sur une FK RESTRICT.
+        await tx.$queryRaw`SELECT 1 FROM "Router" WHERE "id" = ${routerId} FOR UPDATE`;
+        if (peer) await tx.$queryRaw`SELECT 1 FROM "RemotePeer" WHERE "id" = ${peer.id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT count(*) FROM (SELECT 1 FROM "Voucher" WHERE "routerId" = ${routerId} FOR UPDATE) locked`;
+        await tx.$queryRaw`SELECT count(*) FROM (SELECT 1 FROM "VoucherBatch" WHERE "routerId" = ${routerId} FOR UPDATE) locked`;
+
+        // FK RESTRICT : ces enfants référencent routerId et bloqueraient le
+        // delete du routeur ou de son peer s'ils subsistaient.
+        await tx.routerLinkMember.deleteMany({ where: { routerId } });
+        await tx.ticketVerifierAssignment.deleteMany({ where: { routerId } });
+        // Un voucher de lien émis ici peut avoir ouvert des sessions sur un AUTRE
+        // routeur du lien : elles référencent le voucher (FK RESTRICT) et doivent
+        // partir avec lui.
+        await tx.session.deleteMany({
+          where: { OR: [{ routerId }, { voucher: { routerId } }] },
+        });
+        // FK RESTRICT vers Router et Plan : les commandes en ligne partent avec le routeur
+        // (remove() a déjà refusé s'il en restait une payée ou en cours de paiement).
+        await tx.ticketOrder.deleteMany({ where: { routerId } });
+        await tx.voucher.deleteMany({ where: { routerId } });
+        // FK RESTRICT : les PDF archivés référencent leur lot.
+        const vaults = await tx.ticketVault.findMany({
+          where: { batch: { routerId } },
+          select: { storagePath: true },
+        });
+        await tx.ticketVault.deleteMany({ where: { batch: { routerId } } });
+        await tx.voucherBatch.deleteMany({ where: { routerId } });
+        await tx.plan.deleteMany({ where: { routerId } });
+        await tx.notification.deleteMany({ where: { routerId } });
+        await tx.routerTelemetry.deleteMany({ where: { routerId } });
+        // FK RESTRICT : purger les sessions tunnel avant de supprimer le peer.
+        if (peer) await tx.remoteTunnelSession.deleteMany({ where: { peerId: peer.id } });
+        if (peer) await tx.remotePeer.delete({ where: { id: peer.id } });
+        await tx.router.delete({ where: { id: routerId } });
+        return vaults.map((v) => v.storagePath);
+      },
+      // Attente des verrous + gros volumes de tickets : le défaut (5 s) est trop court.
+      { maxWait: 10_000, timeout: 60_000 },
+    );
+
+    this.gateway.forget(routerId);
+    if (radiusPlan.disableOnDevice && peer?.status === RemotePeerStatus.ACTIVE && router?.credEncrypted) {
+      await this.disableHotspotRadiusOnDevice(routerId, peer.wgIp, router.credEncrypted);
+    }
+    if (peer) await this.teardownPeerWireguard(peer);
+    await this.removeVaultFiles(routerId, vaultPaths);
+    await this.syncRadius(routerId, radiusPlan);
+  }
+
+  private async planRadiusRemoval(routerId: string): Promise<RouterRemovalRadiusPlan> {
+    try {
+      return await this.routerLinks.planRouterRemoval(routerId);
+    } catch (err) {
+      this.logger.warn(`RADIUS removal plan failed for router ${routerId} (proceeding): ${err instanceof Error ? err.message : err}`);
+      // Dans le doute, on resynchronise clients.conf après la suppression.
+      return { needsSync: true, activeLinkIds: [], disableOnDevice: false };
+    }
+  }
+
+  /**
+   * Coupe use-radius sur l'appareil via le tunnel encore monté, pour que son
+   * hotspot ne reste pas pointé vers un serveur RADIUS qui ne le connaît plus.
+   * Les lignes du routeur n'existent plus : on parle à l'appareil directement
+   * avec le peer et les identifiants relevés avant. Best-effort.
+   */
+  private async disableHotspotRadiusOnDevice(routerId: string, wgIp: string, credEncrypted: string): Promise<void> {
+    try {
+      const creds = JSON.parse(this.crypto.decrypt(credEncrypted)) as { username: string; password: string };
+      await withRouterOsApi(
+        { host: wgIp, port: ROUTEROS_API_PORT, username: creds.username, password: creds.password, timeoutMs: DEVICE_TIMEOUT_MS },
+        async (c) => {
+          const profile = await profileNameForServer(c, HS_SERVER);
+          await disableHotspotRadius(c, profile);
+        },
+      );
+    } catch (err) {
+      this.logger.warn(`Hotspot RADIUS disable failed on removed router ${routerId}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  private async syncRadius(routerId: string, plan: RouterRemovalRadiusPlan): Promise<void> {
+    try {
+      await this.routerLinks.syncAfterRouterRemoval(plan);
+    } catch (err) {
+      this.logger.warn(`RADIUS sync failed after removing router ${routerId}: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  /** Supprime les PDF archivés du routeur. Best-effort, jamais hors du coffre. */
+  private async removeVaultFiles(routerId: string, storagePaths: string[]): Promise<void> {
+    const vaultRoot = resolve(process.cwd(), VAULT_DIR) + sep;
+    for (const storagePath of storagePaths) {
+      const absPath = resolve(process.cwd(), storagePath);
+      if (!absPath.startsWith(vaultRoot)) continue;
+      try {
+        await rm(absPath, { force: true });
+      } catch (err) {
+        this.logger.warn(`Vault file cleanup failed for router ${routerId}: ${err instanceof Error ? err.message : err}`);
+      }
+    }
   }
 }

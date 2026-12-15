@@ -93,6 +93,13 @@ export class TunnelRuntime {
       this.dispatch({ type: 'GRANT_FAILED', error: errMsg(e) });
       return;
     }
+    // close()/démontage pendant l'await openAccess : le reducer a quitté
+    // « granted » (closing/closed/error). Connecter créerait un tunnel orphelin
+    // (loopback + notification) jusqu'à expiration. On libère et on sort.
+    if (this.state.phase !== 'granted') {
+      this.teardown();
+      return;
+    }
     this.connect(grant);
   }
 
@@ -104,9 +111,20 @@ export class TunnelRuntime {
         this.armExpiry(expiresAtEpochMs);
         void this.bindForwarders();
       },
-      onGoAway: () => this.dispatch({ type: 'EXPIRED' }),
-      onClose: () => this.dispatch({ type: 'CLOSED' }),
-      onError: (error) => this.dispatch({ type: 'CONNECTION_ERROR', error: error.message }),
+      // Toute fin côté client (GOAWAY, close, erreur WSS) doit démonter les
+      // serveurs loopback, le timer d'expiration et la notification FGS.
+      onGoAway: () => {
+        this.dispatch({ type: 'EXPIRED' });
+        this.teardown();
+      },
+      onClose: () => {
+        this.dispatch({ type: 'CLOSED' });
+        this.teardown();
+      },
+      onError: (error) => {
+        this.dispatch({ type: 'CONNECTION_ERROR', error: error.message });
+        this.teardown();
+      },
     });
     this.client = client;
     client.connect();
@@ -200,6 +218,7 @@ export class TunnelRuntime {
   }
 
   private armExpiry(expiresAtEpochMs: number): void {
+    if (this.expiryTimer) clearTimeout(this.expiryTimer);
     const delay = Math.max(0, expiresAtEpochMs - Date.now());
     this.expiryTimer = setTimeout(() => {
       this.dispatch({ type: 'EXPIRED' });

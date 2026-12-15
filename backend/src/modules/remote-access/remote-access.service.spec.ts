@@ -1,5 +1,5 @@
 import { makeEventLogStub } from '../../common/testing/event-log.stub';
-import { AccessMode, RemotePeerStatus } from '@prisma/client';
+import { AccessMode, Prisma, RemotePeerStatus } from '@prisma/client';
 import { RemoteAccessService } from './remote-access.service';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
@@ -30,6 +30,7 @@ function setup(overrides: { handshakes?: Record<string, number>; tcpReachable?: 
       update: jest.fn().mockResolvedValue({}),
       create: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     router: {
       findFirst: jest.fn().mockResolvedValue({ id: 'r1' }),
@@ -39,14 +40,12 @@ function setup(overrides: { handshakes?: Record<string, number>; tcpReachable?: 
       findUnique: jest.fn().mockResolvedValue({ remoteAccessVersion: '2026-10-18' }),
       update: jest.fn().mockResolvedValue({}),
     },
-    $transaction: jest.fn((fn: (tx: unknown) => Promise<void>) =>
-      fn({
-        remotePeer: { update: jest.fn(), create: jest.fn() },
-        router: { update: jest.fn() },
-      }),
-    ),
+    $transaction: jest.fn(),
     $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(1),
   };
+  // Le tx délègue aux mocks racine pour pouvoir asserter sur les écritures.
+  prisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) => fn(prisma));
 
   const wg = {
     latestHandshakes: jest.fn().mockResolvedValue(overrides.handshakes ?? {}),
@@ -202,14 +201,128 @@ describe('RemoteAccessService.provision', () => {
   it('creates peer as PENDING and does NOT switch to REMOTE', async () => {
     const { service, prisma } = setup();
     prisma.remotePeer.findFirst.mockResolvedValue(null);
-    jest.spyOn(service as any, 'allocate').mockResolvedValue({ wgIp: '10.20.0.3', allocatedPort: 41001 });
+    prisma.$queryRaw.mockResolvedValue([{ wgIp: '10.20.0.2', allocatedPort: 41000 }]);
     const result = await service.provision('r1', 'u1');
     expect(result.wgIp).toBe('10.20.0.3');
-    // Peer created with PENDING, not ACTIVE
+    expect(result.allocatedPort).toBe(41001);
     expect(prisma.remotePeer.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ status: RemotePeerStatus.PENDING }) }),
     );
-    // No $transaction means no mode switch to REMOTE
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.router.update).not.toHaveBeenCalled();
+  });
+
+  it('non-régression : la réservation (verrou + écriture) est validée avant `wg set`', async () => {
+    const { service, prisma, wg } = setup();
+    prisma.remotePeer.findFirst.mockResolvedValue(null);
+    const order: string[] = [];
+    prisma.$executeRaw.mockImplementation(async () => { order.push('lock'); return 1; });
+    prisma.remotePeer.create.mockImplementation(async () => { order.push('insert'); return {}; });
+    prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
+      const result = await fn(prisma);
+      order.push('commit');
+      return result;
+    });
+    wg.addPeer.mockImplementation(async () => { order.push('addPeer'); });
+
+    await service.provision('r1', 'u1');
+
+    expect((prisma.$executeRaw.mock.calls[0][0] as Prisma.Sql).strings.join('')).toContain('pg_advisory_xact_lock');
+    expect(order).toEqual(['lock', 'insert', 'commit', 'addPeer']);
+  });
+
+  it('non-régression : deux provisionnements simultanés reçoivent des wgIp/ports distincts', async () => {
+    const { service, prisma, wg } = setup();
+    // Base simulée : le verrou advisory sérialise les transactions jusqu'au commit.
+    const rows: { routerId: string; wgIp: string; allocatedPort: number }[] = [];
+    let lockTail: Promise<void> = Promise.resolve();
+    prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
+      let release = () => {};
+      const tx = {
+        $executeRaw: async () => {
+          const previous = lockTail;
+          lockTail = new Promise<void>((r) => { release = r; });
+          await previous;
+          return 1;
+        },
+        $queryRaw: async () => {
+          await new Promise((r) => setImmediate(r));
+          return rows.map(({ wgIp, allocatedPort }) => ({ wgIp, allocatedPort }));
+        },
+        remotePeer: {
+          findFirst: async ({ where }: { where: { routerId: string } }) =>
+            rows.find((r) => r.routerId === where.routerId) ?? null,
+          create: async ({ data }: { data: { routerId: string; wgIp: string; allocatedPort: number } }) => {
+            rows.push({ routerId: data.routerId, wgIp: data.wgIp, allocatedPort: data.allocatedPort });
+            return data;
+          },
+        },
+      };
+      try {
+        return await fn(tx);
+      } finally {
+        release();
+      }
+    });
+
+    const [a, b] = await Promise.all([service.provision('r1', 'u1'), service.provision('r2', 'u1')]);
+
+    expect(a.wgIp).not.toBe(b.wgIp);
+    expect(a.allocatedPort).not.toBe(b.allocatedPort);
+    expect(new Set(wg.addPeer.mock.calls.map((c: unknown[]) => c[1])).size).toBe(2);
+  });
+
+  it('second provisionnement concurrent du même routeur → 409 sous verrou, aucun `wg set`', async () => {
+    const { service, prisma, wg } = setup();
+    prisma.remotePeer.findFirst.mockResolvedValue(PEER_PENDING);
+
+    await expect(service.provision('r1', 'u1')).rejects.toMatchObject({ status: HttpStatus.CONFLICT });
+    expect(wg.addPeer).not.toHaveBeenCalled();
+  });
+
+  it('conflit d’unicité à l’écriture → 409, aucun `wg set`', async () => {
+    const { service, prisma, wg } = setup();
+    prisma.remotePeer.findFirst.mockResolvedValue(null);
+    prisma.remotePeer.create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('dup', { code: 'P2002', clientVersion: '5' }),
+    );
+
+    await expect(service.provision('r1', 'u1')).rejects.toMatchObject({ status: HttpStatus.CONFLICT });
+    expect(wg.addPeer).not.toHaveBeenCalled();
+  });
+
+  it('non-régression : attente du verrou expirée (P2028) → 503 métier, aucun `wg set`', async () => {
+    const { service, prisma, wg } = setup();
+    prisma.$transaction.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('tx timeout', { code: 'P2028', clientVersion: '5' }),
+    );
+
+    await expect(service.provision('r1', 'u1')).rejects.toMatchObject({ status: HttpStatus.SERVICE_UNAVAILABLE });
+    expect(wg.addPeer).not.toHaveBeenCalled();
+  });
+
+  it('échec de `wg set` sur un peer neuf → la réservation est supprimée', async () => {
+    const { service, prisma, wg } = setup();
+    prisma.remotePeer.findFirst.mockResolvedValue(null);
+    wg.addPeer.mockRejectedValue(new Error('wg down'));
+
+    await expect(service.provision('r1', 'u1')).rejects.toMatchObject({ status: HttpStatus.SERVICE_UNAVAILABLE });
+    const created = prisma.remotePeer.create.mock.calls[0][0].data;
+    expect(prisma.remotePeer.deleteMany).toHaveBeenCalledWith({
+      where: { routerId: 'r1', wgPublicKey: created.wgPublicKey },
+    });
+  });
+
+  it('échec de `wg set` sur une réactivation → le peer révoqué retrouve son état', async () => {
+    const { service, prisma, wg } = setup();
+    const revoked = { ...PEER_PENDING, status: RemotePeerStatus.REVOKED, revokedAt: new Date(), serverPublicKey: 'spk', endpoint: 'e', accessOpenUntil: null, accessSourceIp: null };
+    prisma.remotePeer.findFirst.mockResolvedValue(revoked);
+    wg.addPeer.mockRejectedValue(new Error('wg down'));
+
+    await expect(service.provision('r1', 'u1')).rejects.toMatchObject({ status: HttpStatus.SERVICE_UNAVAILABLE });
+    expect(prisma.remotePeer.update).toHaveBeenLastCalledWith({
+      where: { id: 'peer-1' },
+      data: expect.objectContaining({ wgPublicKey: 'pk1', status: RemotePeerStatus.REVOKED, revokedAt: revoked.revokedAt }),
+    });
+    expect(prisma.remotePeer.deleteMany).not.toHaveBeenCalled();
   });
 });

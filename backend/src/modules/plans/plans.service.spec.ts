@@ -20,6 +20,7 @@ function makePrisma() {
     router: {
       findFirst: jest.fn(),
     },
+    voucher: { count: jest.fn().mockResolvedValue(0) },
     auditLog: { create: jest.fn() },
   } as unknown;
 }
@@ -147,6 +148,42 @@ describe('PlansService', () => {
       expect(prisma.plan.update.mock.calls[0][0].data).toEqual({ sharedUsers: 4 });
       await service.update('r1', 'p1', { name: 'Autre' });
       expect(prisma.plan.update.mock.calls[1][0].data).toEqual({ name: 'Autre' });
+    });
+  });
+
+  describe('durée verrouillée par les tickets en circulation (regression audit-p1 expiry)', () => {
+    it('refuse 409 si des tickets GENERATED/ACTIVE dépendent de la durée', async () => {
+      const { service, prisma } = makeService();
+      prisma.plan.findFirst.mockResolvedValue({ id: 'p1', name: 'P', durationMinutes: 1440 });
+      prisma.voucher.count.mockResolvedValue(3);
+
+      await expect(service.update('r1', 'p1', { durationMinutes: 60 })).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(prisma.voucher.count).toHaveBeenCalledWith({
+        where: { planId: 'p1', status: { in: ['GENERATED', 'ACTIVE'] } },
+      });
+      expect(prisma.plan.update).not.toHaveBeenCalled();
+    });
+
+    it('autorise le changement quand aucun ticket n’est en circulation', async () => {
+      const { service, prisma } = makeService();
+      prisma.plan.findFirst.mockResolvedValue({ id: 'p1', name: 'P', durationMinutes: 1440 });
+      prisma.plan.update.mockResolvedValue({});
+
+      await service.update('r1', 'p1', { durationMinutes: 60 });
+
+      expect(prisma.plan.update.mock.calls[0][0].data).toEqual({ durationMinutes: 60 });
+    });
+
+    it('même durée renvoyée : pas de contrôle ni de refus', async () => {
+      const { service, prisma } = makeService();
+      prisma.plan.findFirst.mockResolvedValue({ id: 'p1', name: 'P', durationMinutes: 60 });
+      prisma.plan.update.mockResolvedValue({});
+
+      await service.update('r1', 'p1', { durationMinutes: 60, name: 'X' });
+
+      expect(prisma.voucher.count).not.toHaveBeenCalled();
     });
   });
 });

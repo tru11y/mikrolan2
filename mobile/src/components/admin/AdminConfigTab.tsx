@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/src/lib/api';
 import { describeError } from '@/src/lib/errors';
 import { Button, ErrorState, Field, SectionTitle, SkeletonCard, space, useToast } from '@/src/components/ui';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 
 export function AdminConfigTab() {
   const { t } = useTranslation();
@@ -44,6 +44,22 @@ export function AdminConfigTab() {
     onError: (e) => toast.error(describeError(e).message),
   });
 
+  const restartMutation = useMutation({
+    mutationFn: () => api.admin.restartApi(),
+    onSuccess: () => toast.success('Redémarrage de l\'API en cours…'),
+    onError: (e) => toast.error(describeError(e).message),
+  });
+
+  const confirmRestart = () =>
+    Alert.alert(
+      'Redémarrer l\'API ?',
+      'Le service backend va redémarrer. Les requêtes en cours seront coupées quelques secondes.',
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Redémarrer', style: 'destructive', onPress: () => restartMutation.mutate() },
+      ],
+    );
+
   if (configQuery.isLoading) return <SkeletonCard />;
   if (configQuery.isError) return <ErrorState message={describeError(configQuery.error).message} onRetry={() => configQuery.refetch()} retrying={configQuery.isFetching} />;
 
@@ -55,6 +71,9 @@ export function AdminConfigTab() {
       <Field label={t('admin.paymentInstructions')} value={instructions} onChangeText={setInstructions} placeholder={t('admin.paymentInstructionsPlaceholder')} multiline />
       <Field label={t('admin.supportWhatsapp')} value={supportWhatsapp} onChangeText={setSupportWhatsapp} placeholder={t('admin.supportWhatsappPlaceholder')} keyboardType="phone-pad" />
       <Button title={t('admin.saveConfig')} variant="primary" onPress={() => saveMutation.mutate()} loading={saveMutation.isPending} />
+
+      <SectionTitle>Système</SectionTitle>
+      <Button title="Redémarrer l'API" variant="danger" onPress={confirmRestart} loading={restartMutation.isPending} />
     </View>
   );
 }

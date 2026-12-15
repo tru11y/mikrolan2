@@ -17,6 +17,7 @@ const mockPrisma = {
   tenant: { findUnique: jest.fn(), update: jest.fn() },
   passwordResetCode: { deleteMany: jest.fn() },
   refreshToken: { deleteMany: jest.fn() },
+  emailChangeCode: { deleteMany: jest.fn() },
   $transaction: jest.fn(),
 };
 
@@ -165,6 +166,8 @@ describe('anonymizeDeletedUsers', () => {
       where: { email: 'jean@example.com' },
     });
     expect(mockPrisma.refreshToken.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
+    // Non-régression : les EmailChangeCode (newEmail) ne doivent pas survivre à l'anonymisation.
+    expect(mockPrisma.emailChangeCode.deleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
     expect(mockPrisma.user.update).toHaveBeenCalledWith({
       where: { id: 'u1' },
       data: expect.objectContaining({

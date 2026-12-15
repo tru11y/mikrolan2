@@ -84,6 +84,12 @@ export class RoutersController {
     return this.routers.getCredentials(id);
   }
 
+  @Get(':id/credentials/username')
+  @Roles(UserRole.ADMIN)
+  getCredentialUsername(@Param('id', ParseUUIDPipe) id: string) {
+    return this.routers.getCredentialUsername(id);
+  }
+
   @Delete(':id')
   @Roles(UserRole.ADMIN)
   @HttpCode(200)

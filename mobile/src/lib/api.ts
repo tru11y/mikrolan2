@@ -4,7 +4,7 @@ import axios, {
   type AxiosInstance,
   type AxiosRequestConfig,
 } from 'axios';
-import { classifyRefreshError, interceptorRefreshOutcome } from './authRestore';
+import { classifyRefreshError, interceptorRefreshOutcome, isReauthChallenge } from './authRestore';
 import { parseStoredTokens, serializeTokens } from './authTokens';
 import {
   deleteStoredValue,
@@ -801,11 +801,37 @@ export type VoucherBatch = {
   voucherCount: number;
   /** Tickets confirmés côté RouterOS = réellement disponibles. */
   provisionedCount: number;
+  /** Tickets confirmés et jamais utilisés : il en reste à vendre. Absent sur un serveur plus ancien. */
+  sellableCount?: number;
   status: VoucherBatchStatus;
   createdAt: string;
   completedAt: string | null;
   plan: { name: string; priceXof: number };
 };
+
+export interface RouterImportPreview {
+  totalOnRouter: number;
+  importable: number;
+  alreadyInMikrolan: number;
+  alreadyUsed: number;
+  disabled: number;
+  invalid: number;
+  byPlan: { planId: string; planName: string; profile: string; count: number }[];
+  unmatchedProfiles: { profile: string; count: number; reason: 'NO_PLAN' | 'SEVERAL_PLANS' }[];
+}
+
+/** Ticket lu sur le routeur par le mobile (LAN), candidat à l'import. */
+export interface RouterImportLanItem {
+  mikrotikId: string;
+  name: string;
+  password: string;
+  profile: string;
+}
+
+export interface RouterImportResult extends RouterImportPreview {
+  imported: number;
+  batchIds: string[];
+}
 
 export type BatchDeletionPreview = {
   batchId: string | null;
@@ -1080,6 +1106,8 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
+    const errorCode = (error.response?.data as { errorCode?: unknown } | undefined)?.errorCode;
+    if (isReauthChallenge(error.response?.status, errorCode)) return Promise.reject(error);
     const original = error.config as RetryableConfig | undefined;
     if (
       error.response?.status === 401 &&
@@ -1275,7 +1303,13 @@ export const api = {
     async setPassword(password: string): Promise<void> {
       await apiClient.post('/auth/set-password', { password });
     },
-    async deleteAccount(opts: { password?: string; googleIdToken?: string }): Promise<void> {
+    async deleteAccount(opts: {
+      password?: string;
+      googleIdToken?: string;
+      appleIdentityToken?: string;
+      appleNonce?: string;
+      totpCode?: string;
+    }): Promise<void> {
       await apiClient.delete('/auth/me', { data: opts });
     },
     async registerPushToken(token: string): Promise<void> {
@@ -1737,6 +1771,39 @@ export const api = {
     async cleanupVouchers(id: string): Promise<BulkDeletionResult> {
       const res = await apiClient.delete<ApiEnvelope<BulkDeletionResult>>(
         `/routers/${id}/vouchers/cleanup`,
+      );
+      return unwrap(res);
+    },
+    // Reprise des tickets déjà présents sur le routeur (lecture seule côté RouterOS).
+    async previewRouterImport(id: string): Promise<RouterImportPreview> {
+      const res = await apiClient.get<ApiEnvelope<RouterImportPreview>>(
+        `/routers/${id}/vouchers/import-preview`,
+      );
+      return unwrap(res);
+    },
+    async importRouterTickets(id: string): Promise<RouterImportResult> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportResult>>(
+        `/routers/${id}/vouchers/import`,
+      );
+      return unwrap(res);
+    },
+    async previewRouterImportLan(
+      id: string,
+      payload: { items: RouterImportLanItem[]; observedRouterIdentity?: string },
+    ): Promise<RouterImportPreview> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportPreview>>(
+        `/routers/${id}/vouchers/import-lan/preview`,
+        payload,
+      );
+      return unwrap(res);
+    },
+    async importRouterTicketsLan(
+      id: string,
+      payload: { items: RouterImportLanItem[]; observedRouterIdentity?: string },
+    ): Promise<RouterImportResult> {
+      const res = await apiClient.post<ApiEnvelope<RouterImportResult>>(
+        `/routers/${id}/vouchers/import-lan`,
+        payload,
       );
       return unwrap(res);
     },
@@ -2204,14 +2271,6 @@ export const api = {
       );
       return unwrap(res);
     },
-    /** @deprecated Use enterDiagnostic + confirmedReboot instead */
-    async rebootRouter(
-      tenantId: string,
-      routerId: string,
-      confirmToken: string,
-    ): Promise<void> {
-      await apiClient.post(`/admin/tenants/${tenantId}/routers/${routerId}/reboot`, { confirmToken });
-    },
     async patchSubscription(
       tenantId: string,
       patch: {
@@ -2339,6 +2398,13 @@ export const api = {
     },
     async billingAudit(): Promise<unknown> {
       const res = await apiClient.get<ApiEnvelope<unknown>>('/admin/billing-audit');
+      return unwrap(res);
+    },
+    /** Redémarre le process API (systemd relance). La requête est coupée par le restart. */
+    async restartApi(): Promise<{ scheduled: true; delayMs: number }> {
+      const res = await apiClient.post<ApiEnvelope<{ scheduled: true; delayMs: number }>>(
+        '/admin/system/restart',
+      );
       return unwrap(res);
     },
   },
