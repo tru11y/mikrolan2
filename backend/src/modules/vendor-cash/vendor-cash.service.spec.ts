@@ -413,6 +413,44 @@ describe('VendorCashService.cancelRemittance', () => {
   });
 });
 
+describe('VendorCashService.summary — la carte « non confiés »', () => {
+  it('ne lit rien et rend zéro tant qu\'aucun ticket n\'a jamais été confié', async () => {
+    const db = makeDb();
+    db.user.findMany.mockResolvedValue([]);
+    db.vendorTicketHandout.findFirst.mockResolvedValue(null);
+
+    const result = await makeService(db).summary(OWNER);
+
+    expect(result.unassigned).toEqual({ ticketCount: 0, valueXof: 0 });
+    // Sans borne, cette lecture chargerait tous les vouchers consommés du tenant.
+    expect(db.voucher.findMany).not.toHaveBeenCalled();
+  });
+
+  it('borne la lecture au premier confiage, pas « depuis toujours »', async () => {
+    const db = makeDb();
+    const firstHandoutAt = new Date('2026-11-14T08:00:00.000Z');
+    db.user.findMany.mockResolvedValue([]);
+    db.vendorTicketHandout.findFirst.mockResolvedValue({ handedAt: firstHandoutAt });
+    db.voucher.findMany.mockResolvedValue([
+      {
+        status: 'USED',
+        usedAt: new Date('2026-12-01T09:00:00.000Z'),
+        priceXofAtActivation: 500,
+        priceSnapshotSource: 'EXACT',
+        plan: { priceXof: 500 },
+      },
+    ]);
+
+    const result = await makeService(db).summary(OWNER);
+
+    expect(result.unassigned).toEqual({ ticketCount: 1, valueXof: 500 });
+    const where = (db.voucher.findMany.mock.calls[0][0] as { where: Record<string, unknown> })
+      .where;
+    expect(where).toMatchObject({ handoutId: null });
+    expect(where.usedAt).toMatchObject({ gt: firstHandoutAt });
+  });
+});
+
 describe('VendorCashService — refus des rôles interdits sur chaque entrée', () => {
   const forbiddenRoles = [UserRole.MEMBER, UserRole.TICKET_VERIFIER, UserRole.SUPER_ADMIN];
 
