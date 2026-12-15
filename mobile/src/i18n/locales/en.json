@@ -1225,7 +1225,11 @@
     "rebootSuccess": "Rebooting (~45s).",
     "routerUnreachable": "Router unreachable (not on LAN and no PRO tunnel).",
     "deleteConfirmTitle": "Delete this router?",
-    "deleteConfirmMessage": "\"{{name}}\" will be permanently deleted as if it was never added: remote access disabled, generated tickets and files erased. Cannot be undone."
+    "deleteConfirmMessage": "\"{{name}}\" will be permanently deleted as if it was never added: remote access disabled, generated tickets and files erased. Cannot be undone.",
+    "sectionRouter": "This router",
+    "sectionHotspot": "Hotspot",
+    "sectionRemote": "Technical access",
+    "sectionSensitive": "Sensitive zone"
   },
   "routerCredentials": {
     "screenTitle": "Router credentials",

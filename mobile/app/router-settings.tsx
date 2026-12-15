@@ -11,10 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, extractErrorMessage } from '@/src/lib/api';
-import {
-  deleteLocalCredentials,
-  getLocalCredentials,
-} from '@/src/lib/router-credentials';
+import { deleteLocalCredentials, getLocalCredentials } from '@/src/lib/router-credentials';
 import { withApi } from '@/src/services/mikrotik-lan/MikroTikApiClient';
 import { forgetRouterIdentity, resolveVerifiedLanRoute } from '@/src/lib/lanRouting';
 import { createVoucherIdempotencyRepo, type KeyValueStorage } from '@/src/lib/voucherIdempotency';
@@ -25,15 +22,21 @@ import {
   type ActionSheetAction,
   Banner,
   Button,
+  Card,
   ConfirmDialog,
   Field,
+  icon as iconScale,
   Label,
   Press,
+  radius,
+  Row,
   space,
-  Subtitle,
-  Title,
+  type as typeScale,
+  weight,
+  withAlpha,
   type IoniconName,
 } from '@/src/components/ui';
+import { groupRouterSettings, type RouterSettingsSectionKey } from '@/src/lib/routerSettingsSections';
 import { useTheme } from '@/src/providers/theme-provider';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
@@ -64,9 +67,89 @@ async function purgeRouterLocalData(routerId: string): Promise<void> {
   const voucherIntentions = createVoucherIdempotencyRepo(AsyncStorage as unknown as KeyValueStorage, randomUUID);
   await Promise.all([
     forgetRouterIdentity(routerId).catch((e) => reportSilent('router-settings.forget-identity', e, { routerId })),
-    voucherIntentions.forgetRouter(routerId).catch((e) => reportSilent('router-settings.forget-vouchers', e, { routerId })),
+    voucherIntentions
+      .forgetRouter(routerId)
+      .catch((e) => reportSilent('router-settings.forget-vouchers', e, { routerId })),
   ]);
 }
+
+/** Pastille d'icône des lignes de réglage — un seul rendu pour toutes. */
+function RowIcon({ name, color }: { name: IoniconName; color: string }) {
+  const theme = useTheme();
+  return (
+    <View
+      style={{
+        width: 40,
+        height: 40,
+        borderRadius: radius.md,
+        backgroundColor: theme.surfaceAlt,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Ionicons name={name} size={iconScale.md} color={color} />
+    </View>
+  );
+}
+
+function SectionLabel({ children }: { children: string }) {
+  const theme = useTheme();
+  return (
+    <Text
+      style={{
+        color: theme.textMuted,
+        fontSize: typeScale.caption,
+        fontWeight: weight.bold,
+        letterSpacing: 0.6,
+        textTransform: 'uppercase',
+        marginBottom: space.sm,
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+function SettingsRow({ item, first }: { item: Item; first: boolean }) {
+  const theme = useTheme();
+  return (
+    <Press accessibilityRole="button" accessibilityLabel={item.title} onPress={item.onPress}>
+      <Row
+        style={{
+          gap: space.sm,
+          paddingHorizontal: space.lg,
+          paddingVertical: space.md,
+          minHeight: 64,
+          borderTopWidth: first ? 0 : 1,
+          borderTopColor: theme.border,
+        }}
+      >
+        <RowIcon name={item.icon} color={item.color} />
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text
+            style={{
+              color: item.danger ? theme.danger : theme.text,
+              fontSize: typeScale.body,
+              fontWeight: weight.bold,
+            }}
+          >
+            {item.title}
+          </Text>
+          <Text style={{ color: theme.textMuted, fontSize: typeScale.caption }}>{item.subtitle}</Text>
+        </View>
+        <View style={{ width: iconScale.md, alignItems: 'center' }}>
+          <Ionicons name="chevron-forward" size={iconScale.md} color={theme.textMuted} />
+        </View>
+      </Row>
+    </Press>
+  );
+}
+
+const SECTION_LABEL_KEY: Record<RouterSettingsSectionKey, string> = {
+  hotspot: 'routerSettings.sectionHotspot',
+  remote: 'routerSettings.sectionRemote',
+  sensitive: 'routerSettings.sectionSensitive',
+};
 
 export default function RouterSettingsScreen() {
   const theme = useTheme();
@@ -87,9 +170,7 @@ export default function RouterSettingsScreen() {
   } | null>(null);
   const closeSheet = () => setSheet(null);
   const [rebootBusy, setRebootBusy] = useState(false);
-  const [rebootResult, setRebootResult] = useState<
-    { tone: 'success' | 'danger'; text: string } | null
-  >(null);
+  const [rebootResult, setRebootResult] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
   const routerQuery = useQuery({
     queryKey: ['router', routerId],
@@ -183,8 +264,7 @@ export default function RouterSettingsScreen() {
     }
   }
 
-  const go = (pathname: string) =>
-    router.push({ pathname, params: { routerId } });
+  const go = (pathname: string) => router.push({ pathname, params: { routerId } });
   async function rebootRouter() {
     if (!routerId) return;
     setRebootBusy(true);
@@ -402,19 +482,18 @@ export default function RouterSettingsScreen() {
                         return;
                       }
                       const pkg = 'com.mikrotik.android.tikapp';
-                      IntentLauncher.startActivityAsync(
-                        'android.intent.action.MAIN',
-                        { packageName: pkg },
-                      ).catch(() => {
-                        Linking.openURL(`market://details?id=${pkg}`).catch(() => {
-                          setSheet({
-                            icon: 'cube-outline',
-                            title: t('routerSettings.winbox'),
-                            message: t('routerSettings.mikrotikNotInstalled'),
-                            actions: [{ label: t('common.close'), variant: 'cancel', onPress: closeSheet }],
+                      IntentLauncher.startActivityAsync('android.intent.action.MAIN', { packageName: pkg }).catch(
+                        () => {
+                          Linking.openURL(`market://details?id=${pkg}`).catch(() => {
+                            setSheet({
+                              icon: 'cube-outline',
+                              title: t('routerSettings.winbox'),
+                              message: t('routerSettings.mikrotikNotInstalled'),
+                              actions: [{ label: t('common.close'), variant: 'cancel', onPress: closeSheet }],
+                            });
                           });
-                        });
-                      });
+                        },
+                      );
                     },
                   },
                   { label: t('common.close'), variant: 'cancel', onPress: closeSheet },
@@ -435,136 +514,94 @@ export default function RouterSettingsScreen() {
     },
   ];
 
+  const sections = groupRouterSettings(items);
+  const routerName = routerQuery.data?.alias || routerQuery.data?.identity || '';
+
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title={t('routerSettings.screenTitle')} back />
-      <ScrollView
-        contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: navHeight }}
-      >
-        {/* Settings list (single card, dividers) */}
-        <View
-          style={{
-            backgroundColor: theme.surface,
-            borderRadius: 16,
-            overflow: 'hidden',
-          }}
-        >
-          {items.map((item, i) => (
-            <Press
-              key={item.id}
-              onPress={item.onPress}
-              style={{
-                padding: 16,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                borderTopWidth: i === 0 ? 0 : 1,
-                borderTopColor: theme.border,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 14,
-                  flex: 1,
-                  paddingRight: 8,
-                }}
-              >
-                <View
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
-                    backgroundColor: theme.surfaceAlt,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Ionicons name={item.icon} size={20} color={item.color} />
-                </View>
-                <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: navHeight }}>
+        {error ? <Banner tone="danger">{error}</Banner> : null}
+
+        {/* D'abord : de quel routeur parle-t-on, et comment il s'appelle. */}
+        <View>
+          <SectionLabel>{t('routerSettings.sectionRouter')}</SectionLabel>
+          <Card>
+            {routerName ? (
+              <Row style={{ gap: space.sm, justifyContent: 'flex-start' }}>
+                <RowIcon name="hardware-chip-outline" color={theme.primary} />
+                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                   <Text
-                    style={{
-                      color: item.danger ? theme.danger : theme.text,
-                      fontSize: 14,
-                      fontWeight: '700',
-                    }}
+                    numberOfLines={1}
+                    style={{ color: theme.text, fontSize: typeScale.bodyLg, fontWeight: weight.bold }}
                   >
-                    {item.title}
+                    {routerName}
                   </Text>
-                  <Text
-                    style={{ color: theme.textMuted, fontSize: 12, marginTop: 1 }}
-                  >
-                    {item.subtitle}
-                  </Text>
+                  {routerQuery.data?.identity ? (
+                    <Text
+                      numberOfLines={1}
+                      style={{ color: theme.textMuted, fontSize: typeScale.caption, fontFamily: theme.mono }}
+                    >
+                      {routerQuery.data.identity}
+                    </Text>
+                  ) : null}
                 </View>
+              </Row>
+            ) : null}
+            <Label>{t('routerSettings.alias')}</Label>
+            <Field value={alias} onChangeText={setAlias} placeholder={t('routerSettings.routerNamePlaceholder')} />
+            <Button title={t('common.save')} onPress={saveAlias} loading={aliasBusy} />
+
+            <Row style={{ gap: space.sm, paddingTop: space.sm, borderTopWidth: 1, borderTopColor: theme.border }}>
+              <RowIcon name="notifications-outline" color={theme.primary} />
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <Text style={{ color: theme.text, fontSize: typeScale.body, fontWeight: weight.bold }}>
+                  {t('routerSettings.pushNotifications')}
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: typeScale.caption }}>
+                  {t('routerSettings.pushSubtitle')}
+                </Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color={theme.textMuted} />
-            </Press>
-          ))}
+              <Switch
+                value={pushEnabled}
+                onValueChange={togglePush}
+                accessibilityLabel={t('routerSettings.pushNotifications')}
+                trackColor={{ false: theme.border, true: theme.primary }}
+                thumbColor={theme.onStrong}
+              />
+            </Row>
+          </Card>
         </View>
 
-        {/* Notifications push pour ce routeur */}
-        <View
-          style={{
-            backgroundColor: theme.surface,
-            borderRadius: 16,
-            padding: 16,
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1 }}>
+        {/* Puis les réglages, par nature : le hotspot, les outils techniques,
+            et ce qui coupe le service — plus noyé au milieu de la même liste. */}
+        {sections.map((section) => (
+          <View key={section.key}>
+            <SectionLabel>{t(SECTION_LABEL_KEY[section.key])}</SectionLabel>
             <View
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
-                backgroundColor: theme.surfaceAlt,
-                alignItems: 'center',
-                justifyContent: 'center',
+                backgroundColor: theme.surface,
+                borderRadius: radius.xl,
+                overflow: 'hidden',
+                borderWidth: section.key === 'sensitive' ? 1 : 0,
+                borderColor: withAlpha(theme.danger, 0.3),
               }}
             >
-              <Ionicons name="notifications-outline" size={20} color={theme.primary} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ color: theme.text, fontSize: 14, fontWeight: '700' }}>
-                {t('routerSettings.pushNotifications')}
-              </Text>
-              <Text style={{ color: theme.textMuted, fontSize: 12, marginTop: 1 }}>
-                {t('routerSettings.pushSubtitle')}
-              </Text>
+              {section.items.map((item, i) => (
+                <SettingsRow key={item.id} item={item} first={i === 0} />
+              ))}
+              {section.key === 'sensitive' ? (
+                <View style={{ padding: space.lg, borderTopWidth: 1, borderTopColor: theme.border }}>
+                  <Button
+                    title={t('routerSettings.deleteRouter')}
+                    variant="danger"
+                    onPress={() => setRemoveOpen(true)}
+                  />
+                </View>
+              ) : null}
             </View>
           </View>
-          <Switch
-            value={pushEnabled}
-            onValueChange={togglePush}
-            trackColor={{ false: theme.border, true: theme.primary }}
-            thumbColor={theme.onStrong}
-          />
-        </View>
-
-        {error ? <Banner tone="danger">{error}</Banner> : null}
-        <View
-          style={{
-            backgroundColor: theme.surface,
-            borderRadius: 16,
-            padding: 16,
-            gap: 12,
-          }}
-        >
-          <Label>{t('routerSettings.alias')}</Label>
-          <Field value={alias} onChangeText={setAlias} placeholder={t('routerSettings.routerNamePlaceholder')} />
-          <Button title={t('common.save')} onPress={saveAlias} loading={aliasBusy} />
-        </View>
-
-        <Button
-          title={t('routerSettings.deleteRouter')}
-          variant="danger"
-          onPress={() => setRemoveOpen(true)}
-        />
+        ))}
       </ScrollView>
 
       <ConfirmDialog
@@ -588,7 +625,9 @@ export default function RouterSettingsScreen() {
         visible={removeOpen}
         icon="trash-outline"
         title={t('routerSettings.deleteConfirmTitle')}
-        message={t('routerSettings.deleteConfirmMessage', { name: routerQuery.data?.alias || routerQuery.data?.identity || '' })}
+        message={t('routerSettings.deleteConfirmMessage', {
+          name: routerQuery.data?.alias || routerQuery.data?.identity || '',
+        })}
         confirmLabel={t('common.delete')}
         busy={removeBusy}
         onConfirm={removeRouter}

@@ -1225,7 +1225,11 @@
     "rebootSuccess": "Redémarrage en cours (~45s).",
     "routerUnreachable": "Routeur injoignable (hors LAN et hors tunnel PRO).",
     "deleteConfirmTitle": "Supprimer ce routeur ?",
-    "deleteConfirmMessage": "« {{name}} » sera supprimé définitivement, comme s'il n'avait jamais été ajouté : accès à distance désactivé, tickets et fichiers générés effacés. Impossible à annuler."
+    "deleteConfirmMessage": "« {{name}} » sera supprimé définitivement, comme s'il n'avait jamais été ajouté : accès à distance désactivé, tickets et fichiers générés effacés. Impossible à annuler.",
+    "sectionRouter": "Ce routeur",
+    "sectionHotspot": "Hotspot",
+    "sectionRemote": "Accès technique",
+    "sectionSensitive": "Zone sensible"
   },
   "routerCredentials": {
     "screenTitle": "Identifiants du routeur",
