@@ -202,7 +202,12 @@
     "deleteConfirmMessage": "This cannot be undone. Once you sign in again, your account and your access to MikroLan will be deleted.",
     "darkMode": "Dark mode",
     "darkModeOn": "Dark theme enabled",
-    "darkModeOff": "Light theme enabled"
+    "darkModeOff": "Light theme enabled",
+    "groupProfile": "Profile",
+    "groupPreferences": "Preferences",
+    "groupSecurity": "Security",
+    "groupManage": "Manage my business",
+    "groupDanger": "Danger zone"
   },
   "appDownload": {
     "title": "App download",
