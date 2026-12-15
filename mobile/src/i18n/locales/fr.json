@@ -889,7 +889,11 @@
     "saveRouter": "Enregistrer le routeur",
     "nameConflict": "Vous avez déjà un routeur nommé « {{name}} ». Choisissez un autre nom.",
     "nameAdapted": "Le nom « {{name}} » est déjà utilisé par un autre de vos routeurs, nous l'avons adapté.",
-    "addressRequired": "Renseignez l'adresse du routeur"
+    "addressRequired": "Renseignez l'adresse du routeur",
+    "stepFind": "Trouver le routeur",
+    "stepConnect": "Se connecter au routeur",
+    "stepConnectHint": "Identifiants administrateur RouterOS. Ils restent sur votre téléphone.",
+    "stepName": "Nommer et enregistrer"
   },
   "sessions": {
     "title": "Clients connectés",
