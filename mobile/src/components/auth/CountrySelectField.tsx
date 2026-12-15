@@ -39,10 +39,16 @@ export function CountrySelectField({
   const results = useMemo(() => filterCountries(COUNTRIES, query), [query]);
   const selected = COUNTRIES.find((c) => c.name === value);
 
-  function choose(name: string) {
-    onChange(name);
+  // Le filtre ne doit jamais survivre à la fermeture : sinon la liste rouvre
+  // filtrée sur une recherche oubliée, pays réel introuvable.
+  function close() {
     setOpen(false);
     setQuery('');
+  }
+
+  function choose(name: string) {
+    onChange(name);
+    close();
   }
 
   return (
@@ -73,7 +79,7 @@ export function CountrySelectField({
         }}
       >
         <View style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-          <Text style={{ fontSize: typeScale.h2 }}>{selected?.flag ?? ''}</Text>
+          {selected ? <Text style={{ fontSize: typeScale.h2 }}>{selected.flag}</Text> : null}
           <Text
             style={{
               flex: 1,
@@ -89,7 +95,7 @@ export function CountrySelectField({
         </View>
       </Press>
 
-      <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} animationType="slide" transparent onRequestClose={close}>
         <View style={{ flex: 1, backgroundColor: withAlpha(theme.bg, 0.98), paddingTop: insets.top }}>
           <View
             style={{
@@ -103,7 +109,7 @@ export function CountrySelectField({
             <Text style={{ flex: 1, color: theme.text, fontSize: typeScale.h2, fontWeight: weight.heavy }}>
               {labels.label}
             </Text>
-            <Press accessibilityLabel={labels.close} onPress={() => setOpen(false)} hitSlop={8}>
+            <Press accessibilityLabel={labels.close} onPress={close} hitSlop={8}>
               <View style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
                 <Ionicons name="close" size={icon.lg} color={theme.text} />
               </View>

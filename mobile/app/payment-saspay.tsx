@@ -1,5 +1,6 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   ActivityIndicator,
   AppState,
@@ -16,6 +17,7 @@ import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import { useTranslation } from 'react-i18next';
 import { api, type BillingPeriod } from '@/src/lib/api';
 import { describeError } from '@/src/lib/errors';
+import { loadTiers, periodPrice } from '@/src/config/tiers';
 import { reportSilent } from '@/src/lib/report';
 import {
   billingPeriodKey,
@@ -73,6 +75,18 @@ function PaymentSaspayScreen() {
   const [creating, setCreating] = useState(false);
   const [opening, setOpening] = useState(false);
   const [pollingSlow, setPollingSlow] = useState(false);
+
+  // `amount` n'existe qu'une fois le checkout créé. Avant le paiement, le prix
+  // affiché vient donc de la grille tarifaire, sinon la première carte titrerait
+  // un « — » à la place de l'information décisive.
+  const tiersQuery = useQuery({ queryKey: ['tiers'], queryFn: loadTiers });
+  const previewAmount =
+    tierKey === null
+      ? null
+      : (() => {
+          const tier = (tiersQuery.data ?? []).find((x) => x.key === tierKey);
+          return tier ? periodPrice(tier, billingPeriod === 'ANNUAL') : null;
+        })();
 
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const slowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -209,7 +223,7 @@ function PaymentSaspayScreen() {
     setPollingSlow(false);
   }, [stopPolling]);
 
-  const formattedAmount = formatPaymentAmount(amount, currency, i18n.language);
+  const formattedAmount = formatPaymentAmount(amount ?? previewAmount, currency, i18n.language);
   const periodLabel = t(billingPeriodKey(billingPeriod));
   const outcome = status === null ? null : paymentOutcome(status);
   const outcomeColor = outcome?.tone === 'success' ? theme.success : theme.danger;
