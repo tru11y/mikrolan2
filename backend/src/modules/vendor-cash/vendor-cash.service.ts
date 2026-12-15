@@ -735,14 +735,25 @@ export class VendorCashService {
    * ventes du portail (generationType AUTO, hors périmètre vendeur).
    */
   private async unassignedConsumed(): Promise<{ ticketCount: number; valueXof: number }> {
+    // Borné au premier confiage du tenant, et pas « depuis toujours » : avant
+    // ce confiage, AUCUN ticket n'était confié, donc la carte ne ferait que
+    // répéter le chiffre d'affaires historique du routeur — et la lecture
+    // chargerait tous les vouchers consommés du tenant.
+    const firstHandout = await this.prisma.vendorTicketHandout.findFirst({
+      select: { handedAt: true },
+      orderBy: { handedAt: 'asc' },
+    });
+    if (!firstHandout) return { ticketCount: 0, valueXof: 0 };
+
+    const period: Period = { start: firstHandout.handedAt, end: new Date() };
     const rows = await this.prisma.voucher.findMany({
-      where: { handoutId: null, usedAt: { not: null } },
+      where: {
+        handoutId: null,
+        usedAt: { gt: period.start, lte: period.end },
+      },
       select: COUNTABLE_SELECT,
     });
-    const expected = computeExpected(rows.map(toCountable), {
-      start: new Date(0),
-      end: new Date(),
-    });
+    const expected = computeExpected(rows.map(toCountable), period);
     return { ticketCount: expected.ticketCount, valueXof: expected.expectedXof };
   }
 }
