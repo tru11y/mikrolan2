@@ -83,7 +83,7 @@ export const TERMS_HTML = `<!DOCTYPE html>
 export const PRIVACY_HTML = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Politique de confidentialité — MikroLan</title>${STYLE}</head><body>
 <h1>Politique de confidentialité</h1>
-<p class="meta">Version du 22 octobre 2026 — loi n° 2013-450 du 19 juin 2013 relative à la protection des données à caractère personnel</p>
+<p class="meta">Version du 15 décembre 2026 — réglementation applicable à la protection des données à caractère personnel</p>
 
 <h2>1. Responsable du traitement et rôles</h2>
 <p>Solqueflo Balley — <a href="mailto:solqueflo.balley@epitech.eu">solqueflo.balley@epitech.eu</a>.</p>
@@ -125,7 +125,7 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
   <li><strong>Google et Apple</strong> — connexion avec Google / Apple, si vous choisissez cette méthode.</li>
   <li><strong>Sentry</strong> — rapports d'erreurs techniques.</li>
 </ul>
-<p>Certains de ces prestataires sont situés hors de Côte d'Ivoire ; ces transferts sont encadrés par les garanties contractuelles et de sécurité de ces prestataires, dans le respect de la loi n° 2013-450.</p>
+<p>Certains de ces prestataires sont situés hors de votre pays d'exploitation ; ces transferts sont encadrés par les garanties contractuelles et de sécurité de ces prestataires, dans le respect de la réglementation applicable à la protection des données à caractère personnel.</p>
 
 <h2>5. Durées de conservation</h2>
 <ul>
@@ -145,7 +145,7 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
   <li><strong>Suppression :</strong> Mon compte &gt; Supprimer mon compte.</li>
   <li><strong>Opposition aux notifications :</strong> Mon compte &gt; Notifications.</li>
   <li><strong>Autres demandes (accès, portabilité…) :</strong> <a href="mailto:solqueflo.balley@epitech.eu">solqueflo.balley@epitech.eu</a>. Nous pouvons vous demander un justificatif d'identité et répondons sous 30 jours.</li>
-  <li><strong>Réclamation :</strong> vous pouvez saisir l'Autorité de Régulation des Télécommunications/TIC de Côte d'Ivoire (ARTCI).</li>
+  <li><strong>Réclamation :</strong> si notre réponse ne vous satisfait pas, vous pouvez saisir l'autorité de contrôle compétente en matière de protection des données à caractère personnel de votre pays de résidence.</li>
 </ul>
 
 <h2>7. Violation de données</h2>
