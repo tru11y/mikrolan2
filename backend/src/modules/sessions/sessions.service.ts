@@ -17,6 +17,7 @@ import { EventsService } from '../events/events.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EventLogService } from '../events/event-log.service';
 import { assertObservedRouterIdentity } from '../../common/routeros/router-identity.guard';
+import { formatNotifDate } from '../../common/format/datetime';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { listActive, removeActive } from '../../common/routeros/hotspot.ops';
 import type { ApiRow } from '../../common/routeros/routeros-api.client';
@@ -101,8 +102,12 @@ export class SessionsService {
     const now = new Date();
     const codes = [...new Set(active.map((r) => r.user).filter(Boolean))];
 
+    // Ce chemin (sync app/LAN depuis /ip/hotspot/active) ne possède QUE les
+    // sessions non-RADIUS (acctSessionId null). Les sessions RADIUS sont gérées
+    // par l'accounting FreeRADIUS (clé acctSessionId) : les terminer ou les
+    // réécrire ici corromprait leur comptage (usedBytes) et les rouvrirait à tort.
     const open = await this.prisma.session.findMany({
-      where: { routerId, status: SessionStatus.ACTIVE },
+      where: { routerId, status: SessionStatus.ACTIVE, acctSessionId: null },
       select: { id: true, voucher: { select: { code: true } } },
     });
     const ended = open.filter((s) => !codes.includes(s.voucher.code));
@@ -111,13 +116,20 @@ export class SessionsService {
         where: { id: { in: ended.map((s) => s.id) } },
         data: { status: SessionStatus.TERMINATED, terminatedAt: now },
       });
+      const router = await this.prisma.router.findUnique({
+        where: { id: routerId },
+        select: { alias: true, identity: true },
+      });
+      const routerName = router?.alias || router?.identity;
       // Poussé sur le flux mais pas persisté en notification : une fin de
       // session est un fait de tableau de bord, pas une alerte à relire.
       for (const session of ended) {
         this.events.publish(tenantId, {
           type: NotificationType.SESSION_ENDED,
-          title: 'Session terminée',
-          body: `Le ticket ${session.voucher.code} s'est déconnecté.`,
+          title: `Ticket ${session.voucher.code} déconnecté`,
+          body: [routerName && `Routeur ${routerName}`, formatNotifDate(now)]
+            .filter(Boolean)
+            .join('\n'),
           data: { routerId, sessionId: session.id, code: session.voucher.code },
         });
       }
@@ -135,7 +147,12 @@ export class SessionsService {
         id: true,
         code: true,
         status: true,
-        sessions: { where: { routerId }, select: { id: true } },
+        sessions: {
+          where: { routerId, acctSessionId: null },
+          orderBy: { lastSeenAt: 'desc' },
+          take: 1,
+          select: { id: true },
+        },
         plan: { select: { priceXof: true } },
       },
     });

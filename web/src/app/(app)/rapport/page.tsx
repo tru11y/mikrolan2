@@ -17,7 +17,7 @@ type AnalyticsOverview = {
   averageSaleXof: number;
   revenueGrowthPercent: number | null;
   timeSeries: { date: string; revenueXof: number; salesCount: number }[];
-  peakHours: { hour: number; sessions: number; sales: number }[];
+  peakHours: { hour: number; sessions: number; sales: number; revenueXof: number }[];
 };
 
 const PERIODS: readonly { key: MetricsPeriod; label: string; analytics: AnalyticsPeriod }[] = [
@@ -43,9 +43,13 @@ export default function RapportPage() {
   const analyticsPeriod = PERIODS.find((p) => p.key === period)?.analytics ?? 'today';
   const singleDay = period === 'today' || period === 'yesterday';
 
+  // /metrics/summary n'accepte que today|7d|30d : « Hier » n'est pas une
+  // granularité valide → on interroge 'today' pour ce résumé secondaire
+  // (les graphiques/exports period-exacts viennent d'overview).
+  const metricsApiPeriod: MetricsPeriod = period === 'yesterday' ? 'today' : period;
   const metrics = useQuery({
     queryKey: ['metrics', 'summary', period],
-    queryFn: () => apiGet<MetricsSummary>('/metrics/summary', { period }),
+    queryFn: () => apiGet<MetricsSummary>('/metrics/summary', { period: metricsApiPeriod }),
   });
   const overview = useQuery({
     queryKey: ['analytics', 'overview', analyticsPeriod],
@@ -59,7 +63,8 @@ export default function RapportPage() {
     const ov = overview.data;
     if (!ov) return [];
     if (singleDay) {
-      const byHour = new Map(ov.peakHours.map((h) => [h.hour, h.sales]));
+      // CA par heure : revenueXof (montant), jamais h.sales (nombre de ventes).
+      const byHour = new Map(ov.peakHours.map((h) => [h.hour, h.revenueXof]));
       return Array.from({ length: 24 }, (_, h) => ({
         label: `${h}h`,
         value: byHour.get(h) ?? 0,

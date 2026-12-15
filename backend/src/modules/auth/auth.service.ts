@@ -1,5 +1,6 @@
 import {
   HttpStatus,
+  Inject,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -8,12 +9,15 @@ import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
 import { ConfigService } from '@nestjs/config';
 import {
+  AuditAction,
   Prisma,
   SubscriptionPlan,
   SubscriptionStatus,
+  User,
   UserRole,
   UserStatus,
 } from '@prisma/client';
+import type Redis from 'ioredis';
 import * as argon2 from 'argon2';
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
@@ -27,13 +31,18 @@ import {
   SubscriptionsService,
   TRIAL_DAYS,
 } from '../subscriptions/subscriptions.service';
-import { MailService } from '../mail/mail.service';
+import { MailService, maskEmail } from '../mail/mail.service';
 import { logAndContinue } from '../../common/utils/log-and-continue';
+import { REDIS_CLIENT } from '../../common/redis/redis.constants';
+import { revokeUserAccess } from '../../common/guards/access-revocation';
+import { EventLogService } from '../events/event-log.service';
 import { LEGACY_LEGAL_VERSION, LEGAL_VERSIONS } from '../legal/legal.versions';
 import {
   AcceptLegalDto,
   ChangePasswordDto,
+  ConfirmEmailChangeDto,
   ConfirmPasswordResetDto,
+  RequestEmailChangeDto,
   DeleteAccountDto,
   LoginDto,
   RequestPasswordResetDto,
@@ -52,6 +61,10 @@ const RESET_MAX_CODE_GUESSES = 5;
 const VERIFY_CODE_EXPIRY_MINUTES = 10;
 const VERIFY_MAX_ATTEMPTS_PER_HOUR = 5;
 const VERIFY_MAX_CODE_GUESSES = 5;
+
+const EMAIL_CHANGE_CODE_EXPIRY_MINUTES = 15;
+const EMAIL_CHANGE_MAX_REQUESTS_PER_HOUR = 5;
+const EMAIL_CHANGE_MAX_CODE_GUESSES = 5;
 
 // Argon2id params (fintech-grade) — see global profile.
 const ARGON: argon2.Options = {
@@ -104,6 +117,29 @@ function slugify(name: string): string {
   return `${base || 'tenant'}-${randomBytes(3).toString('hex')}`;
 }
 
+const SLUG_MAX_ATTEMPTS = 3;
+
+/**
+ * Champs visés par une violation d'unicité (P2002), null si ce n'en est pas
+ * une. Prisma 5 renseigne `meta.target` en tableau de champs, parfois en nom
+ * d'index ou en liste séparée par des virgules ; tableau vide si absent.
+ */
+function uniqueViolationTargets(e: unknown): string[] | null {
+  if (!(e instanceof Prisma.PrismaClientKnownRequestError) || e.code !== 'P2002') {
+    return null;
+  }
+  const target = (e.meta as { target?: unknown } | undefined)?.target;
+  if (Array.isArray(target)) {
+    return target.filter((t): t is string => typeof t === 'string');
+  }
+  if (typeof target === 'string') return target.split(',').map((t) => t.trim());
+  return [];
+}
+
+function targetsField(targets: string[], model: string, field: string): boolean {
+  return targets.some((t) => t === field || t === `${model}_${field}_key`);
+}
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -119,6 +155,8 @@ export class AuthService {
     private readonly mfa: MfaService,
     private readonly loginThrottle: LoginThrottleService,
     private readonly tenantPurge: TenantPurgeService,
+    private readonly events: EventLogService,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {
     const clientId = this.config.get<string>('GOOGLE_CLIENT_ID');
     if (clientId) {
@@ -142,44 +180,23 @@ export class AuthService {
     // retour au gratuit (gestion locale) tant qu'aucun forfait n'est payé.
     const now = new Date();
 
-    let user;
+    let user: User;
     try {
-      user = await this.prisma.$transaction(async (tx) => {
-        const tenant = await tx.tenant.create({
-          data: {
-            name: dto.tenantName,
-            slug: slugify(dto.tenantName),
-            ...(dto.country && { country: dto.country, countryUpdatedAt: now }),
-            subscription: {
-              create: {
-                plan: SubscriptionPlan.FREE,
-                status: SubscriptionStatus.TRIALING,
-                currentPeriodStart: now,
-                currentPeriodEnd: new Date(
-                  now.getTime() + TRIAL_DAYS * 86_400_000,
-                ),
-              },
-            },
-          },
-        });
-        return tx.user.create({
-          data: {
-            tenantId: tenant.id,
-            email: dto.email.toLowerCase(),
-            passwordHash,
-            hasPassword: true,
-            role: UserRole.OWNER,
-            status: UserStatus.ACTIVE,
-            ...(dto.country && { country: dto.country }),
-            ...(acceptance ? legalAcceptanceData(now) : legacyLegalData()),
-          },
-        });
-      });
+      user = await this.createTenantWithOwner(
+        { name: dto.tenantName, country: dto.country },
+        {
+          email: dto.email.toLowerCase(),
+          passwordHash,
+          hasPassword: true,
+          ...(dto.country && { country: dto.country }),
+          ...(acceptance ? legalAcceptanceData(now) : legacyLegalData()),
+        },
+        now,
+      );
     } catch (e) {
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === 'P2002'
-      ) {
+      const targets = uniqueViolationTargets(e);
+      // Cible inconnue : seul l'e-mail est unique parmi les champs saisis.
+      if (targets && (targets.length === 0 || targetsField(targets, 'User', 'email'))) {
         throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse e-mail est déjà utilisée.');
       }
       throw e;
@@ -189,9 +206,12 @@ export class AuthService {
       .sendWelcome(dto.email, dto.tenantName)
       .catch(logAndContinue(this.logger, 'Welcome mail'));
 
-    // Vérification d'email best-effort : ne bloque pas l'inscription, n'attend
-    // pas l'envoi. Le compte est créé avec emailVerifiedAt=null (SOFT).
-    await this.issueEmailVerification(dto.email.toLowerCase());
+    // Vérification d'email best-effort : le compte est déjà créé
+    // (emailVerifiedAt=null, SOFT), un échec ici ne doit pas faire échouer
+    // l'inscription — l'utilisateur peut redemander un code.
+    await this.issueEmailVerification(dto.email.toLowerCase()).catch(
+      logAndContinue(this.logger, 'Email verification at signup'),
+    );
 
     return this.tokens.issueTokens({
       id: user.id,
@@ -200,17 +220,64 @@ export class AuthService {
     });
   }
 
-  async login(dto: LoginDto): Promise<TokenPair> {
+  /**
+   * Crée le tenant (essai ouvert TRIAL_DAYS) et son OWNER dans une même
+   * transaction. Le slug porte un suffixe aléatoire : une collision est
+   * retentée avec un nouveau suffixe ; toute autre violation d'unicité remonte
+   * à l'appelant.
+   */
+  private async createTenantWithOwner(
+    tenant: { name: string; country?: string },
+    owner: Omit<Prisma.UserUncheckedCreateInput, 'tenantId' | 'role' | 'status'>,
+    now: Date,
+  ): Promise<User> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const created = await tx.tenant.create({
+            data: {
+              name: tenant.name,
+              slug: slugify(tenant.name),
+              ...(tenant.country && { country: tenant.country, countryUpdatedAt: now }),
+              subscription: {
+                create: {
+                  plan: SubscriptionPlan.FREE,
+                  status: SubscriptionStatus.TRIALING,
+                  currentPeriodStart: now,
+                  currentPeriodEnd: new Date(now.getTime() + TRIAL_DAYS * 86_400_000),
+                },
+              },
+            },
+          });
+          return tx.user.create({
+            data: {
+              ...owner,
+              tenantId: created.id,
+              role: UserRole.OWNER,
+              status: UserStatus.ACTIVE,
+            },
+          });
+        });
+      } catch (e) {
+        const targets = uniqueViolationTargets(e);
+        if (targets && targetsField(targets, 'Tenant', 'slug') && attempt < SLUG_MAX_ATTEMPTS) {
+          continue;
+        }
+        throw e;
+      }
+    }
+  }
+
+  async login(dto: LoginDto, ip: string): Promise<TokenPair> {
     const email = dto.email.toLowerCase();
 
     // Uniform failure to avoid user-enumeration.
     const invalid = new UnauthorizedException('Invalid credentials');
 
-    // Reject locked accounts BEFORE the user lookup and argon2 verify: blunts
-    // distributed brute-force the per-IP limit can't catch, removes the argon2
-    // CPU-exhaustion vector, and bounds TOTP guessing. A locked account is
-    // indistinguishable from a wrong password.
-    if (await this.loginThrottle.isLocked(email)) throw invalid;
+    // Verrou par IP, AVANT le lookup et argon2 : bride le brute-force d'une IP
+    // et supprime le vecteur d'épuisement CPU. Keyé par IP (et non par e-mail)
+    // pour qu'un tiers ne puisse PAS verrouiller le compte de la victime.
+    if (await this.loginThrottle.isIpLocked(ip)) throw invalid;
 
     const user = await this.prisma.user.findUnique({
       where: { email },
@@ -221,22 +288,19 @@ export class AuthService {
       await argon2
         .hash(dto.password, ARGON)
         .catch(logAndContinue(this.logger, 'Dummy hash (anti-timing)'));
-      await this.loginThrottle.recordFailure(email);
+      await this.loginThrottle.recordIpFailure(ip);
       throw invalid;
     }
 
     const ok = await argon2.verify(user.passwordHash, dto.password);
     if (!ok) {
-      await this.loginThrottle.recordFailure(email);
+      await this.loginThrottle.recordIpFailure(ip);
       throw invalid;
     }
-    try {
-      this.mfa.assertLogin(user, dto.totpCode);
-    } catch (err) {
-      await this.loginThrottle.recordFailure(email);
-      throw err;
-    }
-    await this.loginThrottle.reset(email);
+    // Mot de passe VALIDE : l'étape MFA utilise le verrou par compte (anti
+    // brute-force du code TOTP), inarmable par un tiers sans le mot de passe.
+    await this.assertMfaWithThrottle(user, dto.totpCode);
+    await this.loginThrottle.resetIp(ip);
 
     // Le back-office affiche la dernière connexion pour distinguer un compte
     // abandonné d'un compte actif. Sans await bloquant sur l'échec : ne pas
@@ -304,7 +368,7 @@ export class AuthService {
     // L'app dessine ses cadenas à partir de ceci ; le serveur les applique.
     const entitlement =
       user.role === 'SUPER_ADMIN'
-        ? { tier: 'PRO' as const, localAllowed: true, remoteAllowed: true, endsAt: null, daysLeft: null, tierKey: null, routerLimit: null, userLimit: null, cloudBackup: true, a4Printing: true, prioritySupport: true, routerLinking: true }
+        ? { tier: 'PRO' as const, localAllowed: true, remoteAllowed: true, endsAt: null, daysLeft: null, tierKey: null, routerLimit: null, userLimit: null, cloudBackup: true, a4Printing: true, prioritySupport: true, routerLinking: true, onlineTicketSales: true }
         : await this.subscriptions.getEntitlement(tenantId);
     const { emailVerifiedAt, ...userRest } = user;
     return {
@@ -402,6 +466,149 @@ export class AuthService {
     const ok = await argon2.verify(user.passwordHash, password);
     if (!ok) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_WRONG_PASSWORD, 'Mot de passe incorrect');
     return { ok: true };
+  }
+
+  /**
+   * Demande de changement d'e-mail (self-serve). Ré-authentification par mot de
+   * passe (+ MFA si activée) : l'ancienne adresse peut être inaccessible, la
+   * preuve d'identité ne doit donc PAS en dépendre. Le code n'est envoyé qu'à la
+   * NOUVELLE adresse. Rien n'est modifié ici tant que le code n'est pas confirmé.
+   */
+  async requestEmailChange(
+    userId: string,
+    dto: RequestEmailChangeDto,
+  ): Promise<{ sent: true }> {
+    const user = await this.prisma.user.findFirst({ where: { id: userId } });
+    if (!user) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_NOT_FOUND, 'Compte introuvable. Reconnectez-vous.');
+    if (!user.hasPassword) {
+      throw new BusinessException(
+        HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_UNSUPPORTED_METHOD,
+        'Compte OAuth — définissez d’abord un mot de passe pour pouvoir changer d’adresse.',
+      );
+    }
+
+    const ok = await argon2.verify(user.passwordHash, dto.password);
+    if (!ok) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_WRONG_PASSWORD, 'Mot de passe incorrect');
+
+    if (user.totpEnabledAt) {
+      await this.assertMfaWithThrottle(user, dto.totpCode);
+    }
+
+    const newEmail = dto.newEmail.toLowerCase();
+    if (newEmail === user.email.toLowerCase()) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse est déjà la vôtre.');
+    }
+    const taken = await this.prisma.user.findUnique({ where: { email: newEmail }, select: { id: true } });
+    if (taken) throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse e-mail est déjà utilisée.');
+
+    // Plafond d'envois par heure (par utilisateur), indépendant de l'IP. Au-delà,
+    // on ne lève pas d'erreur (pas d'oracle d'abus) : succès générique sans envoi.
+    const oneHourAgo = new Date(Date.now() - 3_600_000);
+    const recentCount = await this.prisma.emailChangeCode.count({
+      where: { userId, createdAt: { gte: oneHourAgo } },
+    });
+    if (recentCount >= EMAIL_CHANGE_MAX_REQUESTS_PER_HOUR) return { sent: true };
+
+    const code = Array.from({ length: 6 }, () => randomInt(0, 10).toString()).join('');
+    const codeHash = createHash('sha256').update(code).digest('hex');
+
+    await this.prisma.emailChangeCode.create({
+      data: {
+        userId,
+        newEmail,
+        codeHash,
+        expiresAt: new Date(Date.now() + EMAIL_CHANGE_CODE_EXPIRY_MINUTES * 60_000),
+      },
+    });
+
+    this.mail
+      .sendEmailChange(newEmail, code, EMAIL_CHANGE_CODE_EXPIRY_MINUTES)
+      .catch(logAndContinue(this.logger, 'Email change mail'));
+
+    return { sent: true };
+  }
+
+  /**
+   * Confirme le changement : valide le code (lié à l'utilisateur), permute
+   * l'adresse, marque le nouvel e-mail vérifié, révoque TOUTES les sessions
+   * (re-login obligatoire après un changement d'identité) et alerte l'ancienne
+   * adresse. Idempotence d'unicité re-vérifiée pour couvrir une course.
+   */
+  async confirmEmailChange(
+    userId: string,
+    dto: ConfirmEmailChangeDto,
+  ): Promise<{ changed: true; email: string }> {
+    const codeHash = createHash('sha256').update(dto.code).digest('hex');
+    const b = Buffer.from(codeHash, 'hex');
+
+    // Plusieurs demandes peuvent être en attente (jusqu'à 5/h) : on cherche le
+    // code qui correspond parmi toutes, pas seulement la plus récente, sinon un
+    // code valide d'une demande antérieure serait rejeté à tort.
+    const pending = await this.prisma.emailChangeCode.findMany({
+      where: { userId, used: false, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const generic = new UnauthorizedException('Code invalide ou expiré.');
+    if (pending.length === 0) throw generic;
+
+    const record = pending.find((r) => {
+      const a = Buffer.from(r.codeHash, 'hex');
+      return a.length === b.length && timingSafeEqual(a, b);
+    });
+    if (!record) {
+      // Aucun code ne correspond : on brûle une tentative sur TOUTES les demandes
+      // en attente, pas une seule, sinon N demandes offriraient 5×N essais. On
+      // gate sur la demande la PLUS avancée (max des tentatives), pas la plus
+      // récente : sinon redemander (nouvelle ligne attempts:0) entre deux essais
+      // remettrait le compteur à zéro et rendrait le plafond contournable.
+      const maxAttempts = Math.max(...pending.map((r) => r.attempts));
+      const burned = maxAttempts + 1 >= EMAIL_CHANGE_MAX_CODE_GUESSES;
+      await this.prisma.emailChangeCode.updateMany({
+        where: { userId, used: false, expiresAt: { gt: new Date() } },
+        data: { attempts: { increment: 1 }, ...(burned && { used: true }) },
+      });
+      throw generic;
+    }
+
+    const user = await this.prisma.user.findFirst({ where: { id: userId }, select: { email: true } });
+    if (!user) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_NOT_FOUND, 'Compte introuvable. Reconnectez-vous.');
+
+    // Course : l'adresse a pu être prise entre la demande et la confirmation.
+    const conflict = await this.prisma.user.findUnique({ where: { email: record.newEmail }, select: { id: true } });
+    if (conflict && conflict.id !== userId) {
+      await this.prisma.emailChangeCode.update({ where: { id: record.id }, data: { used: true } });
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse e-mail est désormais utilisée par un autre compte.');
+    }
+
+    const oldEmail = user.email;
+
+    await this.prisma.$transaction([
+      this.prisma.emailChangeCode.update({ where: { id: record.id }, data: { used: true } }),
+      // Les autres demandes en attente pour ce compte deviennent caduques.
+      this.prisma.emailChangeCode.updateMany({
+        where: { userId, used: false },
+        data: { used: true },
+      }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { email: record.newEmail, emailVerifiedAt: new Date() },
+      }),
+      this.prisma.refreshToken.updateMany({
+        where: { userId, revoked: false },
+        data: { revoked: true },
+      }),
+    ]);
+
+    this.tokens.recordSessionEvent('EMAIL_CHANGED', userId, 'change_email');
+
+    // Alerte l'ancienne adresse (best-effort) : si compromission, la victime est
+    // prévenue. Boîte morte → l'échec d'envoi n'a aucune incidence.
+    this.mail
+      .sendEmailChangeNotice(oldEmail, maskEmail(record.newEmail))
+      .catch(logAndContinue(this.logger, 'Email change notice'));
+
+    return { changed: true, email: record.newEmail };
   }
 
   async setPassword(userId: string, dto: SetPasswordDto): Promise<void> {
@@ -523,55 +730,90 @@ export class AuthService {
     const existing = byGoogleId ?? await this.prisma.user.findUnique({ where: { email } });
 
     if (existing) {
-      if (existing.status !== UserStatus.ACTIVE) {
-        throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_DISABLED, 'Compte désactivé.');
-      }
-      await this.assertMfaWithThrottle(existing, totpCode);
-      if (!existing.googleId) {
-        await this.linkOAuthIdentity(existing.id, existing.hasPassword, { googleId });
-      }
-      await this.prisma.user
-        .update({ where: { id: existing.id }, data: { lastLoginAt: new Date() } })
-        .catch(logAndContinue(this.logger, 'lastLoginAt update'));
-      return this.tokens.issueTokens({
-        id: existing.id,
-        tenantId: existing.tenantId,
-        role: existing.role,
-      });
+      return this.signInExistingOAuthUser(existing, { googleId }, email, totpCode);
     }
 
-    const now = new Date();
     const name = payload.name || email.split('@')[0];
+    return this.createOAuthAccount(name, email, { googleId }, totpCode);
+  }
+
+  /**
+   * Connexion OAuth d'un compte existant. `attestedEmail` est une adresse que
+   * le fournisseur certifie vérifiée (Google : email_verified exigé ; Apple :
+   * email_verified exigé dès qu'un e-mail est fourni) : si c'est celle du
+   * compte, elle est marquée vérifiée.
+   */
+  private async signInExistingOAuthUser(
+    existing: User,
+    identity: { googleId: string } | { appleId: string },
+    attestedEmail: string | undefined,
+    totpCode: string | undefined,
+  ): Promise<TokenPair> {
+    if (existing.status !== UserStatus.ACTIVE) {
+      throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_DISABLED, 'Compte désactivé.');
+    }
+    await this.assertMfaWithThrottle(existing, totpCode);
+    const linked = 'googleId' in identity ? existing.googleId : existing.appleId;
+    if (!linked) {
+      await this.linkOAuthIdentity(existing.id, existing.hasPassword, identity);
+    }
+    const now = new Date();
+    const verifiesEmail =
+      attestedEmail !== undefined &&
+      existing.emailVerifiedAt === null &&
+      existing.email.toLowerCase() === attestedEmail;
+    await this.prisma.user
+      .update({
+        where: { id: existing.id },
+        data: { lastLoginAt: now, ...(verifiesEmail && { emailVerifiedAt: now }) },
+      })
+      .catch(logAndContinue(this.logger, 'lastLoginAt update'));
+    return this.tokens.issueTokens({
+      id: existing.id,
+      tenantId: existing.tenantId,
+      role: existing.role,
+    });
+  }
+
+  /**
+   * Création d'un compte OAuth. L'e-mail est attesté vérifié par le fournisseur
+   * (voir signInExistingOAuthUser), d'où emailVerifiedAt posé d'emblée.
+   * Course : deux premières connexions simultanées passent toutes deux la
+   * lecture « compte inexistant » ; la perdante bute sur l'unicité
+   * (e-mail / identifiant fournisseur) et se connecte au compte créé par la
+   * gagnante au lieu de renvoyer une 500.
+   */
+  private async createOAuthAccount(
+    name: string,
+    email: string,
+    identity: { googleId: string } | { appleId: string },
+    totpCode: string | undefined,
+  ): Promise<TokenPair> {
+    const now = new Date();
     const placeholderHash = await argon2.hash(randomBytes(32).toString('hex'), ARGON);
 
-    const user = await this.prisma.$transaction(async (tx) => {
-      const tenant = await tx.tenant.create({
-        data: {
-          name,
-          slug: slugify(name),
-          subscription: {
-            create: {
-              plan: SubscriptionPlan.FREE,
-              status: SubscriptionStatus.TRIALING,
-              currentPeriodStart: now,
-              currentPeriodEnd: new Date(now.getTime() + TRIAL_DAYS * 86_400_000),
-            },
-          },
-        },
-      });
-      return tx.user.create({
-        data: {
-          tenantId: tenant.id,
+    let user: User;
+    try {
+      user = await this.createTenantWithOwner(
+        { name },
+        {
           email,
           name,
           passwordHash: placeholderHash,
           hasPassword: false,
-          googleId,
-          role: UserRole.OWNER,
-          status: UserStatus.ACTIVE,
+          emailVerifiedAt: now,
+          ...identity,
         },
-      });
-    });
+        now,
+      );
+    } catch (e) {
+      if (!uniqueViolationTargets(e)) throw e;
+      const winner =
+        (await this.prisma.user.findUnique({ where: identity })) ??
+        (await this.prisma.user.findUnique({ where: { email } }));
+      if (!winner) throw e;
+      return this.signInExistingOAuthUser(winner, identity, email, totpCode);
+    }
 
     return this.tokens.issueTokens({
       id: user.id,
@@ -618,65 +860,15 @@ export class AuthService {
       byAppleId ?? (email ? await this.prisma.user.findUnique({ where: { email } }) : null);
 
     if (existing) {
-      if (existing.status !== UserStatus.ACTIVE) {
-        throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_DISABLED, 'Compte désactivé.');
-      }
-      await this.assertMfaWithThrottle(existing, totpCode);
-      if (!existing.appleId) {
-        await this.linkOAuthIdentity(existing.id, existing.hasPassword, { appleId });
-      }
-      await this.prisma.user
-        .update({ where: { id: existing.id }, data: { lastLoginAt: new Date() } })
-        .catch(logAndContinue(this.logger, 'lastLoginAt update'));
-      return this.tokens.issueTokens({
-        id: existing.id,
-        tenantId: existing.tenantId,
-        role: existing.role,
-      });
+      return this.signInExistingOAuthUser(existing, { appleId }, email, totpCode);
     }
 
     if (!email) {
       throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_EMAIL_REQUIRED, 'E-mail Apple requis pour la création de compte.');
     }
 
-    const now = new Date();
     const name = fullName || email.split('@')[0];
-    const placeholderHash = await argon2.hash(randomBytes(32).toString('hex'), ARGON);
-
-    const user = await this.prisma.$transaction(async (tx) => {
-      const tenant = await tx.tenant.create({
-        data: {
-          name,
-          slug: slugify(name),
-          subscription: {
-            create: {
-              plan: SubscriptionPlan.FREE,
-              status: SubscriptionStatus.TRIALING,
-              currentPeriodStart: now,
-              currentPeriodEnd: new Date(now.getTime() + TRIAL_DAYS * 86_400_000),
-            },
-          },
-        },
-      });
-      return tx.user.create({
-        data: {
-          tenantId: tenant.id,
-          email,
-          name,
-          passwordHash: placeholderHash,
-          hasPassword: false,
-          appleId,
-          role: UserRole.OWNER,
-          status: UserStatus.ACTIVE,
-        },
-      });
-    });
-
-    return this.tokens.issueTokens({
-      id: user.id,
-      tenantId: user.tenantId,
-      role: user.role,
-    });
+    return this.createOAuthAccount(name, email, { appleId }, totpCode);
   }
 
   async requestPasswordReset(dto: RequestPasswordResetDto): Promise<void> {
@@ -789,16 +981,23 @@ export class AuthService {
     user: { email: string; totpSecretEnc: string | null; totpEnabledAt: Date | null },
     totpCode?: string,
   ): Promise<void> {
-    if (await this.loginThrottle.isLocked(user.email)) {
+    // Pas de MFA active : assertLogin est un no-op et AUCUN verrou n'est lu —
+    // une connexion Google/Apple sans MFA n'est donc jamais bloquée par
+    // l'activité du chemin mot de passe.
+    if (!user.totpEnabledAt) {
+      this.mfa.assertLogin(user, totpCode);
+      return;
+    }
+    if (await this.loginThrottle.isMfaLocked(user.email)) {
       throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_MFA_INVALID, 'Code de vérification invalide.');
     }
     try {
       this.mfa.assertLogin(user, totpCode);
     } catch (err) {
-      await this.loginThrottle.recordFailure(user.email);
+      await this.loginThrottle.recordMfaFailure(user.email);
       throw err;
     }
-    await this.loginThrottle.reset(user.email);
+    await this.loginThrottle.resetMfa(user.email);
   }
 
   async verifyEmail(dto: VerifyEmailDto): Promise<{ verified: true }> {
@@ -865,8 +1064,16 @@ export class AuthService {
   }
 
   async deleteAccount(userId: string, dto: DeleteAccountDto): Promise<void> {
-    const user = await this.prisma.user.findFirst({ where: { id: userId } });
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId },
+      include: { verifierAssignment: { select: { routerId: true } } },
+    });
     if (!user) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_ACCOUNT_NOT_FOUND, 'Compte introuvable. Reconnectez-vous.');
+    // Le compte plateforme porte le tenant d'administration : une purge
+    // self-service le détruirait. Même règle que le back-office.
+    if (user.role === UserRole.SUPER_ADMIN) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_DELETE, 'Un compte administrateur de la plateforme ne peut pas être supprimé depuis l’application.');
+    }
 
     if (user.hasPassword) {
       if (!dto.password) throw new BusinessException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTH_PASSWORD_REQUIRED, 'Mot de passe requis.');
@@ -911,6 +1118,12 @@ export class AuthService {
       );
     }
 
+    // Même contrat que requestEmailChange : la ré-authentification ne suffit
+    // pas quand la MFA est activée (mot de passe ou jeton OAuth volé).
+    if (user.totpEnabledAt) {
+      await this.assertMfaWithThrottle(user, dto.totpCode);
+    }
+
     // Tout utilisateur non supprimé (actif ou suspendu) garde le tenant en vie.
     const others = await this.prisma.user.count({
       where: { tenantId: user.tenantId, id: { not: userId }, status: { not: UserStatus.DELETED } },
@@ -920,7 +1133,9 @@ export class AuthService {
       throw new BusinessException(
         HttpStatus.CONFLICT,
         ErrorCode.OWNER_TRANSFER_REQUIRED,
-        'Des utilisateurs sont encore rattachés à ce compte : supprimez-les ou transférez la propriété avant de supprimer le compte.',
+        // Pas d'endpoint de transfert de propriété : seuls les vendeurs peuvent
+        // être ajoutés à un compte, et le propriétaire peut les supprimer.
+        'Des utilisateurs (vendeurs) sont encore rattachés à ce compte : supprimez-les depuis l’écran Vendeurs, puis supprimez le compte.',
       );
     }
 
@@ -929,6 +1144,7 @@ export class AuthService {
     // reparte de zéro. La purge coupe aussi l'accès WireGuard des routeurs.
     if (others === 0) {
       await this.tenantPurge.purgeTenant(user.tenantId);
+      await this.revokeAccessTokens(userId);
       return;
     }
 
@@ -936,6 +1152,12 @@ export class AuthService {
     // données personnelles sont anonymisées à J+30 (ComplianceCron).
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      // Comme la suppression d'un vendeur par le propriétaire
+      // (ticket-verifiers.service softDelete) : FK RESTRICT, et une affectation
+      // laissée sur un compte supprimé pointerait encore vers un routeur.
+      if (user.verifierAssignment) {
+        await tx.ticketVerifierAssignment.delete({ where: { userId } });
+      }
       await tx.user.update({
         where: { id: userId },
         data: { status: UserStatus.DELETED, deletedAt: now },
@@ -945,5 +1167,32 @@ export class AuthService {
         data: { revoked: true },
       });
     });
+    await this.revokeAccessTokens(userId);
+    await this.events.emit({
+      action: AuditAction.DELETE,
+      entityType: 'User',
+      entityId: userId,
+      outcome: 'SUCCESS',
+      metadata: {
+        kind: 'ACCOUNT_SELF_DELETED',
+        role: user.role,
+        hadAssignmentOnRouterId: user.verifierAssignment?.routerId ?? null,
+      },
+      tenantId: user.tenantId,
+      userId,
+    });
+  }
+
+  /**
+   * Les refresh tokens sont révoqués en base ; les access tokens déjà émis
+   * (JWT sans état) sont refusés par JwtAuthGuard jusqu'à leur expiration.
+   * Best-effort : la suppression est déjà effective, un échec Redis laisse
+   * seulement le jeton courant vivre jusqu'à JWT_ACCESS_TTL.
+   */
+  private async revokeAccessTokens(userId: string): Promise<void> {
+    const ttl = this.config.get<number>('JWT_ACCESS_TTL') ?? 900;
+    await revokeUserAccess(this.redis, userId, ttl).catch(
+      logAndContinue(this.logger, 'Access token revocation'),
+    );
   }
 }

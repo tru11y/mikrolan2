@@ -72,11 +72,11 @@ export default function RouterLinksScreen() {
         <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: navHeight }}>
           <FadeIn>
             <AuroraCard style={{ gap: space.md }}>
-              <IconChip name="git-network-outline" color={theme.onStrong} size="lg" outlined />
-              <Text style={{ color: theme.onStrong, fontSize: type.h2, fontWeight: weight.heavy }}>
+              <IconChip name="git-network-outline" color={theme.primaryText} size="lg" outlined />
+              <Text style={{ color: theme.primaryText, fontSize: type.h2, fontWeight: weight.heavy }}>
                 {t('routerLinks.lockedTitle')}
               </Text>
-              <Text style={{ color: theme.onStrong, opacity: 0.85, fontSize: type.body, lineHeight: 20 }}>
+              <Text style={{ color: theme.primaryText, opacity: 0.85, fontSize: type.body, lineHeight: 20 }}>
                 {t('routerLinks.lockedBody')}
               </Text>
             </AuroraCard>
@@ -219,14 +219,14 @@ function RouterLinksManager({
             <AuroraCard style={{ gap: space.md }}>
               <Row style={{ alignItems: 'flex-start' }}>
                 <View style={{ flex: 1, gap: space.xs }}>
-                  <Text style={{ color: theme.onStrong, fontSize: type.title, fontWeight: weight.heavy }}>
+                  <Text style={{ color: theme.primaryText, fontSize: type.title, fontWeight: weight.heavy }}>
                     {t('routerLinks.heroTitle')}
                   </Text>
-                  <Text style={{ color: theme.onStrong, opacity: 0.85, fontSize: type.caption, lineHeight: 18 }}>
+                  <Text style={{ color: theme.primaryText, opacity: 0.85, fontSize: type.caption, lineHeight: 18 }}>
                     {t('routerLinks.menuSubtitle')}
                   </Text>
                 </View>
-                <IconChip name="git-network-outline" color={theme.onStrong} size="md" outlined />
+                <IconChip name="git-network-outline" color={theme.primaryText} size="md" outlined />
               </Row>
               <Row style={{ gap: space.xl, justifyContent: 'flex-start' }}>
                 <HeroStat value={links.length} label={t('routerLinks.statLinks', { count: links.length })} theme={theme} />
@@ -363,8 +363,8 @@ function RouterLinksManager({
 function HeroStat({ value, label, theme }: { value: number; label: string; theme: ThemeColors }) {
   return (
     <View style={{ gap: 2 }}>
-      <Text style={{ color: theme.onStrong, fontSize: type.h1, fontWeight: weight.heavy }}>{value}</Text>
-      <Text style={{ color: theme.onStrong, opacity: 0.8, fontSize: type.micro }}>{label}</Text>
+      <Text style={{ color: theme.primaryText, fontSize: type.h1, fontWeight: weight.heavy }}>{value}</Text>
+      <Text style={{ color: theme.primaryText, opacity: 0.8, fontSize: type.micro }}>{label}</Text>
     </View>
   );
 }

@@ -2,7 +2,7 @@ import { api } from '@/src/lib/api';
 import { getWifiInfo } from '@/src/lib/lanBinder';
 import { reportSilent } from '@/src/lib/report';
 import { getLocalCredentials, type LocalRouterCredentials } from '@/src/lib/router-credentials';
-import { getStoredValue, setStoredValue } from '@/src/lib/storage';
+import { deleteStoredValue, getStoredValue, setStoredValue } from '@/src/lib/storage';
 import { withApi } from '@/src/services/mikrotik-lan/MikroTikApiClient';
 import { createLanResolver, type LanRoute, type LanState } from './lanRouting.core';
 
@@ -28,6 +28,12 @@ async function expectedIdentity(routerId: string): Promise<string | null> {
   } catch {
     return (await getStoredValue(identityKey(routerId))) ?? null;
   }
+}
+
+/** Routeur supprimé : oublie son identité attendue (mémoire + stockage persistant). */
+export async function forgetRouterIdentity(routerId: string): Promise<void> {
+  expectedCache.delete(routerId);
+  await deleteStoredValue(identityKey(routerId));
 }
 
 const resolver = createLanResolver<LocalRouterCredentials>({

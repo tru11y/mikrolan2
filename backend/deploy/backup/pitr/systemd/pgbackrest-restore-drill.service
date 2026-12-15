@@ -1,0 +1,17 @@
+[Unit]
+Description=MikroLan — drill de restauration PITR pgBackRest (conteneur jetable)
+Documentation=file:/opt/mikrolan2/backend/deploy/backup/pitr/README.md
+Requires=docker.service
+After=docker.service
+# Échec du drill (restore/recovery/intégrité, exit != 0) → alerte : journal err.
+OnFailure=pgbackrest-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+# restore-drill.sh restaure la dernière sauvegarde dans un conteneur Postgres JETABLE
+# et vérifie l'intégrité ; il ne touche JAMAIS la prod (garde-fous dans le script).
+# root pour piloter docker + lire la conf pgBackRest (montée en lecture seule).
+User=root
+ExecStart=/usr/local/lib/mikrolan-backup/restore-drill.sh
+Nice=10
+IOSchedulingClass=idle

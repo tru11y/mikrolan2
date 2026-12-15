@@ -3,6 +3,8 @@ Description=MikroLan — vérification hebdomadaire de restaurabilité des sauve
 Documentation=file:/opt/mikrolan2/backend/deploy/backup/README.md
 Requires=docker.service
 After=docker.service
+# Échec de la vérification de restaurabilité (exit != 0) → alerte (journal err + ligne backup).
+OnFailure=mikrolan-backup-alert@%n.service
 
 [Service]
 Type=oneshot
