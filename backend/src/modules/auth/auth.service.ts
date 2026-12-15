@@ -87,15 +87,18 @@ function assertCurrentLegalVersions(dto: AcceptLegalDto): void {
   }
 }
 
-function legalAcceptanceData(now: Date) {
+// `attested` false = client publié avant la collecte de l'attestation : les textes sont bien
+// acceptés, l'attestation reste « legacy » et sera redemandée dès que l'application saura
+// l'envoyer. La refuser ici bloquerait toute application déjà installée.
+function legalAcceptanceData(now: Date, attested: boolean) {
   return {
     termsAcceptedAt: now,
     termsVersion: LEGAL_VERSIONS.terms,
     privacyAcceptedAt: now,
     privacyVersion: LEGAL_VERSIONS.privacy,
     // Attestation de régularité : horodatée et versionnée au même titre que les textes.
-    regulatoryAttestedAt: now,
-    regulatoryAttestationVersion: LEGAL_VERSIONS.terms,
+    regulatoryAttestedAt: attested ? now : null,
+    regulatoryAttestationVersion: attested ? LEGAL_VERSIONS.terms : LEGACY_LEGAL_VERSION,
   };
 }
 
@@ -176,9 +179,7 @@ export class AuthService {
 
   async signup(dto: SignupDto): Promise<TokenPair> {
     const acceptance =
-      dto.termsVersion !== undefined &&
-      dto.privacyVersion !== undefined &&
-      dto.regulatoryAttestation !== undefined
+      dto.termsVersion !== undefined && dto.privacyVersion !== undefined
         ? {
             termsVersion: dto.termsVersion,
             privacyVersion: dto.privacyVersion,
@@ -200,7 +201,9 @@ export class AuthService {
           passwordHash,
           hasPassword: true,
           ...(dto.country && { country: dto.country }),
-          ...(acceptance ? legalAcceptanceData(now) : legacyLegalData()),
+          ...(acceptance
+            ? legalAcceptanceData(now, acceptance.regulatoryAttestation === true)
+            : legacyLegalData()),
         },
         now,
       );
@@ -396,7 +399,7 @@ export class AuthService {
     assertCurrentLegalVersions(dto);
     await this.prisma.user.update({
       where: { id: userId },
-      data: legalAcceptanceData(new Date()),
+      data: legalAcceptanceData(new Date(), dto.regulatoryAttestation === true),
     });
     return { accepted: true };
   }

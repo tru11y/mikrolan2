@@ -50,7 +50,7 @@ export default function SignupPage() {
         password,
         termsVersion: legal.data.terms,
         privacyVersion: legal.data.privacy,
-        regulatoryAttestation: true,
+        regulatoryAttestation: attested,
         ...(country.trim() ? { country: country.trim() } : {}),
       });
       setTokens(tokens);

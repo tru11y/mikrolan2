@@ -42,7 +42,7 @@ export function LegalConsentGate() {
     setBusy(true);
     setError(null);
     try {
-      await acceptLegal();
+      await acceptLegal(attested);
     } catch (e) {
       setError(extractErrorMessage(e));
     } finally {
