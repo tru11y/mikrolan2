@@ -410,6 +410,14 @@
     "readyCount_other": "{{n}} prêts",
     "readyNone": "aucun prêt"
   },
+  "lotTickets": {
+    "count_one": "{{count}} ticket",
+    "count_other": "{{count}} tickets",
+    "rowHint": "Appuyez pour copier le code et voir les actions",
+    "codeLabel": "Code",
+    "copyCode": "Copier le code du ticket",
+    "revokedNotice": "Ticket annulé : il ne peut plus être partagé ni réimprimé."
+  },
   "verifyTicket": {
     "title": "Vérifier un ticket",
     "subtitle": "Saisissez le code présenté par le client pour confirmer qu'il est authentique et encore valable.",
@@ -463,12 +471,12 @@
       "REVOKED": "Révoqué"
     },
     "states": {
-      "AVAILABLE": "🟢 Disponible",
-      "IN_USE": "🟢 En cours",
-      "ENDED": "⚪ Terminé",
-      "EXPIRED": "🔴 Expiré",
-      "REVOKED": "🟠 Révoqué",
-      "UNAVAILABLE": "⚠️ Ticket non disponible"
+      "AVAILABLE": "Ticket valide",
+      "IN_USE": "Ticket en cours",
+      "ENDED": "Ticket terminé",
+      "EXPIRED": "Ticket expiré",
+      "REVOKED": "Ticket révoqué",
+      "UNAVAILABLE": "Ticket non disponible"
     },
     "stateDetails": {
       "AVAILABLE": "Ticket enregistré sur le routeur, jamais utilisé.",
@@ -480,11 +488,14 @@
     },
     "neverUsed": "Jamais utilisé",
     "provisioning": "Provisionnement",
-    "provisioned": "✅ Enregistré sur le routeur",
-    "notProvisioned": "⚠️ Non enregistré sur le routeur",
+    "provisioned": "Enregistré",
+    "notProvisioned": "Non enregistré",
     "remaining": "Temps restant",
     "afterFirstConnection": "Après première connexion",
-    "expiredShort": "Expiré"
+    "expiredShort": "Expiré",
+    "details": "Détails du ticket",
+    "toggleHint": "Appuyez pour afficher ou masquer",
+    "copyValue": "Copier {{label}}"
   },
   "rapport": {
     "lotSellable_one": "{{count}} à vendre",
