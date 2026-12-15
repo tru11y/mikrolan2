@@ -16,6 +16,12 @@ export type EventCategory =
 export const ENTITY_CATEGORY: Record<string, EventCategory> = {
   Voucher: 'TICKETS',
   VoucherBatch: 'TICKETS',
+  // Confiage de tickets : c'est du stock de tickets qui change de main.
+  VendorTicketHandout: 'TICKETS',
+  // Remise de caisse : c'est de l'argent. Sans cette ligne, la trace du
+  // rapprochement sort de l'Audit Center avec `category: null` et échappe à
+  // tous les filtres — autrement dit, introuvable.
+  CashRemittance: 'PAYMENTS',
   Plan: 'TICKETS',
   TicketVault: 'VAULT',
   Router: 'ROUTERS',

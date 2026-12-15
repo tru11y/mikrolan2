@@ -59,6 +59,8 @@ export interface VendorCashSummaryItem {
   name: string | null;
   email: string;
   routerId: string | null;
+  /** Compte archivé encore présent ici parce qu'il reste de l'argent en jeu. */
+  archived: boolean;
   /** Null tant qu'aucun ticket ne lui a été confié. */
   since: string | null;
   expectedXof: number;
@@ -73,6 +75,11 @@ export interface VendorCashSummary {
   vendors: VendorCashSummaryItem[];
   /** Tickets consommés qu'aucun vendeur n'avait en main (stock exploitant). */
   unassigned: { ticketCount: number; valueXof: number };
+}
+
+/** Violation de contrainte d'unicité Prisma. */
+function isUniqueViolation(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as { code?: string }).code === 'P2002';
 }
 
 @Injectable()
@@ -386,12 +393,24 @@ export class VendorCashService {
   async summary(ctx: TenantContext): Promise<VendorCashSummary> {
     assertCanReadCash(ctx);
 
+    // Un vendeur archivé qui a encore des tickets confiés reste à l'écran : sa
+    // dette est de l'argent dû, elle ne doit pas disparaître avec son compte.
+    // Sans ça, archiver un vendeur effaçait son écart cumulé du seul écran qui
+    // l'affiche, alors que l'API continuait de répondre pour lui.
     const vendors = await this.prisma.user.findMany({
-      where: { role: UserRole.TICKET_VERIFIER, status: { not: UserStatus.DELETED } },
+      where: {
+        role: UserRole.TICKET_VERIFIER,
+        OR: [
+          { status: { not: UserStatus.DELETED } },
+          { ticketHandouts: { some: {} } },
+          { cashRemittances: { some: {} } },
+        ],
+      },
       select: {
         id: true,
         name: true,
         email: true,
+        status: true,
         verifierAssignment: { select: { routerId: true } },
       },
       orderBy: { name: 'asc' },
@@ -405,6 +424,7 @@ export class VendorCashService {
           name: v.name,
           email: v.email,
           routerId: v.verifierAssignment?.routerId ?? null,
+          archived: v.status === UserStatus.DELETED,
           since: state.firstHandoutAt?.toISOString() ?? null,
           expectedXof: state.openExpected.expectedXof,
           handedOverXof: state.totalHandedOverXof,
@@ -520,11 +540,24 @@ export class VendorCashService {
       );
     }
 
-    const created = await this.prisma.cashRemittance.create({
+    // Idempotence : une saisie déjà enregistrée est renvoyée telle quelle, sans
+    // créer de second reçu. Sans ça, un POST qui expire côté réseau puis que
+    // l'exploitant retape ouvre une deuxième remise sur la même période, et le
+    // cumul compte deux fois le même argent.
+    if (dto.clientRequestId) {
+      const already = await this.prisma.cashRemittance.findFirst({
+        where: { clientRequestId: dto.clientRequestId },
+      });
+      if (already) return this.toRemittanceResult(already);
+    }
+
+    const created = await this.prisma.cashRemittance
+      .create({
       data: {
         tenantId: ctx.tenantId,
         vendorId: vendor.id,
         routerId: state.routerId,
+        clientRequestId: dto.clientRequestId ?? null,
         periodStart: state.period.start,
         periodEnd: state.period.end,
         amountXof: dto.amountXof,
@@ -538,7 +571,18 @@ export class VendorCashService {
         note: dto.note ?? null,
         recordedById: ctx.userId,
       },
-    });
+      })
+      // Course entre deux envois simultanés de la même saisie : le perdant lit
+      // le reçu du gagnant au lieu d'en créer un second.
+      .catch(async (e: unknown) => {
+        if (dto.clientRequestId && isUniqueViolation(e)) {
+          const won = await this.prisma.cashRemittance.findFirst({
+            where: { clientRequestId: dto.clientRequestId },
+          });
+          if (won) return won;
+        }
+        throw e;
+      });
 
     await this.eventLog.success(AuditAction.CREATE, 'CashRemittance', created.id, {
       vendorId: vendor.id,
@@ -546,17 +590,28 @@ export class VendorCashService {
       expectedXof: created.expectedXof,
     });
 
+    return this.toRemittanceResult(created);
+  }
+
+  private toRemittanceResult(r: {
+    id: string;
+    periodStart: Date;
+    periodEnd: Date;
+    amountXof: number;
+    expectedXof: number;
+    adjustmentXof: number;
+  }) {
     return {
-      id: created.id,
-      periodStart: created.periodStart.toISOString(),
-      periodEnd: created.periodEnd.toISOString(),
-      amountXof: created.amountXof,
-      expectedXof: created.expectedXof,
-      adjustmentXof: created.adjustmentXof,
+      id: r.id,
+      periodStart: r.periodStart.toISOString(),
+      periodEnd: r.periodEnd.toISOString(),
+      amountXof: r.amountXof,
+      expectedXof: r.expectedXof,
+      adjustmentXof: r.adjustmentXof,
       gapXof: computeGap({
-        expectedXof: created.expectedXof,
-        adjustmentXof: created.adjustmentXof,
-        amountXof: created.amountXof,
+        expectedXof: r.expectedXof,
+        adjustmentXof: r.adjustmentXof,
+        amountXof: r.amountXof,
       }),
     };
   }
@@ -656,11 +711,22 @@ export class VendorCashService {
     stockRemaining: number;
     activeCount: number;
   }> {
-    const [firstHandout, lastRemittance, remittances, handoutIds] = await Promise.all([
+    // La période se mesure par VENDEUR, pas par couple (vendeur, routeur) : un
+    // vendeur réaffecté d'un routeur à l'autre garde une seule caisse et une
+    // seule dette. La contrainte d'unicité du schéma a été alignée sur ce choix.
+    // `routerId` ci-dessous n'est qu'une étiquette : le routeur du dernier
+    // confiage, celui où il travaille aujourd'hui.
+    const [firstHandout, lastHandout, lastRemittance, remittances, handoutIds] =
+      await Promise.all([
       this.prisma.vendorTicketHandout.findFirst({
         where: { vendorId },
         select: { handedAt: true, routerId: true },
         orderBy: { handedAt: 'asc' },
+      }),
+      this.prisma.vendorTicketHandout.findFirst({
+        where: { vendorId },
+        select: { routerId: true },
+        orderBy: { handedAt: 'desc' },
       }),
       this.prisma.cashRemittance.findFirst({
         where: { vendorId, status: CashRemittanceStatus.RECORDED },
@@ -718,7 +784,7 @@ export class VendorCashService {
 
     return {
       period,
-      routerId: firstHandout.routerId,
+      routerId: lastHandout?.routerId ?? firstHandout.routerId,
       firstHandoutAt: firstHandout.handedAt,
       lastRemittanceAt: lastRemittance?.periodEnd ?? null,
       openExpected,

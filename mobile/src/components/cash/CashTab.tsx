@@ -73,6 +73,11 @@ function VendorRow({ item }: { item: VendorCashSummaryItem }) {
           >
             {name}
           </Text>
+          {item.archived ? (
+            <Text style={{ color: theme.textMuted, fontSize: type.micro }}>
+              {t('cash.archivedVendor')}
+            </Text>
+          ) : null}
           <Ionicons name="chevron-forward" size={icon.sm} color={theme.textMuted} />
         </Row>
         <Text style={{ color: theme.textMuted, fontSize: type.micro }}>

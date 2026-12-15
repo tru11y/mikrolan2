@@ -2631,6 +2631,8 @@ export interface VendorCashSummaryItem {
   name: string | null;
   email: string;
   routerId: string | null;
+  /** Compte archivé encore présent ici parce qu'il reste de l'argent en jeu. */
+  archived: boolean;
   /** Null tant qu'aucun ticket ne lui a été confié. */
   since: string | null;
   expectedXof: number;

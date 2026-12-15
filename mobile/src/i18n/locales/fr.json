@@ -1872,9 +1872,9 @@
     "vendorTitle": "Caisse du vendeur",
     "remittanceTitle": "Remise de {{name}}",
     "handoutTitle": "Confier des tickets",
-    "expectedSince": "Attendu depuis le {{date}}",
-    "expected": "Tickets consommés",
-    "handedOverAmount": "Remis",
+    "expectedSince": "Depuis le {{date}}",
+    "expected": "Attendu — période en cours",
+    "handedOverAmount": "Remis — total",
     "gapCumulative": "Écart cumulé",
     "gapNone": "Aucun écart",
     "stockRemaining": "{{count}} tickets encore en liasse",
@@ -1958,6 +1958,7 @@
     "errNoVendorOnRouter": "Aucun vendeur n'est affecté au routeur de ce lot.",
     "errLoad": "Impossible de charger la caisse. Vérifiez la connexion.",
     "errSave": "L'enregistrement a échoué. Réessayez.",
-    "errUncertain": "L'opération a peut-être été enregistrée. Vérifiez l'historique avant de ressaisir."
+    "errUncertain": "L'opération a peut-être été enregistrée. Vérifiez l'historique avant de ressaisir.",
+    "archivedVendor": "Compte archivé"
   }
 }

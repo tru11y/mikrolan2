@@ -31,6 +31,10 @@ export type FixRangeDto = z.infer<typeof fixRangeSchema>;
 export const recordRemittanceSchema = z
   .object({
     amountXof: xofAmount,
+    // Idempotence : le client génère cet identifiant une fois par saisie et le
+    // renvoie tel quel s'il retente après un timeout. Deux envois de la même
+    // saisie donnent alors un seul reçu.
+    clientRequestId: z.string().uuid().optional(),
     adjustmentXof: xofAdjustment.optional(),
     adjustmentNote: noteField.optional(),
     note: noteField.optional(),
