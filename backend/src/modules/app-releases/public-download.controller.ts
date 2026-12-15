@@ -19,7 +19,7 @@ const CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; for
  * chaque clic. Le portail d'administration (`/admin-portal/releases`) reste réservé au SUPER_ADMIN.
  *
  * Tous les liens de la page sont RELATIFS (`download/apk`, `download/conditions`, …) : elle fonctionne
- * sous `/api/download` comme à la racine d'un domaine dédié (voir backend/deploy/Caddyfile.download).
+ * sous `/api/download` comme à la racine d'un domaine dédié (voir le bloc mikrolan.net dans backend/deploy/Caddyfile).
  */
 @Controller('download')
 @Public()
