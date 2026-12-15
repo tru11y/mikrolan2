@@ -26,14 +26,17 @@ import { TenantContext } from '../../common/context/tenant-context';
 import { VoucherService } from './voucher.service';
 import { TicketVaultService } from './ticket-vault.service';
 import { VoucherSearchService } from './voucher-search.service';
+import { VoucherImportService } from './voucher-import.service';
 import { voucherSearchQuerySchema, type VoucherSearchQuery } from './dto/voucher-search.schemas';
 import {
   confirmVouchersSchema,
   reportPushFailureSchema,
   generateVouchersSchema,
+  importRouterUsersSchema,
   type ConfirmVouchersDto,
   type ReportPushFailureDto,
   type GenerateVouchersDto,
+  type ImportRouterUsersDto,
 } from './dto/voucher.schemas';
 
 @Controller('routers/:id/vouchers')
@@ -42,6 +45,7 @@ export class VouchersController {
     private readonly vouchers: VoucherService,
     private readonly vault: TicketVaultService,
     private readonly search: VoucherSearchService,
+    private readonly routerImport: VoucherImportService,
   ) {}
 
   @Post('generate')
@@ -143,6 +147,47 @@ export class VouchersController {
     @Query('code') code: string,
   ) {
     return this.vouchers.lookupByCode(id, (code ?? '').trim());
+  }
+
+  // Reprise des tickets déjà présents sur le routeur (WinBox, Mikhmon…). Lecture
+  // seule côté RouterOS ; lecture complète du routeur → throttle resserré.
+  @Get('import-preview')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Roles(UserRole.ADMIN)
+  previewRouterImport(@Param('id', ParseUUIDPipe) id: string) {
+    return this.routerImport.preview(id);
+  }
+
+  // Variante LAN (routeur LOCAL, sans tunnel) : le mobile a lu le routeur et envoie
+  // les candidats par paquets ; l'identité observée est contrôlée avant tout.
+  @Post('import-lan/preview')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Roles(UserRole.ADMIN)
+  @HttpCode(200)
+  previewLanImport(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(importRouterUsersSchema)) dto: ImportRouterUsersDto,
+  ) {
+    return this.routerImport.previewLan(id, dto);
+  }
+
+  @Post('import-lan')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Roles(UserRole.ADMIN)
+  @HttpCode(200)
+  importFromLan(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(importRouterUsersSchema)) dto: ImportRouterUsersDto,
+  ) {
+    return this.routerImport.importLan(id, dto);
+  }
+
+  @Post('import')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Roles(UserRole.ADMIN)
+  @HttpCode(200)
+  importFromRouter(@Param('id', ParseUUIDPipe) id: string) {
+    return this.routerImport.import(id);
   }
 
   @Get('batches/:batchId/deletion-preview')

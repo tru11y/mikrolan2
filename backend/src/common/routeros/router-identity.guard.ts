@@ -36,7 +36,7 @@ export async function assertObservedRouterIdentity(input: {
   routerId: string;
   expectedIdentity: string;
   observedRouterIdentity: string | undefined;
-  operation: 'LAN_SESSION_SYNC' | 'LAN_VOUCHER_CONFIRM';
+  operation: 'LAN_SESSION_SYNC' | 'LAN_VOUCHER_CONFIRM' | 'LAN_VOUCHER_IMPORT';
   audit?: AuditFn;
 }): Promise<void> {
   const { routerId, expectedIdentity, observedRouterIdentity, operation, audit } = input;
