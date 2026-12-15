@@ -1525,6 +1525,7 @@
   },
   "onboarding": {
     "skip": "Skip",
+    "progress": "Step {{current}} of {{total}}",
     "next": "Next",
     "getStarted": "Get Started",
     "step1Title": "Welcome to MikroLan",
