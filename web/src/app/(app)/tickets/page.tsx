@@ -8,6 +8,7 @@ import { Button, ErrorBox, Input, Loading, PageHeader } from '@/components/ui';
 import { RouterPicker } from '@/components/tickets/RouterPicker';
 import { VoucherTable } from '@/components/tickets/VoucherTable';
 import { GenerateDialog } from '@/components/tickets/GenerateDialog';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Modal } from '@/components/tickets/Modal';
 import {
   VOUCHER_STATUS_LABELS,
@@ -34,6 +35,7 @@ export default function TicketsPage() {
   const [query, setQuery] = useState('');
   const [showGenerate, setShowGenerate] = useState(false);
   const [reprint, setReprint] = useState<VoucherReprint | null>(null);
+  const [toRevoke, setToRevoke] = useState<VoucherSearchItem | null>(null);
   const [pending, setPending] = useState<{ id: string; action: 'revoke' | 'reprint' } | null>(null);
 
   const vouchers = useQuery({
@@ -58,7 +60,10 @@ export default function TicketsPage() {
       apiPost<{ revoked: boolean }>(`/routers/${routerId}/vouchers/${v.id}/revoke`),
     onMutate: (v) => setPending({ id: v.id, action: 'revoke' }),
     onSettled: () => setPending(null),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['vouchers', routerId] }),
+    onSuccess: () => {
+      setToRevoke(null);
+      qc.invalidateQueries({ queryKey: ['vouchers', routerId] });
+    },
   });
 
   const reprintMutation = useMutation({
@@ -140,7 +145,7 @@ export default function TicketsPage() {
               items={vouchers.data?.items ?? []}
               pendingId={pending?.id ?? null}
               pendingAction={pending?.action ?? null}
-              onRevoke={(v) => revokeMutation.mutate(v)}
+              onRevoke={(v) => setToRevoke(v)}
               onReprint={(v) => reprintMutation.mutate(v)}
             />
           )}
@@ -155,6 +160,17 @@ export default function TicketsPage() {
           onGenerated={() => qc.invalidateQueries({ queryKey: ['vouchers', routerId] })}
         />
       )}
+
+      <ConfirmDialog
+        open={toRevoke !== null}
+        title="Révoquer le ticket"
+        message={<>Révoquer le ticket « <span className="text-fg">{toRevoke?.code}</span> » ? Il ne pourra plus être utilisé.</>}
+        confirmLabel="Révoquer"
+        loading={revokeMutation.isPending}
+        error={revokeMutation.error ? extractErrorMessage(revokeMutation.error) : null}
+        onConfirm={() => { if (toRevoke) revokeMutation.mutate(toRevoke); }}
+        onCancel={() => setToRevoke(null)}
+      />
 
       {reprint && (
         <Modal title="Réimpression du ticket" onClose={() => setReprint(null)}>

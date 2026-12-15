@@ -164,6 +164,24 @@ Scan effectué sur les fichiers suivis **et** l'historique git (`git log --all -
      si par prudence on veut purger l'historique, réécriture (`git filter-repo`) — opération
      destructive, décision opérateur.
 
+### Fuite réelle dans l'historique — `start_backend.sh` (ENCRYPTION_KEY)
+
+- **Fichier : `start_backend.sh`** (racine) — lanceur **dev/WSL du prototype Python legacy**
+  (`uvicorn main:app`), **aucun appelant** (`git grep start_backend` = 0) ; la prod NestJS
+  lance `node dist/main.js` via systemd avec un `.env` hors repo.
+- Ligne 18 : `export ENCRYPTION_KEY="…"` — clé **Fernet du prototype** (`_legacy/python/crypto.py`),
+  64 hex, commitée en clair depuis le 2026-06-04 (snapshot « avant destruction VPS »).
+  Présente **uniquement** dans ce fichier (scan historique). La ligne 19 est une clé WG **publique**.
+- **Distinct de `ROUTER_CRED_KEY`** : le backend NestJS ne lit JAMAIS `ENCRYPTION_KEY`
+  (`git grep ENCRYPTION_KEY backend/` = 0). Blast radius prod ≈ **nul** (ne déchiffre que la
+  SQLite dev du prototype).
+- **PIVOT à vérifier par l'opérateur (prod requise)** : la valeur étant un hex 64 (format valide
+  pour `ROUTER_CRED_KEY`), confirmer qu'elle n'a **pas** été réutilisée comme `ROUTER_CRED_KEY`
+  dans `/opt/mikrolan2/backend/.env` (`ssh monvps`). Si **identiques** → rotation P0 `ROUTER_CRED_KEY`
+  (§2) + re-chiffrement. Si **différentes** → aucune rotation prod requise.
+- Actions dépôt (faites) : `git rm --cached start_backend.sh` + ajout au `.gitignore`.
+  Purge d'historique (`git filter-repo`) = décision opérateur (réécrit les refs partagés).
+
 ### Faux positifs écartés (pas des fuites)
 - `AKIATEST…` dans `backend/src/modules/app-releases/release-storage.service.spec.ts:15` :
   valeur de test de spec.

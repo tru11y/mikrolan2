@@ -118,6 +118,7 @@ async function seedTiers(): Promise<void> {
       cloudBackup: true,
       prioritySupport: true,
       routerLinking: true,
+      onlineTicketSales: true,
       badge: null,
       displayOrder: 2,
       features: [

@@ -81,13 +81,17 @@ export class SaspayService {
     }
 
     const tier = await this.tiers.getByKeyOrThrow(dto.tierKey);
+    // Même règle que /subscriptions/request-upgrade : le checkout est appelable
+    // directement (console web), il ne doit pas la contourner.
+    await this.subscriptions.assertNotDowngrade(tenantId, tier);
     const billingPeriod: BillingPeriod = dto.billingPeriod;
     const amount = periodAmount(tier, billingPeriod);
     const periodDays = PERIOD_DAYS[billingPeriod];
 
     // Reuse ou création de la facture — même règle que requestUpgradeInner.
+    // `tierId: { not: null }` : jamais une facture comptable (tierId null).
     const existingInvoice = await this.prisma.invoice.findFirst({
-      where: { tenantId, status: PaymentStatus.PENDING },
+      where: { tenantId, status: PaymentStatus.PENDING, tierId: { not: null } },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -106,6 +110,16 @@ export class SaspayService {
       // Le middleware tenant-scope convertit update → updateMany, qui renvoie
       // { count } sans l'objet. On relit la ligne pour récupérer l'id.
       invoice = { ...existingInvoice, amount, tierId: tier.id, billingPeriod, periodDays, provider: PaymentProvider.SASPAY };
+      // La facture vient de changer de prix : les sessions ouvertes à l'ancien
+      // montant ne doivent plus pouvoir l'activer.
+      await this.prisma.paymentIntent.updateMany({
+        where: {
+          invoiceId: existingInvoice.id,
+          status: PaymentIntentStatus.PENDING,
+          amountRequested: { not: amount },
+        },
+        data: { status: PaymentIntentStatus.CANCELLED },
+      });
     } else {
       invoice = await this.prisma.invoice.create({
           data: {
@@ -131,6 +145,7 @@ export class SaspayService {
         invoiceId: invoice.id,
         status: PaymentIntentStatus.PENDING,
         provider: PaymentProvider.SASPAY,
+        amountRequested: amount,
         checkoutUrl: { not: null },
         expiresAt: { gt: new Date(Date.now() + REUSABLE_SESSION_MARGIN_MS) },
       },
@@ -316,13 +331,22 @@ export class SaspayService {
       const currencyOk =
         !!data.currency &&
         data.currency.toUpperCase() === intent.currency.toUpperCase();
+      // `activate` applique la formule de la FACTURE : le montant encaissé doit
+      // donc couvrir son prix actuel, pas seulement celui figé sur l'intent
+      // (une session ouverte avant un changement de formule reste payable).
+      const invoice = await this.prisma.invoice.findFirst({
+        where: { id: intent.invoiceId, tenantId: intent.tenantId },
+        select: { amount: true },
+      });
       if (
         amountCharged === null ||
         amountCharged < intent.amountRequested ||
+        !invoice ||
+        amountCharged < invoice.amount ||
         !currencyOk
       ) {
         this.logger.error(
-          `SasPay success amount/currency check failed (intentId=${intent.id} requested=${intent.amountRequested} charged=${amountCharged} currency=${data.currency ?? 'none'})`,
+          `SasPay success amount/currency check failed (intentId=${intent.id} requested=${intent.amountRequested} invoiceAmount=${invoice?.amount ?? 'none'} charged=${amountCharged} currency=${data.currency ?? 'none'})`,
         );
         return { handled: true, reason: 'amount_mismatch' };
       }

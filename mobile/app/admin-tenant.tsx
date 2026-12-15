@@ -214,7 +214,7 @@ export default function AdminTenantScreen() {
     if (editPeriodEnd) patch.currentPeriodEnd = new Date(editPeriodEnd).toISOString();
     if (editRouterOverride) patch.routerLimitOverride = parseInt(editRouterOverride, 10) || null;
     if (editUserOverride) patch.userLimitOverride = parseInt(editUserOverride, 10) || null;
-    patchMutation.mutate(patch as any);
+    patchMutation.mutate(patch as Parameters<typeof api.admin.patchSubscription>[1]);
   }
 
   const t = tenantQuery.data;
@@ -364,7 +364,7 @@ export default function AdminTenantScreen() {
                 </Text>
               ) : (
                 <View style={{ gap: space.sm }}>
-                  {routers.map((r: any) => (
+                  {routers.map((r) => (
                     <Card key={r.id}>
                       <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                         <Press onPress={() => setDiagRouterId(r.id)} style={{ flex: 1 }}>

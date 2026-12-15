@@ -25,8 +25,8 @@ function ResetPasswordForm() {
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     setLocalError(null);
-    if (password.length < 8) {
-      setLocalError('Le mot de passe doit contenir au moins 8 caractères.');
+    if (password.length < 10) {
+      setLocalError('Le mot de passe doit contenir au moins 10 caractères.');
       return;
     }
     if (password !== confirm) {

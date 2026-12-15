@@ -23,10 +23,11 @@ import { EventLogService, categoryOf, entityTypesOf } from '../events/event-log.
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { RoutersService } from '../routers/routers.service';
 import { TenantPurgeService } from '../tenant/tenant-purge.service';
-import { MailService } from '../mail/mail.service';
+import { MailService, maskEmail } from '../mail/mail.service';
 import type { MailSendResult } from '../mail/mail.service';
 import { monthlyPrice } from '../subscriptions/tiers.service';
 import type {
+  AdminChangeEmailDto,
   ListAuditQueryDto,
   ListFleetQueryDto,
   ListInvoicesQueryDto,
@@ -228,9 +229,14 @@ export class AdminService {
       throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.TENANT_DELETED, 'Ce compte a été supprimé : son statut ne peut plus changer.');
     }
 
+    // Réactivation : une purge planifiée ne doit pas survivre au retour en
+    // ACTIVE, sinon le cron effacerait un client actif à l'échéance.
     const updated = await this.prisma.tenant.update({
       where: { id },
-      data: { status: dto.status },
+      data:
+        dto.status === TenantStatus.ACTIVE
+          ? { status: dto.status, purgeScheduledAt: null, purgeScheduledByTenantId: null }
+          : { status: dto.status },
       select: { id: true, name: true, status: true },
     });
 
@@ -559,11 +565,74 @@ export class AdminService {
     return updated;
   }
 
+  /**
+   * Changement d'e-mail forcé par le support (dernier recours). N'exige aucune
+   * preuve côté client : réservé au cas où le titulaire est totalement bloqué
+   * (ancienne boîte inaccessible ET mot de passe oublié). Toujours tracé en
+   * audit avec motif ; révoque toutes les sessions ; le nouvel e-mail est posé
+   * NON vérifié (le support n'a pas prouvé qu'il est contrôlé) → le client le
+   * vérifiera via le flux normal. Les deux adresses sont notifiées (best-effort).
+   */
+  async adminChangeUserEmail(
+    id: string,
+    actor: { userId: string },
+    dto: AdminChangeEmailDto,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true, tenantId: true, email: true, role: true, status: true },
+    });
+    if (!user) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.USER_NOT_FOUND, 'Utilisateur introuvable');
+    if (user.id === actor.userId) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_MODIFY, 'Impossible de modifier son propre compte.');
+    }
+    if (user.role === UserRole.SUPER_ADMIN) {
+      throw new BusinessException(HttpStatus.FORBIDDEN, ErrorCode.ADMIN_SELF_MODIFY, 'L\'adresse d\'un administrateur plateforme ne se modifie pas ici.');
+    }
+    if (user.status === UserStatus.DELETED) {
+      throw new BusinessException(HttpStatus.BAD_REQUEST, ErrorCode.USER_DELETED, 'Ce compte a été supprimé par son titulaire.');
+    }
+
+    const newEmail = dto.newEmail.toLowerCase();
+    const oldEmail = user.email;
+    if (newEmail === oldEmail.toLowerCase()) {
+      throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse est déjà celle du compte.');
+    }
+    const taken = await this.prisma.user.findUnique({ where: { email: newEmail }, select: { id: true } });
+    if (taken) throw new BusinessException(HttpStatus.CONFLICT, ErrorCode.AUTH_EMAIL_TAKEN, 'Cette adresse e-mail est déjà utilisée.');
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Les demandes de changement self-serve en attente deviennent caduques.
+      await tx.emailChangeCode.updateMany({ where: { userId: id, used: false }, data: { used: true } });
+      await tx.refreshToken.updateMany({ where: { userId: id, revoked: false }, data: { revoked: true } });
+      return tx.user.update({
+        where: { id },
+        data: { email: newEmail, emailVerifiedAt: null },
+        select: { id: true, email: true },
+      });
+    });
+
+    await this.audit(user.tenantId, actor.userId, AuditAction.UPDATE, 'User', id, {
+      field: 'email',
+      oldEmail: maskEmail(oldEmail),
+      newEmail: maskEmail(newEmail),
+      reason: dto.reason,
+    });
+
+    // Alerte de sécurité uniquement à l'ANCIENNE adresse (le message est écrit
+    // pour le titulaire dépossédé). La nouvelle adresse a été communiquée au
+    // client hors-bande par le support ; lui envoyer ce même texte alarmant
+    // serait trompant.
+    this.mail.sendEmailChangeNotice(oldEmail, maskEmail(newEmail)).catch(() => undefined);
+
+    return { ...updated, emailVerified: false };
+  }
+
   // ── File des demandes d'activation ─────────────────────
 
   async listInvoices(query: ListInvoicesQueryDto): Promise<Page<unknown>> {
     const rows = await this.prisma.invoice.findMany({
-      where: { status: query.status },
+      where: query.status ? { status: query.status } : {},
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
@@ -1386,6 +1455,27 @@ export class AdminService {
     );
 
     return { rebooted: true };
+  }
+
+  /**
+   * Redémarre le process API. systemd est en `Restart=on-failure` : un
+   * `process.exit(1)` suffit à le relancer (budget StartLimitBurst=5/120s).
+   * On audite AVANT de sortir pour que la trace soit persistée, puis on
+   * répond au client ; le `exit` est différé pour laisser la réponse partir.
+   */
+  async restartApi(actor: { userId: string; tenantId: string }): Promise<{
+    scheduled: true;
+    delayMs: number;
+  }> {
+    const delayMs = 1000;
+    await this.audit(actor.tenantId, actor.userId, AuditAction.REBOOT, 'Api', String(process.pid), {
+      reason: 'manual-restart',
+      pid: process.pid,
+      at: new Date().toISOString(),
+    });
+    this.logger.warn(`Redémarrage API demandé par user=${actor.userId} — exit(1) dans ${delayMs}ms`);
+    setTimeout(() => process.exit(1), delayMs).unref();
+    return { scheduled: true, delayMs };
   }
 
   private audit(

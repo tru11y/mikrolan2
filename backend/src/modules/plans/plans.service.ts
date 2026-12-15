@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { BusinessException } from '../../common/exceptions/business.exception';
 import { ErrorCode } from '../../common/error-codes';
-import { AuditAction, Prisma } from '@prisma/client';
+import { AuditAction, Prisma, VoucherStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EventLogService } from '../events/event-log.service';
 import { CreatePlanDto, UpdatePlanDto } from './dto/plan.schemas';
@@ -24,6 +24,7 @@ const PLAN_PUBLIC = {
   codeFormat: true,
   status: true,
   displayOrder: true,
+  publicSaleEnabled: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.PlanSelect;
@@ -109,7 +110,26 @@ export class PlansService {
   }
 
   private async updatePlan(routerId: string, id: string, dto: UpdatePlanDto) {
-    await this.findOne(routerId, id); // ownership + existence (404 cross-tenant/router)
+    const current = await this.findOne(routerId, id); // ownership + existence (404 cross-tenant/router)
+
+    // L'expiration d'un ticket est recalculée sur la durée COURANTE du forfait :
+    // la changer expirerait (ou prolongerait) rétroactivement les tickets déjà
+    // vendus, alors que leur limit-uptime reste figé sur le routeur.
+    if (dto.durationMinutes !== undefined && dto.durationMinutes !== current.durationMinutes) {
+      const inCirculation = await this.prisma.voucher.count({
+        where: {
+          planId: id,
+          status: { in: [VoucherStatus.GENERATED, VoucherStatus.ACTIVE] },
+        },
+      });
+      if (inCirculation > 0) {
+        throw new BusinessException(
+          HttpStatus.CONFLICT,
+          ErrorCode.PLAN_DURATION_LOCKED,
+          `La durée ne peut pas changer : ${inCirculation} ticket(s) de ce forfait sont encore en circulation. Créez un nouveau forfait.`,
+        );
+      }
+    }
 
     const data: Prisma.PlanUpdateInput = {};
     if (dto.name !== undefined) data.name = dto.name;
@@ -125,6 +145,8 @@ export class PlansService {
       data.expirationMode = dto.expirationMode;
     if (dto.displayOrder !== undefined) data.displayOrder = dto.displayOrder;
     if (dto.status !== undefined) data.status = dto.status;
+    if (dto.publicSaleEnabled !== undefined)
+      data.publicSaleEnabled = dto.publicSaleEnabled;
     if (dto.codePrefix !== undefined) data.codePrefix = dto.codePrefix || null;
     if (dto.codeLength !== undefined) data.codeLength = dto.codeLength;
     if (dto.codeFormat !== undefined) data.codeFormat = dto.codeFormat;

@@ -84,10 +84,10 @@ export default function AnalyticsRouterDetailScreen() {
 
             <FadeIn>
             <AuroraCard style={{ gap: 8, padding: space.xl }}>
-              <Text style={{ color: withAlpha('#FFFFFF', 0.7), fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>
+              <Text style={{ color: withAlpha(theme.primaryText, 0.7), fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>
                 {t('analyticsRouter.revenue')}
               </Text>
-              <Mono style={{ color: '#FFFFFF', fontSize: 30, fontWeight: '900' }}>{fmtXof(data.revenueXof)}</Mono>
+              <Mono style={{ color: theme.primaryText, fontSize: 30, fontWeight: '900' }}>{fmtXof(data.revenueXof)}</Mono>
               <Row style={{ justifyContent: 'flex-start', gap: 10 }}>
                 <Text style={{ color: withAlpha('#FFFFFF', 0.8), fontSize: 12 }}>{t('analyticsRouter.sales', { count: data.salesCount })}</Text>
                 <Text style={{ color: withAlpha('#FFFFFF', 0.8), fontSize: 12 }}>
@@ -95,13 +95,13 @@ export default function AnalyticsRouterDetailScreen() {
                 </Text>
                 {fmtGrowth(data.growthPercent) ? (
                   <View style={{ backgroundColor: withAlpha('#FFFFFF', 0.2), borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>
+                    <Text style={{ color: theme.primaryText, fontSize: 12, fontWeight: '700' }}>
                       {fmtGrowth(data.growthPercent)} {t('analyticsRouter.vsPrevious')}
                     </Text>
                   </View>
                 ) : null}
               </Row>
-              <Text style={{ color: withAlpha('#FFFFFF', 0.7), fontSize: 11 }}>
+              <Text style={{ color: withAlpha(theme.primaryText, 0.7), fontSize: 11 }}>
                 {t('analyticsRouter.tenantAverage', { amount: fmtXof(data.comparisonToTenantAverage.averageRouterRevenueXof) })}
                 {fmtGrowth(data.comparisonToTenantAverage.deltaPercent)
                   ? ` (${fmtGrowth(data.comparisonToTenantAverage.deltaPercent)})`

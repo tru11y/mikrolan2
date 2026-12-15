@@ -40,6 +40,7 @@ export class SaspayController {
    * donc `AlwaysAllowed`, à l'image du flux legacy "upload-proof".
    */
   @Post('checkout')
+  @Roles(UserRole.OWNER)
   @AlwaysAllowed()
   @UsePipes(new ZodValidationPipe(createCheckoutSchema))
   async createCheckout(@Body() dto: CreateCheckoutDto) {

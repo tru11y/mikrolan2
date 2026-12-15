@@ -26,13 +26,22 @@ function toBytes(v: string): number {
 // Durée RouterOS « 1d2h3m4s » → libellé compact FR.
 function fmtUptime(uptime: string | null): string {
   if (!uptime) return '—';
-  const m = uptime.match(/(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/);
+  // RouterOS REMOTE renvoie « 1w2d3h4m5s » ; LOCAL renvoie des secondes pures
+  // « 5400s ». On agrège toutes les unités (secondes incluses, sinon « 5400s »
+  // tombait à « 0 min ») puis on formate.
+  const m = uptime.match(/^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
   if (!m) return uptime;
-  const [, w, d, h, min] = m;
-  const weeks = Number(w ?? 0);
-  const days = Number(d ?? 0) + weeks * 7;
-  const hours = Number(h ?? 0);
-  const mins = Number(min ?? 0);
+  const [, w, d, h, min, sec] = m;
+  const total =
+    Number(w ?? 0) * 604800 +
+    Number(d ?? 0) * 86400 +
+    Number(h ?? 0) * 3600 +
+    Number(min ?? 0) * 60 +
+    Number(sec ?? 0);
+  if (total <= 0) return '—';
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor((total % 86400) / 3600);
+  const mins = Math.floor((total % 3600) / 60);
   if (days > 0) return `${days}j ${hours}h`;
   if (hours > 0) return `${hours}h ${mins.toString().padStart(2, '0')}`;
   return `${mins} min`;

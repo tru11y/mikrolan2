@@ -4,12 +4,11 @@ import {
   Delete,
   Get,
   HttpCode,
+  Ip,
   Patch,
   Post,
-  UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { EmailVerifiedGuard } from '../../common/guards/email-verified.guard';
 import { Public } from '../../common/decorators/public.decorator';
 import { AlwaysAllowed } from '../../common/decorators/always-allowed.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -21,7 +20,11 @@ import {
   acceptLegalSchema,
   appleOAuthSchema,
   changePasswordSchema,
+  confirmEmailChangeSchema,
+  type ConfirmEmailChangeDto,
   confirmPasswordResetSchema,
+  requestEmailChangeSchema,
+  type RequestEmailChangeDto,
   mfaCodeSchema,
   mfaDisableSchema,
   type MfaCodeDto,
@@ -77,8 +80,11 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  login(@Body(new ZodValidationPipe(loginSchema)) dto: LoginDto) {
-    return this.auth.login(dto);
+  login(
+    @Ip() ip: string,
+    @Body(new ZodValidationPipe(loginSchema)) dto: LoginDto,
+  ) {
+    return this.auth.login(dto, ip);
   }
 
   @Public()
@@ -126,6 +132,28 @@ export class AuthController {
     @Body(new ZodValidationPipe(verifyPasswordSchema)) dto: VerifyPasswordDto,
   ) {
     return this.auth.verifyPassword(user.userId, dto.password);
+  }
+
+  /** Demande de changement d'e-mail : code envoyé à la nouvelle adresse. */
+  @Post('change-email/request')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  requestEmailChange(
+    @CurrentUser() user: TenantContext,
+    @Body(new ZodValidationPipe(requestEmailChangeSchema)) dto: RequestEmailChangeDto,
+  ) {
+    return this.auth.requestEmailChange(user.userId, dto);
+  }
+
+  /** Confirmation du changement d'e-mail via le code reçu sur la nouvelle adresse. */
+  @Post('change-email/confirm')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 900_000 } })
+  confirmEmailChange(
+    @CurrentUser() user: TenantContext,
+    @Body(new ZodValidationPipe(confirmEmailChangeSchema)) dto: ConfirmEmailChangeDto,
+  ) {
+    return this.auth.confirmEmailChange(user.userId, dto);
   }
 
   @Post('set-password')
@@ -268,9 +296,10 @@ export class AuthController {
     return this.auth.revokeAllSessions(user.userId);
   }
 
+  // Pas d'EmailVerifiedGuard : la ré-authentification (+ MFA) prouve
+  // l'identité, et supprimer son compte doit rester possible sans e-mail vérifié.
   @Delete('me')
   @HttpCode(200)
-  @UseGuards(EmailVerifiedGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   deleteAccount(
     @CurrentUser() user: TenantContext,

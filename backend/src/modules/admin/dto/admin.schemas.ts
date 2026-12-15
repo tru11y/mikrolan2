@@ -43,7 +43,8 @@ export const listUsersQuerySchema = z.object({
 export type ListUsersQueryDto = z.infer<typeof listUsersQuerySchema>;
 
 export const listInvoicesQuerySchema = z.object({
-  status: z.nativeEnum(PaymentStatus).default(PaymentStatus.PENDING),
+  // Absent = tous les statuts (le back-office « Tous les statuts » n'envoie rien).
+  status: z.nativeEnum(PaymentStatus).optional(),
   cursor,
   limit,
 });
@@ -76,6 +77,14 @@ export const setUserStatusSchema = z.object({
   reason: z.string().trim().max(280).optional(),
 });
 export type SetUserStatusDto = z.infer<typeof setUserStatusSchema>;
+
+// Changement d'e-mail forcé par le support : dernier recours quand le client est
+// totalement bloqué (ancienne boîte morte + mot de passe oublié). Tracé en audit.
+export const adminChangeEmailSchema = z.object({
+  newEmail: z.string().email().max(160),
+  reason: z.string().trim().min(1).max(500),
+});
+export type AdminChangeEmailDto = z.infer<typeof adminChangeEmailSchema>;
 
 export const listTenantRoutersQuerySchema = z.object({ cursor, limit });
 export type ListTenantRoutersQueryDto = z.infer<typeof listTenantRoutersQuerySchema>;

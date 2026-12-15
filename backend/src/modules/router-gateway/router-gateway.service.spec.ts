@@ -314,3 +314,31 @@ describe('RouterGatewayService — SESSION_COUNT_CHANGED / SESSIONS_CHANGED', ()
     jest.useRealTimers();
   });
 });
+
+describe('RouterGatewayService — purge des entrées de routeurs supprimés', () => {
+  const size = (g: RouterGatewayService) => (g as unknown as { entries: Map<string, unknown> }).entries.size;
+
+  it('non-régression : forget libère l’entrée du routeur', () => {
+    const { gateway } = build();
+    gateway.setManaged('r-del', true);
+    gateway.watch('r-del');
+    expect(size(gateway)).toBe(1);
+
+    gateway.forget('r-del');
+
+    expect(size(gateway)).toBe(0);
+    expect(gateway.isManaged('r-del')).toBe(false);
+    expect(gateway.watchers('r-del')).toBe(0);
+  });
+
+  it('setManaged(false) ne recrée pas l’entrée d’un routeur oublié', () => {
+    const { gateway } = build();
+    gateway.setManaged('r-del', false);
+    expect(size(gateway)).toBe(0);
+
+    gateway.setManaged('r-ok', true);
+    gateway.setManaged('r-ok', false);
+    expect(gateway.isManaged('r-ok')).toBe(false);
+    expect(size(gateway)).toBe(1);
+  });
+});
