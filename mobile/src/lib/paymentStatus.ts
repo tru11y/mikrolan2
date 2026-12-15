@@ -62,11 +62,20 @@ export function billingPeriodKey(period: 'MONTHLY' | 'ANNUAL'): string {
  */
 export const DEFAULT_CURRENCY = 'FCFA';
 
+/**
+ * Le serveur facture en `XOF`, mais personne ne dit « XOF » en Afrique de
+ * l'Ouest : sur un écran de paiement on affiche le nom usuel, FCFA.
+ */
+export function currencyLabel(currency: string | null): string {
+  if (!currency) return DEFAULT_CURRENCY;
+  return currency.toUpperCase() === 'XOF' ? DEFAULT_CURRENCY : currency;
+}
+
 export function formatPaymentAmount(
   amount: number | null,
   currency: string | null,
   lang: string | undefined,
 ): string | null {
   if (amount == null) return null;
-  return `${formatNumber(amount, lang)} ${currency ?? DEFAULT_CURRENCY}`;
+  return `${formatNumber(amount, lang)} ${currencyLabel(currency)}`;
 }

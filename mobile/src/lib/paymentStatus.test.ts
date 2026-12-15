@@ -37,7 +37,9 @@ test('montant : séparateurs selon la langue, devise du serveur', () => {
   // Le séparateur de milliers français dépend de la version d'ICU (espace fine
   // ou insécable) : on vérifie les chiffres et la devise, pas l'octet d'espace.
   assert.match(formatPaymentAmount(15000, null, 'fr') ?? '', /^15\s000 FCFA$/u);
-  assert.equal(formatPaymentAmount(15000, 'XOF', 'en'), '15,000 XOF');
+  // Le serveur facture en XOF ; l'écran doit afficher le nom usuel localement.
+  assert.equal(formatPaymentAmount(15000, 'XOF', 'en'), '15,000 FCFA');
+  assert.equal(formatPaymentAmount(15000, 'EUR', 'en'), '15,000 EUR');
 });
 
 test('montant inconnu : rien à afficher', () => {
