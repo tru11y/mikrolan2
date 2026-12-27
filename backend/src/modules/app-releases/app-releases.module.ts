@@ -5,10 +5,9 @@ import { AppReleasesService } from './app-releases.service';
 import { ReleasesPortalController } from './releases-portal.controller';
 import { ReleaseStorageService } from './release-storage.service';
 import { PublicDownloadController } from './public-download.controller';
-import { SubscriptionsModule } from '../subscriptions/subscriptions.module';
 
+// Plus aucune dépendance à SubscriptionsModule : la page publique n'affiche plus de tarifs.
 @Module({
-  imports: [SubscriptionsModule],
   controllers: [
     AppReleasesController,
     ReleasesPortalController,
