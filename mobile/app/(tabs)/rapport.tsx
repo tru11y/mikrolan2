@@ -2,14 +2,9 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { useCallback, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, View, Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  api,
-  type AnalyticsPeriod,
-  type MetricsPeriod,
-} from '@/src/lib/api';
+import { api, type AnalyticsPeriod, type MetricsPeriod } from '@/src/lib/api';
 import { exportMetricsCsv } from '@/src/lib/metricsCsv';
 import { exportMetricsPdf } from '@/src/lib/metricsPdf';
 import {
@@ -21,7 +16,9 @@ import {
   Row,
   Skeleton,
   space,
+  type as typeScale,
   useToast,
+  weight,
 } from '@/src/components/ui';
 import { describeError } from '@/src/lib/errors';
 import { useTheme } from '@/src/providers/theme-provider';
@@ -35,6 +32,7 @@ import { RapportPeriodBar, RapportRouterBars } from '@/src/components/rapport/Ra
 import { RapportPlanTable, RapportRevenueCard, type ChartPoint } from '@/src/components/rapport/RapportBi';
 import { RapportPlanPieChart } from '@/src/components/rapport/RapportPlanPieChart';
 import { RapportBatches } from '@/src/components/rapport/RapportBatches';
+import { RapportExportBar } from '@/src/components/rapport/RapportExportBar';
 import { fmtDay, fmtXof } from '@/src/components/rapport/shared';
 import {
   addDays,
@@ -220,25 +218,11 @@ export default function RapportScreen() {
     }));
 
   const error = metrics.error;
-  const exportButton = (icon: 'document-text-outline' | 'download-outline', label: string, run: () => Promise<void>) => (
-    <Press
-      onPress={() => {
-        if (!data) return;
-        run().catch((e) => toast.error(describeError(e).message));
-      }}
-      accessibilityLabel={label}
-      style={{ flex: 1 }}
-    >
-      <View
-        style={{
-          height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-          backgroundColor: theme.surface, borderRadius: 12, borderWidth: 1, borderColor: theme.border,
-        }}
-      >
-        <Ionicons name={icon} size={16} color={theme.text} />
-        <Text style={{ color: theme.text, fontSize: 13, fontWeight: '700' }}>{label}</Text>
-      </View>
-    </Press>
+  const runExport = useCallback(
+    (run: () => Promise<void>) => {
+      run().catch((e) => toast.error(describeError(e).message));
+    },
+    [toast],
   );
 
   return (
@@ -246,7 +230,7 @@ export default function RapportScreen() {
       <AppHeader title={t('bottomNav.sales')} back={Boolean(routerId)} />
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ padding: space.lg, gap: 14, paddingBottom: navHeight }}
+        contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: navHeight }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.text} />}
       >
         {error ? (
@@ -254,13 +238,23 @@ export default function RapportScreen() {
         ) : (
           <>
             <FadeIn>
-              <View style={{ gap: 8 }}>
+              <View style={{ gap: space.sm }}>
                 <RapportPeriodBar items={periodItems} selected={periodKey} onSelect={onSelectPeriod} />
                 <Row>
-                  <Text style={{ color: theme.textMuted, fontSize: 12, fontWeight: '600' }}>{fmtRange(shownRange)}</Text>
+                  <Text style={{ color: theme.textMuted, fontSize: typeScale.caption, fontWeight: weight.semibold }}>
+                    {fmtRange(shownRange)}
+                  </Text>
                   {periodKey === 'custom' ? (
-                    <Press onPress={() => setPickerOpen(true)} style={{ minHeight: 44, justifyContent: 'center' }}>
-                      <Text style={{ color: theme.primary, fontSize: 13, fontWeight: '700' }}>{t('rapport.changeDates')}</Text>
+                    <Press
+                      accessibilityLabel={t('rapport.changeDates')}
+                      onPress={() => setPickerOpen(true)}
+                      style={{ minHeight: 44, justifyContent: 'center' }}
+                    >
+                      <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                        <Text style={{ color: theme.primary, fontSize: typeScale.body, fontWeight: weight.bold }}>
+                          {t('rapport.changeDates')}
+                        </Text>
+                      </View>
                     </Press>
                   ) : null}
                 </Row>
@@ -279,34 +273,36 @@ export default function RapportScreen() {
                 points={points}
                 hourly={singleDay}
                 peakPrefix={t(singleDay ? 'rapport.peakHour' : 'rapport.peakDay')}
-                describePoint={(p) => `${p.label} · ${fmtXof(p.revenueXof, i18n.language)} · ${t('rapport.ticketsCount', { count: p.sales })}`}
+                describePoint={(p) =>
+                  `${p.label} · ${fmtXof(p.revenueXof, i18n.language)} · ${t('rapport.ticketsCount', { count: p.sales })}`
+                }
                 emptyText={t('rapport.noChartData')}
               />
             </FadeIn>
 
             <FadeIn delay={100}>
-              <Card style={{ gap: 12 }}>
+              <Card style={{ gap: space.md }}>
                 <RapportSectionHeader icon="pricetags-outline" label={t('rapport.plansSold')} color={theme.warning} />
                 {overview.isLoading ? (
                   <Skeleton height={100} />
                 ) : planRows.length ? (
                   <>
-                  <RapportPlanPieChart
-                    plans={planRows.map((p) => ({ planId: p.id, name: p.name, salesCount: p.tickets }))}
-                    othersLabel={t('rapport.otherPlans')}
-                    totalLabel={(n) => t('rapport.ticketsSoldShort', { count: n })}
-                    a11ySummary={(top, percent) => t('rapport.planPieA11y', { plan: top, percent })}
-                  />
-                  <RapportPlanTable
-                    rows={planRows}
-                    days={days}
-                    labels={{
-                      plan: t('rapport.planCol'),
-                      tickets: t('rapport.tickets'),
-                      revenue: t('rapport.revenueCol'),
-                      perDay: (n) => t('rapport.perDay', { n }),
-                    }}
-                  />
+                    <RapportPlanPieChart
+                      plans={planRows.map((p) => ({ planId: p.id, name: p.name, salesCount: p.tickets }))}
+                      othersLabel={t('rapport.otherPlans')}
+                      totalLabel={(n) => t('rapport.ticketsSoldShort', { count: n })}
+                      a11ySummary={(top, percent) => t('rapport.planPieA11y', { plan: top, percent })}
+                    />
+                    <RapportPlanTable
+                      rows={planRows}
+                      days={days}
+                      labels={{
+                        plan: t('rapport.planCol'),
+                        tickets: t('rapport.tickets'),
+                        revenue: t('rapport.revenueCol'),
+                        perDay: (n) => t('rapport.perDay', { n }),
+                      }}
+                    />
                   </>
                 ) : (
                   <Empty icon="pricetags-outline" text={t('rapport.noPlanSales')} />
@@ -321,8 +317,12 @@ export default function RapportScreen() {
             {/* Un seul routeur qui vend répéterait le total : la répartition n'apparaît qu'à partir de deux. */}
             {routerRows.length > 1 ? (
               <FadeIn delay={150}>
-                <Card style={{ gap: 12 }}>
-                  <RapportSectionHeader icon="hardware-chip-outline" label={t('rapport.routersSection')} color={theme.primary} />
+                <Card style={{ gap: space.md }}>
+                  <RapportSectionHeader
+                    icon="hardware-chip-outline"
+                    label={t('rapport.routersSection')}
+                    color={theme.primary}
+                  />
                   <RapportRouterBars
                     rows={routerRows}
                     onPress={(id) => router.push(`/analytics-router/${id}?period=${effectivePeriod}`)}
@@ -334,7 +334,7 @@ export default function RapportScreen() {
             {/* Jour × heure n'a de sens que sur plusieurs jours ; sur un seul, le graphique du haut le dit déjà. */}
             {days >= 7 && traffic.data?.salesHeatmap?.length ? (
               <FadeIn delay={200}>
-                <Card style={{ gap: 10 }}>
+                <Card style={{ gap: space.md }}>
                   <RapportSectionHeader icon="flame-outline" label={t('rapport.hourlyHeatmap')} color={theme.warning} />
                   <RapportHourlyHeatmap cells={traffic.data.salesHeatmap} />
                 </Card>
@@ -342,14 +342,15 @@ export default function RapportScreen() {
             ) : null}
 
             <FadeIn delay={250}>
-              <Row style={{ gap: 8 }}>
-                {exportButton('document-text-outline', t('rapport.exportCsv'), () =>
-                  exportMetricsCsv(data!, exportPeriodLabel, sessionStats.data),
-                )}
-                {exportButton('download-outline', t('rapport.exportPdf'), () =>
-                  exportMetricsPdf(data!, exportPeriodLabel, sessionStats.data, overview.data),
-                )}
-              </Row>
+              <RapportExportBar
+                csvLabel={t('rapport.exportCsv')}
+                pdfLabel={t('rapport.exportPdf')}
+                disabled={!data}
+                onCsv={() => data && runExport(() => exportMetricsCsv(data, exportPeriodLabel, sessionStats.data))}
+                onPdf={() =>
+                  data && runExport(() => exportMetricsPdf(data, exportPeriodLabel, sessionStats.data, overview.data))
+                }
+              />
             </FadeIn>
           </>
         )}
