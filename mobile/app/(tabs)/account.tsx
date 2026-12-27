@@ -2,6 +2,8 @@ export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErr
 import { reportSilent, swallow } from '@/src/lib/report';
 import { useCallback, useState } from 'react';
 import { Linking, Modal, Platform, ScrollView, Switch, Text, View, Pressable, FlatList } from 'react-native';
+import { canPurchaseInApp, usesApkReleases } from '@/src/lib/platformPolicy';
+import { DISTRIBUTION } from '@/src/lib/appDistribution';
 import * as Crypto from 'expo-crypto';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useRouter } from 'expo-router';
@@ -31,11 +33,13 @@ import {
   Field,
   Mono,
   Press,
+  radius,
   Row,
   space,
-  type,
+  type as typeScale,
   weight,
   withAlpha,
+  icon as iconSize,
 } from '@/src/components/ui';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 import { AppHeader } from '@/src/components/AppHeader';
@@ -69,24 +73,56 @@ function SettingRow({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 12,
-        paddingVertical: 12,
-        paddingHorizontal: 14,
+        gap: space.md,
+        minHeight: 56,
+        paddingVertical: space.md,
+        paddingHorizontal: space.md,
       }}
     >
-      <View style={{
-        width: 34, height: 34, borderRadius: 10,
-        backgroundColor: withAlpha(iconColor, 0.1),
-        alignItems: 'center', justifyContent: 'center',
-      }}>
-        <Ionicons name={icon} size={15} color={iconColor} />
+      <View
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: radius.sm,
+          backgroundColor: withAlpha(iconColor, 0.1),
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Ionicons name={icon} size={iconSize.sm} color={iconColor} />
       </View>
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: danger ? theme.danger : theme.text, fontSize: 14, fontWeight: '600' }}>{title}</Text>
-        {subtitle ? <Text style={{ color: theme.textMuted, fontSize: 11, marginTop: 1 }}>{subtitle}</Text> : null}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          style={{ color: danger ? theme.danger : theme.text, fontSize: typeScale.body, fontWeight: weight.semibold }}
+        >
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text style={{ color: theme.textMuted, fontSize: typeScale.caption, marginTop: 1 }}>{subtitle}</Text>
+        ) : null}
       </View>
-      {right ?? (onPress ? <Ionicons name="chevron-forward" size={16} color={theme.textMuted} /> : null)}
+      {right ?? (onPress ? <Ionicons name="chevron-forward" size={iconSize.sm} color={theme.textMuted} /> : null)}
     </Wrapper>
+  );
+}
+
+function GroupTitle({ children }: { children: string }) {
+  const theme = useTheme();
+  return (
+    <Text
+      style={{
+        color: theme.textMuted,
+        fontSize: typeScale.caption,
+        fontWeight: weight.semibold,
+        textTransform: 'uppercase',
+        letterSpacing: 0.6,
+        marginTop: space.sm,
+        marginBottom: space.xs,
+        marginLeft: space.xs,
+      }}
+    >
+      {children}
+    </Text>
   );
 }
 
@@ -94,10 +130,13 @@ function SectionCard({ children, delay }: { children: React.ReactNode; delay?: n
   const theme = useTheme();
   return (
     <FadeIn delay={delay}>
-      <View style={{
-        backgroundColor: theme.surface,
-        borderRadius: 14, overflow: 'hidden',
-      }}>
+      <View
+        style={{
+          backgroundColor: theme.surface,
+          borderRadius: 14,
+          overflow: 'hidden',
+        }}
+      >
         {children}
       </View>
     </FadeIn>
@@ -122,18 +161,22 @@ export default function AccountScreen() {
   const planName =
     tiersQuery.data?.find((tier) => tier.key === me?.entitlement.tierKey)?.name ?? t('account.planFallback');
   const pushStatus = usePushStatus();
-  const {
-    supported: appLockSupported,
-    enabled: appLockEnabled,
-    setEnabled: setAppLockEnabled,
-  } = useAppLock();
+  const { supported: appLockSupported, enabled: appLockEnabled, setEnabled: setAppLockEnabled } = useAppLock();
   const [appLockBusy, setAppLockBusy] = useState(false);
   async function toggleAppLock(value: boolean) {
     setAppLockBusy(true);
-    try { await setAppLockEnabled(value); } finally { setAppLockBusy(false); }
+    try {
+      await setAppLockEnabled(value);
+    } finally {
+      setAppLockBusy(false);
+    }
   }
   const battery = useBatteryOptimization();
-  useFocusEffect(useCallback(() => { battery.recheck(); }, [battery.recheck]));
+  useFocusEffect(
+    useCallback(() => {
+      battery.recheck();
+    }, [battery.recheck]),
+  );
   const version = Constants.expoConfig?.version ?? '0.1.0';
 
   const [editingProfile, setEditingProfile] = useState(false);
@@ -143,7 +186,7 @@ export default function AccountScreen() {
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
-  async function selectCountry(c: typeof COUNTRIES[number]) {
+  async function selectCountry(c: (typeof COUNTRIES)[number]) {
     const previousCountry = country;
     setCountry(c.name);
     setShowCountryPicker(false);
@@ -194,7 +237,11 @@ export default function AccountScreen() {
   async function logoutAllSessions() {
     setConfirmLogoutAll(false);
     setLoggingOutAll(true);
-    try { await api.auth.logoutAllSessions(); } catch (err) { reportSilent('account.logout-all', err); }
+    try {
+      await api.auth.logoutAllSessions();
+    } catch (err) {
+      reportSilent('account.logout-all', err);
+    }
     await logout();
   }
 
@@ -237,9 +284,7 @@ export default function AccountScreen() {
     const nonce = Crypto.randomUUID();
     try {
       const credential = await AppleAuthentication.signInAsync({ requestedScopes: [], nonce });
-      return credential.identityToken
-        ? { appleIdentityToken: credential.identityToken, appleNonce: nonce }
-        : null;
+      return credential.identityToken ? { appleIdentityToken: credential.identityToken, appleNonce: nonce } : null;
     } catch (e) {
       if ((e as { code?: string })?.code === 'ERR_REQUEST_CANCELED') return null;
       throw e;
@@ -328,11 +373,7 @@ export default function AccountScreen() {
     setEmailBusy(true);
     setEmailMsg(null);
     try {
-      await api.auth.requestEmailChange(
-        newEmail.trim().toLowerCase(),
-        emailPassword,
-        emailTotp.trim() || undefined,
-      );
+      await api.auth.requestEmailChange(newEmail.trim().toLowerCase(), emailPassword, emailTotp.trim() || undefined);
       setEmailStep('confirm');
     } catch (e) {
       // MFA active : le serveur réclame (AUTH_MFA_REQUIRED, 1er essai sans code)
@@ -388,38 +429,56 @@ export default function AccountScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <AppHeader title={t('account.title')} />
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ padding: space.lg, gap: 14, paddingBottom: navHeight }}
-      >
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.lg, gap: 14, paddingBottom: navHeight }}>
         {/* Profile header */}
         <FadeIn>
-          <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
-            <View style={{
-              width: 64, height: 64, borderRadius: 22,
-              backgroundColor: withAlpha(theme.primary, 0.12),
-              alignItems: 'center', justifyContent: 'center',
-            }}>
-              <Text style={{ color: theme.primary, fontSize: 22, fontWeight: '800' }}>{initials}</Text>
+          <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <View
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 24,
+                backgroundColor: withAlpha(theme.primary, 0.12),
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ color: theme.primary, fontSize: typeScale.title, fontWeight: weight.bold }}>
+                {initials}
+              </Text>
             </View>
-            <Text style={{ color: theme.text, fontSize: 18, fontWeight: weight.bold }}>
-              {me?.user.name || t('common.notSpecified')}
-            </Text>
-            <Mono style={{ color: theme.textMuted, fontSize: 12 }}>{me?.user.email}</Mono>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text
+                numberOfLines={1}
+                style={{ color: theme.text, fontSize: typeScale.bodyLg, fontWeight: weight.bold }}
+              >
+                {me?.user.name || t('common.notSpecified')}
+              </Text>
+              <Mono numberOfLines={1} style={{ color: theme.textMuted, fontSize: typeScale.caption }}>
+                {me?.user.email}
+              </Mono>
+            </View>
             {isPro ? (
-              <View style={{
-                flexDirection: 'row', alignItems: 'center', gap: 4,
-                backgroundColor: withAlpha(theme.gold, 0.12),
-                borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4,
-              }}>
+              <Row
+                style={{
+                  gap: space.xs,
+                  backgroundColor: withAlpha(theme.gold, 0.12),
+                  borderRadius: radius.sm,
+                  paddingHorizontal: space.sm,
+                  paddingVertical: space.xs,
+                }}
+              >
                 <Ionicons name="diamond" size={12} color={theme.gold} />
-                <Text style={{ color: theme.gold, fontSize: 11, fontWeight: '700' }}>{planName}</Text>
-              </View>
+                <Text style={{ color: theme.gold, fontSize: typeScale.caption, fontWeight: weight.bold }}>
+                  {planName}
+                </Text>
+              </Row>
             ) : null}
           </Card>
         </FadeIn>
 
         {/* Profile section */}
+        <GroupTitle>{t('account.groupProfile')}</GroupTitle>
         <SectionCard delay={50}>
           <SettingRow
             icon="person-outline"
@@ -431,7 +490,12 @@ export default function AccountScreen() {
           {editingProfile ? (
             <View style={{ gap: 10, padding: 14, paddingTop: 0 }}>
               {profileMsg ? <Banner tone={profileMsg.tone}>{profileMsg.text}</Banner> : null}
-              <Field label={t('account.fullName')} value={name} onChangeText={setName} placeholder={t('account.namePlaceholder')} />
+              <Field
+                label={t('account.fullName')}
+                value={name}
+                onChangeText={setName}
+                placeholder={t('account.namePlaceholder')}
+              />
               <Button title={t('account.saveChanges')} onPress={saveProfile} loading={profileBusy} />
             </View>
           ) : null}
@@ -446,10 +510,27 @@ export default function AccountScreen() {
         </SectionCard>
 
         {/* Country picker modal */}
-        <Modal visible={showCountryPicker} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowCountryPicker(false)}>
+        <Modal
+          visible={showCountryPicker}
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={() => setShowCountryPicker(false)}
+        >
           <View style={{ flex: 1, backgroundColor: theme.bg }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingTop: space.xl, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: theme.border }}>
-              <Text style={{ flex: 1, color: theme.text, fontSize: type.title, fontWeight: '700' }}>{t('account.country')}</Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                paddingHorizontal: space.lg,
+                paddingTop: space.xl,
+                paddingBottom: space.md,
+                borderBottomWidth: 1,
+                borderBottomColor: theme.border,
+              }}
+            >
+              <Text style={{ flex: 1, color: theme.text, fontSize: typeScale.title, fontWeight: '700' }}>
+                {t('account.country')}
+              </Text>
               <Press accessibilityLabel={t('common.close')} onPress={() => setShowCountryPicker(false)} scaleTo={0.85}>
                 <Ionicons name="close" size={24} color={theme.textMuted} />
               </Press>
@@ -462,22 +543,33 @@ export default function AccountScreen() {
                 <Pressable
                   onPress={() => selectCountry(c)}
                   style={{
-                    flexDirection: 'row', alignItems: 'center', gap: 10,
-                    paddingVertical: 14, paddingHorizontal: space.lg,
-                    backgroundColor: (country === c.name || me?.user.country === c.name) ? withAlpha(theme.primary, 0.1) : 'transparent',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    paddingVertical: 14,
+                    paddingHorizontal: space.lg,
+                    backgroundColor:
+                      country === c.name || me?.user.country === c.name ? withAlpha(theme.primary, 0.1) : 'transparent',
                   }}
                 >
                   <Text style={{ fontSize: 22 }}>{c.flag}</Text>
-                  <Text style={{ color: theme.text, fontSize: type.body, fontWeight: '500', flex: 1 }}>{c.name}</Text>
-                  {(country === c.name || me?.user.country === c.name) ? <Ionicons name="checkmark-circle" size={20} color={theme.primary} /> : null}
+                  <Text style={{ color: theme.text, fontSize: typeScale.body, fontWeight: '500', flex: 1 }}>
+                    {c.name}
+                  </Text>
+                  {country === c.name || me?.user.country === c.name ? (
+                    <Ionicons name="checkmark-circle" size={20} color={theme.primary} />
+                  ) : null}
                 </Pressable>
               )}
-              ItemSeparatorComponent={() => <View style={{ height: 1, backgroundColor: theme.border, marginHorizontal: space.lg }} />}
+              ItemSeparatorComponent={() => (
+                <View style={{ height: 1, backgroundColor: theme.border, marginHorizontal: space.lg }} />
+              )}
             />
           </View>
         </Modal>
 
         {/* Preferences */}
+        <GroupTitle>{t('account.groupPreferences')}</GroupTitle>
         <SectionCard delay={100}>
           <SettingRow
             icon={themeMode === 'dark' ? 'moon' : 'sunny-outline'}
@@ -513,7 +605,9 @@ export default function AccountScreen() {
             <View style={{ paddingHorizontal: 14, paddingBottom: 10, gap: 6 }}>
               <Banner tone="warning">{t('account.notificationsBlocked')}</Banner>
               <Press onPress={() => Linking.openSettings()}>
-                <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 12 }}>{t('account.openPhoneSettings')}</Text>
+                <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 12 }}>
+                  {t('account.openPhoneSettings')}
+                </Text>
               </Press>
             </View>
           ) : pushStatus === 'missing_config' || pushStatus === 'failed' ? (
@@ -525,7 +619,9 @@ export default function AccountScreen() {
             <View style={{ paddingHorizontal: 14, paddingBottom: 10, gap: 6 }}>
               <Banner tone="warning">{t('account.batteryWarning')}</Banner>
               <Press onPress={battery.request}>
-                <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 12 }}>{t('account.disableBatterySaver')}</Text>
+                <Text style={{ color: theme.primary, fontWeight: '700', fontSize: 12 }}>
+                  {t('account.disableBatterySaver')}
+                </Text>
               </Press>
             </View>
           ) : null}
@@ -552,6 +648,7 @@ export default function AccountScreen() {
         </SectionCard>
 
         {/* Security */}
+        <GroupTitle>{t('account.groupSecurity')}</GroupTitle>
         <SectionCard delay={150}>
           <SettingRow
             icon="key-outline"
@@ -564,7 +661,12 @@ export default function AccountScreen() {
             <View style={{ gap: 10, padding: 14, paddingTop: 0 }}>
               {passwordMsg ? <Banner tone={passwordMsg.tone}>{passwordMsg.text}</Banner> : null}
               {me?.user.hasPassword ? (
-                <Field label={t('account.currentPassword')} value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry />
+                <Field
+                  label={t('account.currentPassword')}
+                  value={currentPassword}
+                  onChangeText={setCurrentPassword}
+                  secureTextEntry
+                />
               ) : null}
               <Field
                 label={me?.user.hasPassword ? t('account.newPassword') : t('login.password')}
@@ -578,7 +680,9 @@ export default function AccountScreen() {
                 variant="ghost"
                 onPress={me?.user.hasPassword ? savePassword : setNewPasswordForOAuth}
                 loading={passwordBusy}
-                disabled={me?.user.hasPassword ? currentPassword.length < 1 || newPassword.length < 10 : newPassword.length < 10}
+                disabled={
+                  me?.user.hasPassword ? currentPassword.length < 1 || newPassword.length < 10 : newPassword.length < 10
+                }
               />
             </View>
           ) : null}
@@ -597,9 +701,7 @@ export default function AccountScreen() {
                   {emailMsg ? <Banner tone={emailMsg.tone}>{emailMsg.text}</Banner> : null}
                   {emailStep === 'request' ? (
                     <>
-                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-                        {t('account.changeEmailHint')}
-                      </Text>
+                      <Text style={{ color: theme.textMuted, fontSize: 12 }}>{t('account.changeEmailHint')}</Text>
                       <Field
                         label={t('account.newEmail')}
                         value={newEmail}
@@ -671,8 +773,20 @@ export default function AccountScreen() {
         </SectionCard>
 
         {/* Actions */}
+        <GroupTitle>{t('account.groupManage')}</GroupTitle>
         <SectionCard delay={200}>
-          {!isPro ? (
+          {!canPurchaseInApp(Platform.OS, DISTRIBUTION) ? (
+            <>
+              <SettingRow
+                icon="ribbon-outline"
+                iconColor={theme.warning}
+                title={t('account.subscriptionTitle')}
+                subtitle={t('account.subscriptionSubtitle')}
+                onPress={() => router.push('/pro')}
+              />
+              <SectionSep />
+            </>
+          ) : !isPro ? (
             <>
               <SettingRow
                 icon="diamond-outline"
@@ -713,6 +827,19 @@ export default function AccountScreen() {
                 onPress={() => router.push('/router-links')}
               />
               <SectionSep />
+              {/* Phase pilote : la vente en ligne n'est proposée qu'aux comptes ivoiriens (le serveur l'impose). */}
+              {me?.tenant.country === "Côte d'Ivoire" ? (
+                <>
+                  <SettingRow
+                    icon="phone-portrait-outline"
+                    iconColor={theme.primary}
+                    title={t('onlineSales.title')}
+                    subtitle={t('onlineSales.menuSubtitle')}
+                    onPress={() => router.push('/online-sales')}
+                  />
+                  <SectionSep />
+                </>
+              ) : null}
             </>
           ) : null}
           <SettingRow
@@ -722,14 +849,18 @@ export default function AccountScreen() {
             subtitle={t('account.supportSubtitle')}
             onPress={() => router.push('/support')}
           />
-          <SectionSep />
-          <SettingRow
-            icon="download-outline"
-            iconColor={theme.primary}
-            title={t('account.appDownloadTitle')}
-            subtitle={t('account.appDownloadSubtitle')}
-            onPress={() => router.push('/app-download')}
-          />
+          {usesApkReleases(Platform.OS, DISTRIBUTION) ? (
+            <>
+              <SectionSep />
+              <SettingRow
+                icon="download-outline"
+                iconColor={theme.primary}
+                title={t('account.appDownloadTitle')}
+                subtitle={t('account.appDownloadSubtitle')}
+                onPress={() => router.push('/app-download')}
+              />
+            </>
+          ) : null}
           {revokeMsg && !editingRevoke ? (
             <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
               <Banner tone={revokeMsg.tone}>{revokeMsg.text}</Banner>
@@ -749,7 +880,12 @@ export default function AccountScreen() {
                 <View style={{ gap: 10, padding: 14, paddingTop: 0 }}>
                   {revokeMsg ? <Banner tone={revokeMsg.tone}>{revokeMsg.text}</Banner> : null}
                   <Banner tone="warning">{t('legal.remoteRevokeWarning')}</Banner>
-                  <Button title={t('legal.remoteRevokeConfirm')} variant="danger" onPress={revokeRemoteAccess} loading={revokeBusy} />
+                  <Button
+                    title={t('legal.remoteRevokeConfirm')}
+                    variant="danger"
+                    onPress={revokeRemoteAccess}
+                    loading={revokeBusy}
+                  />
                 </View>
               ) : null}
             </>
@@ -769,6 +905,7 @@ export default function AccountScreen() {
         </SectionCard>
 
         {/* Danger zone */}
+        <GroupTitle>{t('account.groupDanger')}</GroupTitle>
         <SectionCard delay={250}>
           <SettingRow
             icon="trash-outline"
@@ -783,9 +920,7 @@ export default function AccountScreen() {
               {deleteMsg ? <Banner tone={deleteMsg.tone}>{deleteMsg.text}</Banner> : null}
               {deleteEmailUnverified ? (
                 <Banner tone="warning">
-                  <Text style={{ color: theme.warning, marginBottom: 8 }}>
-                    {t('emailVerification.required')}
-                  </Text>
+                  <Text style={{ color: theme.warning, marginBottom: 8 }}>{t('emailVerification.required')}</Text>
                   <Button
                     title={t('emailVerification.action')}
                     onPress={() =>
@@ -816,7 +951,12 @@ export default function AccountScreen() {
                 </>
               ) : me?.user.hasPassword ? (
                 <>
-                  <Field label={t('account.confirmPassword')} value={deletePassword} onChangeText={setDeletePassword} secureTextEntry />
+                  <Field
+                    label={t('account.confirmPassword')}
+                    value={deletePassword}
+                    onChangeText={setDeletePassword}
+                    secureTextEntry
+                  />
                   <Button
                     title={t('account.deleteConfirm')}
                     variant="danger"
@@ -862,9 +1002,7 @@ export default function AccountScreen() {
               <Text style={{ color: theme.primary, fontSize: 11 }}>{t('common.privacyPolicy')}</Text>
             </Press>
           </View>
-          <Mono style={{ color: withAlpha(theme.textMuted, 0.5), fontSize: 11 }}>
-            MikroLan v{version}
-          </Mono>
+          <Mono style={{ color: withAlpha(theme.textMuted, 0.5), fontSize: 11 }}>MikroLan v{version}</Mono>
         </View>
       </ScrollView>
       <BottomNav active="account" />

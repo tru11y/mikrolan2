@@ -43,20 +43,28 @@ function makePrisma() {
     plan: { deleteMany: jest.fn() },
     voucher: { deleteMany: jest.fn() },
     session: { deleteMany: jest.fn() },
+    ticketOrder: { count: jest.fn().mockResolvedValue(0) },
     auditLog: { create: jest.fn(), deleteMany: jest.fn() },
     $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn(),
   };
-  // Le tx de création délègue aux mocks racine (count/create/$executeRaw).
+  // Le tx par défaut délègue aux mocks racine et couvre tous les modèles touchés
+  // par hardCleanup (création/cleanup stale + suppression sans override explicite).
   prisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
     fn({
       $executeRaw: prisma.$executeRaw,
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      routerLinkMember: { deleteMany: jest.fn() },
+      ticketVerifierAssignment: { deleteMany: jest.fn() },
       session: { deleteMany: jest.fn() },
+      ticketOrder: { deleteMany: jest.fn() },
       voucher: { deleteMany: jest.fn() },
+      ticketVault: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
       voucherBatch: { deleteMany: jest.fn() },
       plan: { deleteMany: jest.fn() },
       notification: { deleteMany: jest.fn() },
       routerTelemetry: { deleteMany: jest.fn() },
+      remoteTunnelSession: { deleteMany: jest.fn() },
       remotePeer: { deleteMany: jest.fn(), delete: jest.fn() },
       auditLog: { deleteMany: jest.fn() },
       router: { create: prisma.router.create, count: prisma.router.count, delete: jest.fn() },
@@ -215,6 +223,7 @@ describe('RoutersService', () => {
             routerLinkMember: { deleteMany: jest.fn() },
             ticketVerifierAssignment: { deleteMany: jest.fn() },
             session: { deleteMany: jest.fn() },
+            ticketOrder: { deleteMany: jest.fn() },
             voucher: { deleteMany: jest.fn() },
             ticketVault: { findMany: jest.fn().mockResolvedValue([]), deleteMany: jest.fn() },
             voucherBatch: { deleteMany: jest.fn() },
@@ -382,6 +391,7 @@ describe('RoutersService', () => {
         routerLinkMember: { deleteMany: step('routerLinkMember') },
         ticketVerifierAssignment: { deleteMany: step('ticketVerifierAssignment') },
         session: { deleteMany: step('session') },
+        ticketOrder: { deleteMany: step('ticketOrder') },
         voucher: { deleteMany: step('voucher') },
         ticketVault: {
           findMany: jest.fn().mockResolvedValue(opts.vaults ?? []),
@@ -594,6 +604,39 @@ describe('RoutersService', () => {
       await service.remove('r1');
 
       expect(fsp.rm).toHaveBeenCalledWith(resolve(process.cwd(), storagePath), { force: true });
+    });
+  });
+
+  describe('remove — achats en ligne en cours', () => {
+    it('refuse tant qu\'une commande est payée ou en cours de paiement, sans rien supprimer', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue(ROUTER);
+      prisma.ticketOrder.count.mockResolvedValue(1);
+
+      await expect(service.remove('r1')).rejects.toMatchObject({
+        errorCode: 'ROUTER_HAS_PENDING_ORDERS',
+      });
+      expect(prisma.ticketOrder.count.mock.calls[0][0].where).toEqual({
+        routerId: 'r1',
+        OR: [{ status: 'PAID' }, { status: 'PENDING', providerPaymentId: { not: null } }],
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('supprime quand il ne reste que des commandes closes', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue(ROUTER);
+
+      await expect(service.remove('r1')).resolves.toEqual({ deleted: true });
+      expect(prisma.$transaction).toHaveBeenCalled();
+    });
+
+    it('le support peut supprimer malgré une commande en cours', async () => {
+      const { service, prisma } = makeService();
+      prisma.router.findFirst.mockResolvedValue(ROUTER);
+      prisma.ticketOrder.count.mockResolvedValue(1);
+
+      await expect(service.removeForAdmin('tenant-1', 'r1')).resolves.toEqual({ deleted: true });
     });
   });
 
