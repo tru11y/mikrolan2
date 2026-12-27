@@ -49,7 +49,7 @@ async function bootstrap(): Promise<void> {
     (raw) => Readable.from([Buffer.from(raw, 'utf8')]),
   );
   fastify.addHook('preParsing', (req, _reply, payload, done) => {
-    if (req.url === '/api/payments/saspay/webhook') {
+    if (req.url === '/api/payments/saspay/webhook' || req.url.startsWith('/api/webhooks/jeko/')) {
       const chunks: Buffer[] = [];
       let received = 0;
       payload.on('data', (chunk: Buffer) => {

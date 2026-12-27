@@ -3,7 +3,7 @@
     "name": "MikroLan",
     "slug": "mikrolan",
     "scheme": "mikrolan",
-    "version": "1.2.26",
+    "version": "1.2.28",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
@@ -17,16 +17,23 @@
     "android": {
       "package": "com.mikrolan.app",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 75,
+      "versionCode": 77,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/logo.png",
         "backgroundColor": "#0B0B12"
       }
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.mikrolan.app",
-      "usesAppleSignIn": true
+      "buildNumber": "1",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "MikroLan se connecte à votre routeur MikroTik sur le réseau Wi-Fi local pour le configurer et le gérer.",
+        "NSFaceIDUsageDescription": "MikroLan utilise Face ID pour déverrouiller l'application et protéger l'affichage de vos revenus.",
+        "NSPhotoLibraryUsageDescription": "MikroLan accède à vos photos pour choisir le logo imprimé sur vos tickets.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "web": {
       "bundler": "metro",

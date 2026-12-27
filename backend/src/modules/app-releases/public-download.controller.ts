@@ -4,6 +4,7 @@ import type { FastifyReply } from 'fastify';
 import { NoEnvelope } from '../../common/decorators/no-envelope.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { SUPPORT_WHATSAPP_KEY, whatsappLink } from '../../common/whatsapp';
+import { IOS_TESTFLIGHT_KEY, iosDistributionLink } from '../../common/ios-link';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PRIVACY_HTML, REMOTE_ACCESS_HTML, TERMS_HTML } from '../legal/legal.content';
 import { AppReleasesService } from './app-releases.service';
@@ -93,11 +94,14 @@ export class PublicDownloadController {
   /** Contact : accessoire. Une panne ici ne doit jamais empêcher le téléchargement. */
   private async extras(): Promise<LandingExtras> {
     try {
-      const contact = await this.prisma.platformConfig.findUnique({ where: { key: SUPPORT_WHATSAPP_KEY } });
-      return { whatsapp: whatsappLink(contact?.value) };
+      const [contact, ios] = await Promise.all([
+        this.prisma.platformConfig.findUnique({ where: { key: SUPPORT_WHATSAPP_KEY } }),
+        this.prisma.platformConfig.findUnique({ where: { key: IOS_TESTFLIGHT_KEY } }),
+      ]);
+      return { whatsapp: whatsappLink(contact?.value), ios: iosDistributionLink(ios?.value) };
     } catch (err) {
-      this.logger.warn(`Contact indisponible : ${err instanceof Error ? err.message : String(err)}`);
-      return { whatsapp: null };
+      this.logger.warn(`Contact / lien iOS indisponible : ${err instanceof Error ? err.message : String(err)}`);
+      return { whatsapp: null, ios: null };
     }
   }
 

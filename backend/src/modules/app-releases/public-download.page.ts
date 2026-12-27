@@ -39,6 +39,8 @@ export interface PublicRelease {
 export interface LandingExtras {
   /** Lien wa.me déjà validé, ou null. */
   whatsapp: string | null;
+  /** Lien TestFlight / App Store déjà validé, ou null tant qu'iOS n'est pas publié. */
+  ios: string | null;
 }
 
 export const esc = (s: string): string =>
@@ -460,7 +462,7 @@ const hashes = (apkSha: string | null): string => {
 <p class="meta">Comparez ces empreintes avant d’installer. Si elles ne correspondent pas, le fichier ne vient pas de nous : ne l’installez pas.</p>`;
 };
 
-const downloadSection = (r: PublicRelease): string => `<section id="telecharger" class="alt" aria-labelledby="dl"><div class="wrap prose">
+const downloadSection = (r: PublicRelease, ios: string | null): string => `<section id="telecharger" class="alt" aria-labelledby="dl"><div class="wrap prose">
 <h2 id="dl">Télécharger MikroLan pour Android</h2>
 <p class="lead">Le fichier d’installation officiel, avec ses informations de vérification.</p>
 <div class="card">
@@ -469,7 +471,7 @@ const downloadSection = (r: PublicRelease): string => `<section id="telecharger"
 <a class="btn p full" href="download/apk">Télécharger l’APK</a>
 ${hashes(r.sha256)}
 </div>
-<p class="meta" style="margin-top:18px">MikroLan est disponible sur Android pour le moment. La version iPhone est en préparation.</p>
+${iosBlock(ios)}
 </div></section>`;
 
 const installSection = (): string => `<section id="installation" aria-labelledby="in"><div class="wrap prose">
@@ -516,6 +518,13 @@ ${contact.length > 0 ? `<ul class="contact">${contact.join('')}</ul>` : ''}
 };
 
 // ───────────────────────────────── Pages ─────────────────────────────────
+// Bouton iPhone : lien TestFlight si publié, sinon simple note « bientôt ». Jamais de fichier à
+// télécharger côté iOS — Apple interdit l'installation d'un paquet hors App Store / TestFlight.
+const iosBlock = (ios: string | null): string =>
+  ios
+    ? `<a class="btn g full" href="${esc(ios)}" rel="noopener">Télécharger pour iPhone</a>
+<p class="meta">Ouvre TestFlight. Installez d’abord l’application TestFlight depuis l’App Store.</p>`
+    : `<p class="meta ios-soon">La version iPhone arrive bientôt.</p>`;
 
 export const unavailablePage = (): string =>
   shell(
@@ -525,7 +534,7 @@ export const unavailablePage = (): string =>
     null,
   );
 
-export const landingPage = (r: PublicRelease, extras: LandingExtras = { whatsapp: null }): string =>
+export const landingPage = (r: PublicRelease, extras: LandingExtras = { whatsapp: null, ios: null }): string =>
   shell(
     'MikroLan — Gérez vos hotspots MikroTik depuis votre téléphone',
     heroSection(r) +
@@ -533,7 +542,7 @@ export const landingPage = (r: PublicRelease, extras: LandingExtras = { whatsapp
       pillarsSection() +
       techSection() +
       teamSection(extras.whatsapp) +
-      downloadSection(r) +
+      downloadSection(r, extras.ios) +
       installSection() +
       faqSection() +
       finalCta(extras.whatsapp),
