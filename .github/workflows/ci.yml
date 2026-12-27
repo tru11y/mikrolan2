@@ -291,7 +291,7 @@ jobs:
           # shellcheck disable=SC2086,SC2029
           scp $opts "release/$archive" "release/$archive.sha256" "$VPS_USER@$VPS_HOST:$remote_dir/"
           # shellcheck disable=SC2086,SC2029
-          ssh $opts "$VPS_USER@$VPS_HOST" "sudo env MIN_AVAIL_MB=275 /usr/local/lib/mikrolan-deploy/deploy-release.sh '$remote_dir/$archive' '$remote_dir/$archive.sha256' '$sha'"
+          ssh $opts "$VPS_USER@$VPS_HOST" "sudo /usr/local/lib/mikrolan-deploy/deploy-release.sh '$remote_dir/$archive' '$remote_dir/$archive.sha256' '$sha'"
 
       - name: Nettoyage du dossier temporaire distant
         if: always()
