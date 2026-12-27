@@ -32,7 +32,11 @@ test('the 5 sensitive calls go through the hard deadline and pass the signal', (
 });
 
 test('the API methods forward the signal to Axios', () => {
-  const block = api.slice(api.indexOf('ticketVerifiers: {'), api.indexOf('export type VerifierStatus'));
+  // Borne de fin = début du bloc suivant (`vendorCash`), et non la première
+  // déclaration de type après lui : d'autres groupes d'endpoints ont depuis
+  // été ajoutés entre les deux, et ils ont leurs propres `{ signal }`.
+  // L'assertion porte toujours sur les 5 seules méthodes ticketVerifiers.
+  const block = api.slice(api.indexOf('ticketVerifiers: {'), api.indexOf('vendorCash: {'));
   assert.equal(count(/\{ signal \}/g, block), 5);
 });
 
