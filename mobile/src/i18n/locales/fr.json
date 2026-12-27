@@ -114,6 +114,8 @@
     "orgPlaceholder": "Mon ISP",
     "country": "Pays",
     "countryPlaceholder": "Sélectionner votre pays",
+    "countrySearch": "Rechercher un pays",
+    "countryNoMatch": "Aucun pays ne correspond",
     "email": "E-mail",
     "emailPlaceholder": "vous@exemple.ci",
     "password": "Mot de passe",
@@ -200,7 +202,12 @@
     "deleteConfirmMessage": "Cette action est irréversible. Après la reconnexion, votre compte et votre accès à MikroLan seront supprimés.",
     "darkMode": "Mode sombre",
     "darkModeOn": "Thème sombre activé",
-    "darkModeOff": "Thème clair activé"
+    "darkModeOff": "Thème clair activé",
+    "groupProfile": "Profil",
+    "groupPreferences": "Préférences",
+    "groupSecurity": "Sécurité",
+    "groupManage": "Gérer mon activité",
+    "groupDanger": "Zone sensible"
   },
   "appDownload": {
     "title": "Téléchargement de l'application",
@@ -405,7 +412,18 @@
     "unblockAfterCheck": "J'ai vérifié mes lots — débloquer",
     "unblockTitle": "Débloquer la création de tickets ?",
     "unblockMessage": "Faites-le seulement après avoir vérifié dans Fichiers que le lot précédent est bien créé ou bien abandonné. Sinon, vous risquez de créer le même lot deux fois.",
-    "viewFiles": "Voir Fichiers"
+    "viewFiles": "Voir Fichiers",
+    "readyCount_one": "{{n}} prêt",
+    "readyCount_other": "{{n}} prêts",
+    "readyNone": "aucun prêt"
+  },
+  "lotTickets": {
+    "count_one": "{{count}} ticket",
+    "count_other": "{{count}} tickets",
+    "rowHint": "Appuyez pour copier le code et voir les actions",
+    "codeLabel": "Code",
+    "copyCode": "Copier le code du ticket",
+    "revokedNotice": "Ticket annulé : il ne peut plus être partagé ni réimprimé."
   },
   "verifyTicket": {
     "title": "Vérifier un ticket",
@@ -460,12 +478,12 @@
       "REVOKED": "Révoqué"
     },
     "states": {
-      "AVAILABLE": "🟢 Disponible",
-      "IN_USE": "🟢 En cours",
-      "ENDED": "⚪ Terminé",
-      "EXPIRED": "🔴 Expiré",
-      "REVOKED": "🟠 Révoqué",
-      "UNAVAILABLE": "⚠️ Ticket non disponible"
+      "AVAILABLE": "Ticket valide",
+      "IN_USE": "Ticket en cours",
+      "ENDED": "Ticket terminé",
+      "EXPIRED": "Ticket expiré",
+      "REVOKED": "Ticket révoqué",
+      "UNAVAILABLE": "Ticket non disponible"
     },
     "stateDetails": {
       "AVAILABLE": "Ticket enregistré sur le routeur, jamais utilisé.",
@@ -477,11 +495,14 @@
     },
     "neverUsed": "Jamais utilisé",
     "provisioning": "Provisionnement",
-    "provisioned": "✅ Enregistré sur le routeur",
-    "notProvisioned": "⚠️ Non enregistré sur le routeur",
+    "provisioned": "Enregistré",
+    "notProvisioned": "Non enregistré",
     "remaining": "Temps restant",
     "afterFirstConnection": "Après première connexion",
-    "expiredShort": "Expiré"
+    "expiredShort": "Expiré",
+    "details": "Détails du ticket",
+    "toggleHint": "Appuyez pour afficher ou masquer",
+    "copyValue": "Copier {{label}}"
   },
   "rapport": {
     "lotSellable_one": "{{count}} à vendre",
@@ -671,6 +692,13 @@
   "saspay": {
     "title": "Paiement Mobile Money",
     "summary": "Montant à payer",
+    "amountLabel": "Montant",
+    "plan": "Forfait",
+    "billingPeriod": "Périodicité",
+    "periodMonthly": "Mensuel",
+    "periodAnnual": "Annuel",
+    "reference": "Référence",
+    "referenceCopy": "Copier la référence du paiement",
     "cta": "Payer par Mobile Money",
     "ctaOpening": "Ouverture…",
     "disclaimer": "Vous allez être redirigé vers une page sécurisée (SasPay) pour choisir votre réseau (MTN, Moov, Orange, Wave) et confirmer le paiement.",
@@ -875,7 +903,12 @@
     "saveRouter": "Enregistrer le routeur",
     "nameConflict": "Vous avez déjà un routeur nommé « {{name}} ». Choisissez un autre nom.",
     "nameAdapted": "Le nom « {{name}} » est déjà utilisé par un autre de vos routeurs, nous l'avons adapté.",
-    "addressRequired": "Renseignez l'adresse du routeur"
+    "addressRequired": "Renseignez l'adresse du routeur",
+    "stepFind": "Trouver le routeur",
+    "stepConnect": "Se connecter au routeur",
+    "stepConnectHint": "Identifiants administrateur RouterOS. Ils restent sur votre téléphone.",
+    "stepConnectHintRemote": "Identifiants administrateur RouterOS. Chiffrés et conservés sur nos serveurs pour l’accès à distance.",
+    "stepName": "Nommer et enregistrer"
   },
   "sessions": {
     "title": "Clients connectés",
@@ -1207,7 +1240,11 @@
     "rebootSuccess": "Redémarrage en cours (~45s).",
     "routerUnreachable": "Routeur injoignable (hors LAN et hors tunnel PRO).",
     "deleteConfirmTitle": "Supprimer ce routeur ?",
-    "deleteConfirmMessage": "« {{name}} » sera supprimé définitivement, comme s'il n'avait jamais été ajouté : accès à distance désactivé, tickets et fichiers générés effacés. Impossible à annuler."
+    "deleteConfirmMessage": "« {{name}} » sera supprimé définitivement, comme s'il n'avait jamais été ajouté : accès à distance désactivé, tickets et fichiers générés effacés. Impossible à annuler.",
+    "sectionRouter": "Ce routeur",
+    "sectionHotspot": "Hotspot",
+    "sectionRemote": "Accès technique",
+    "sectionSensitive": "Zone sensible"
   },
   "routerCredentials": {
     "screenTitle": "Identifiants du routeur",
@@ -1502,6 +1539,7 @@
   },
   "onboarding": {
     "skip": "Passer",
+    "progress": "Étape {{current}} sur {{total}}",
     "next": "Suivant",
     "getStarted": "Commencer",
     "step1Title": "Bienvenue sur MikroLan",

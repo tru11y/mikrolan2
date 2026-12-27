@@ -1018,7 +1018,7 @@ model VoucherBatch {
   // et pour les lots legacy.
   pushParamsSnapshot Json?
 
-  @@unique([tenantId, vendorId, clientRequestId])
+  @@unique([tenantId, clientRequestId])
   @@index([tenantId])
   @@index([tenantId, createdAt])
 }
@@ -1394,7 +1394,7 @@ model CashRemittance {
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
-  @@unique([tenantId, clientRequestId])
+  @@unique([tenantId, vendorId, clientRequestId])
   @@unique([tenantId, vendorId, periodEnd])
   @@index([tenantId])
   @@index([tenantId, vendorId, periodEnd])
