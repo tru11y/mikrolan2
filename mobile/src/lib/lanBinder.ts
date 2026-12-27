@@ -1,10 +1,14 @@
 import { reportSilent } from '@/src/lib/report';
+import NetInfo from '@react-native-community/netinfo';
 import { NativeModules, Platform } from 'react-native';
+import { deriveWifiInfo } from './wifiDerive';
 
 export interface WifiInfo {
   ipAddress: string;
   gateway: string;
   netmask: string;
+  /** iOS : la passerelle est déduite du sous-réseau, pas lue sur le système. */
+  gatewayIsGuess?: boolean;
 }
 
 interface LanBinderNative {
@@ -29,7 +33,20 @@ function withNativeTimeout<T>(promise: Promise<T>, scope: string): Promise<T> {
   ]);
 }
 
+async function getWifiInfoIos(): Promise<WifiInfo | null> {
+  try {
+    const state = await NetInfo.fetch('wifi');
+    if (state.type !== 'wifi' || !state.details) return null;
+    const derived = deriveWifiInfo(state.details.ipAddress, state.details.subnet);
+    return derived ? { ...derived, gatewayIsGuess: true } : null;
+  } catch (e) {
+    reportSilent('lan.wifi-info-ios', e);
+    return null;
+  }
+}
+
 export async function getWifiInfo(): Promise<WifiInfo | null> {
+  if (Platform.OS === 'ios') return getWifiInfoIos();
   if (Platform.OS !== 'android' || !native) return null;
   try {
     return await withNativeTimeout(native.getWifiInfo(), 'lan.wifi-info');

@@ -116,7 +116,7 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
 <ul>
   <li><strong>Amazon Web Services</strong> — hébergement et sauvegardes.</li>
   <li><strong>Brevo</strong> — envoi d'e-mails transactionnels (bienvenue, réinitialisation de mot de passe).</li>
-  <li><strong>Expo (Expo Push Service) et Google (Firebase Cloud Messaging)</strong> — acheminement des notifications push.</li>
+  <li><strong>Expo (Expo Push Service), Google (Firebase Cloud Messaging) et Apple (Apple Push Notification service)</strong> — acheminement des notifications push.</li>
   <li><strong>Google et Apple</strong> — connexion avec Google / Apple, si vous choisissez cette méthode.</li>
   <li><strong>Sentry</strong> — rapports d'erreurs techniques.</li>
 </ul>
