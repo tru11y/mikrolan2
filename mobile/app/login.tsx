@@ -11,7 +11,7 @@ import { useAuth } from '@/src/providers/auth-provider';
 import { canSubmitAuth, type AuthMode } from '@/src/lib/authForm';
 import { Banner, Button, OutlinedField, Press, space, type as typeScale, weight } from '@/src/components/ui';
 import { useTheme } from '@/src/providers/theme-provider';
-import { ConsentCheckbox } from '@/src/components/ConsentCheckbox';
+import { ConsentCheckbox, REGULATORY_ATTESTATION_LABEL } from '@/src/components/ConsentCheckbox';
 import { AuthModeTabs } from '@/src/components/auth/AuthModeTabs';
 import { AuthProviderButton } from '@/src/components/auth/AuthProviderButton';
 import { CountrySelectField } from '@/src/components/auth/CountrySelectField';
@@ -53,6 +53,7 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [country, setCountry] = useState('');
   const [acceptedLegal, setAcceptedLegal] = useState(false);
+  const [attestedCompliance, setAttestedCompliance] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const [baseUrl, setBaseUrl] = useState(apiBaseUrl);
 
@@ -61,6 +62,8 @@ export default function LoginScreen() {
   function switchMode(next: AuthMode) {
     if (next === mode) return;
     clearError();
+    setAcceptedLegal(false);
+    setAttestedCompliance(false);
     setMode(next);
   }
 
@@ -81,7 +84,13 @@ export default function LoginScreen() {
     try {
       if (mode === 'signup') {
         setPendingVerifyEmail(email.trim().toLowerCase());
-        await signup(tenantName.trim(), email.trim(), password, country || undefined);
+        await signup(
+          tenantName.trim(),
+          email.trim(),
+          password,
+          attestedCompliance,
+          country || undefined,
+        );
       } else {
         await login(email.trim(), password);
       }
@@ -92,7 +101,9 @@ export default function LoginScreen() {
     }
   }
 
-  const canSubmit = canSubmitAuth(mode, { email, password, tenantName, acceptedLegal });
+  const canSubmit =
+    canSubmitAuth(mode, { email, password, tenantName, acceptedLegal }) &&
+    (mode === 'login' || attestedCompliance);
   const hasProviders = googleAuthAvailable || Platform.OS === 'ios';
 
   return (
@@ -215,6 +226,20 @@ export default function LoginScreen() {
                   {t('common.privacyPolicy')}
                 </Text>
                 .
+              </Text>
+            </ConsentCheckbox>
+          ) : null}
+
+          {/* Attestation de régularité, distincte de l'acceptation des CGU. Libellé non
+              traduit : les fichiers i18n sont hors du périmètre de cette modification. */}
+          {isSignup ? (
+            <ConsentCheckbox
+              checked={attestedCompliance}
+              onToggle={() => setAttestedCompliance((v) => !v)}
+              accessibilityLabel={REGULATORY_ATTESTATION_LABEL}
+            >
+              <Text style={{ color: theme.textMuted, fontSize: typeScale.caption }}>
+                {REGULATORY_ATTESTATION_LABEL}
               </Text>
             </ConsentCheckbox>
           ) : null}

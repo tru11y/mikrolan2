@@ -1,24 +1,79 @@
 const STYLE = `
 <style>
+  :root {
+    --bg: #0b0b10;
+    --surface: #15151d;
+    --border: #2a2a38;
+    --accent: #7c5cff;
+    --text: #f5f5fa;
+    --muted: #9a9aad;
+    --radius: 1rem;
+  }
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0B0B12; color: #E4E4E7; line-height: 1.7; padding: 24px; max-width: 720px; margin: 0 auto; }
-  h1 { font-size: 1.5rem; margin-bottom: 8px; color: #fff; }
-  h2 { font-size: 1.15rem; margin-top: 28px; margin-bottom: 8px; color: #fff; }
-  p, li { font-size: 0.95rem; margin-bottom: 10px; }
-  ul { padding-left: 20px; }
-  a { color: #6366F1; }
-  .meta { font-size: 0.8rem; color: #71717A; margin-bottom: 24px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 1rem;
+    line-height: 1.75;
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+  }
+  h1 { font-size: 1.65rem; line-height: 1.25; letter-spacing: -0.02em; color: #fff; margin-bottom: 0.75rem; }
+  h2 {
+    font-size: 1.1rem;
+    line-height: 1.4;
+    color: #fff;
+    margin: 2.25rem 0 0.75rem;
+    padding-left: 0.75rem;
+    border-left: 3px solid var(--accent);
+  }
+  p, li { margin-bottom: 0.75rem; }
+  strong { color: #fff; font-weight: 600; }
+  ul { padding-left: 1.35rem; margin-bottom: 0.25rem; }
+  li::marker { color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--border); }
+  a:hover, a:focus { border-bottom-color: var(--accent); }
+  .meta {
+    font-size: 0.875rem;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.75rem 1rem;
+    margin-bottom: 2rem;
+  }
+  table {
+    width: 100%;
+    font-size: 0.9375rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    border-collapse: separate !important;
+    border-spacing: 0;
+    overflow: hidden;
+  }
+  tr { border-bottom-color: var(--border) !important; }
+  td { padding: 0.625rem 0.875rem !important; vertical-align: top; }
+  @media (max-width: 30rem) {
+    body { padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.45rem; }
+    table { display: block; overflow-x: auto; }
+  }
 </style>
 `;
 
 export const TERMS_HTML = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CGU — MikroLan</title>${STYLE}</head><body>
 <h1>Conditions Générales d'Utilisation</h1>
-<p class="meta">Version du 22 octobre 2026</p>
+<p class="meta">Version du 15 décembre 2026</p>
 
 <h2>1. Objet</h2>
 <p>Les présentes Conditions Générales d'Utilisation (« CGU ») régissent l'utilisation de l'application mobile MikroLan (« l'Application ») éditée par Solqueflo Balley (« l'Éditeur »), accessible sur Android.</p>
 <p>L'Application permet l'onboarding, la gestion et la supervision de routeurs MikroTik (hotspot / FAI), avec facturation manuelle par mobile money (Wave / Orange Money). Elle est destinée à un usage professionnel.</p>
+<p>L'Application constitue un outil d'administration technique de routeurs. L'Éditeur n'a pas la qualité d'opérateur de communications électroniques : il ne fournit aucun accès à Internet, ne revend aucune capacité de transmission et n'intervient pas dans la relation entre l'Utilisateur et les personnes qui se connectent au réseau de celui-ci. L'Utilisateur exploite son réseau en son nom propre et pour son propre compte.</p>
 
 <h2>2. Acceptation</h2>
 <p>L'utilisation de l'Application suppose l'acceptation expresse des CGU et de la <a href="/api/legal/privacy">politique de confidentialité</a>, matérialisée par une case à cocher à l'inscription (ou un écran d'acceptation à la première connexion). La date et la version acceptées sont enregistrées. Si vous n'acceptez pas ces conditions, vous ne devez pas utiliser l'Application.</p>
@@ -29,6 +84,7 @@ export const TERMS_HTML = `<!DOCTYPE html>
   <li>Vous êtes responsable de la confidentialité de vos identifiants de connexion et des actions réalisées avec votre compte.</li>
   <li>Les informations fournies lors de l'inscription doivent être exactes et à jour.</li>
   <li>L'Éditeur peut suspendre ou supprimer tout compte en cas de violation des CGU.</li>
+  <li>L'Éditeur peut suspendre un compte dès qu'il a connaissance d'éléments sérieux indiquant que le réseau administré est exploité en méconnaissance de la réglementation applicable, le temps que l'Utilisateur justifie de sa situation.</li>
 </ul>
 
 <h2>4. Services et abonnement</h2>
@@ -49,7 +105,9 @@ export const TERMS_HTML = `<!DOCTYPE html>
   <li>Ne pas interférer avec le fonctionnement de l'Application ou de ses serveurs.</li>
   <li>Respecter les conditions d'utilisation de MikroTik pour les routeurs gérés.</li>
   <li>Être propriétaire des routeurs enregistrés ou habilité à les administrer.</li>
-  <li>Respecter la réglementation applicable à son activité de fourniture d'accès Internet ou de hotspot (licences et déclarations auprès de l'ARTCI, identification des utilisateurs finaux, information de ces derniers). Vous êtes seul responsable de cette activité et des contenus qui transitent par votre réseau.</li>
+  <li>Détenir, préalablement à toute mise à disposition d'un accès au public, l'ensemble des licences, autorisations, déclarations et enregistrements exigés par la réglementation de son pays d'exploitation, et les maintenir valides pendant toute la durée d'utilisation de l'Application.</li>
+  <li>Procéder à l'identification et à l'information des utilisateurs finaux dans la mesure où la réglementation applicable l'impose.</li>
+  <li>Assumer seul la responsabilité de son activité et des contenus qui transitent par son réseau, et garantir l'Éditeur contre toute réclamation, sanction ou condamnation résultant d'un manquement aux obligations du présent article.</li>
 </ul>
 
 <h2>7. Propriété intellectuelle</h2>
@@ -59,6 +117,7 @@ export const TERMS_HTML = `<!DOCTYPE html>
 <ul>
   <li>L'Application est fournie « en l'état », avec une obligation de moyens. L'Éditeur ne garantit pas un fonctionnement ininterrompu ou exempt d'erreurs.</li>
   <li>L'Éditeur ne saurait être tenu responsable d'une perte de données, d'une interruption de service réseau, ou d'un dysfonctionnement des routeurs MikroTik gérés via l'Application.</li>
+  <li>L'Éditeur n'exerce aucun contrôle sur la régularité administrative de l'activité de l'Utilisateur, sur les contenus transitant par son réseau, ni sur l'identité des personnes qui s'y connectent ; sa responsabilité ne saurait être recherchée à ce titre.</li>
   <li>La responsabilité de l'Éditeur est limitée au montant de l'abonnement payé sur les 12 derniers mois, sauf faute lourde ou dolosive ou disposition légale impérative.</li>
 </ul>
 
@@ -78,7 +137,7 @@ export const TERMS_HTML = `<!DOCTYPE html>
 export const PRIVACY_HTML = `<!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Politique de confidentialité — MikroLan</title>${STYLE}</head><body>
 <h1>Politique de confidentialité</h1>
-<p class="meta">Version du 22 octobre 2026 — loi n° 2013-450 du 19 juin 2013 relative à la protection des données à caractère personnel</p>
+<p class="meta">Version du 15 décembre 2026 — réglementation applicable à la protection des données à caractère personnel</p>
 
 <h2>1. Responsable du traitement et rôles</h2>
 <p>Solqueflo Balley — <a href="mailto:solqueflo.balley@epitech.eu">solqueflo.balley@epitech.eu</a>.</p>
@@ -120,7 +179,7 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
   <li><strong>Google et Apple</strong> — connexion avec Google / Apple, si vous choisissez cette méthode.</li>
   <li><strong>Sentry</strong> — rapports d'erreurs techniques.</li>
 </ul>
-<p>Certains de ces prestataires sont situés hors de Côte d'Ivoire ; ces transferts sont encadrés par les garanties contractuelles et de sécurité de ces prestataires, dans le respect de la loi n° 2013-450.</p>
+<p>Certains de ces prestataires sont situés hors de votre pays d'exploitation ; ces transferts sont encadrés par les garanties contractuelles et de sécurité de ces prestataires, dans le respect de la réglementation applicable à la protection des données à caractère personnel.</p>
 
 <h2>5. Durées de conservation</h2>
 <ul>
@@ -140,7 +199,7 @@ export const PRIVACY_HTML = `<!DOCTYPE html>
   <li><strong>Suppression :</strong> Mon compte &gt; Supprimer mon compte.</li>
   <li><strong>Opposition aux notifications :</strong> Mon compte &gt; Notifications.</li>
   <li><strong>Autres demandes (accès, portabilité…) :</strong> <a href="mailto:solqueflo.balley@epitech.eu">solqueflo.balley@epitech.eu</a>. Nous pouvons vous demander un justificatif d'identité et répondons sous 30 jours.</li>
-  <li><strong>Réclamation :</strong> vous pouvez saisir l'Autorité de Régulation des Télécommunications/TIC de Côte d'Ivoire (ARTCI).</li>
+  <li><strong>Réclamation :</strong> si notre réponse ne vous satisfait pas, vous pouvez saisir l'autorité de contrôle compétente en matière de protection des données à caractère personnel de votre pays de résidence.</li>
 </ul>
 
 <h2>7. Violation de données</h2>
