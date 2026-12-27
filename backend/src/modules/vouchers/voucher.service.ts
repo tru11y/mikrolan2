@@ -445,11 +445,19 @@ export class VoucherService {
     });
 
     await this.prisma.voucher.createMany({
-      data: codes.map((code) => ({
+      // `seq` = rang dans le lot (1..quantity). C'est l'ORDRE DE LA PILE : les
+      // lectures qui alimentent le PDF trient par seq, donc « les N premiers
+      // seq » désigne bien le dessus de la liasse imprimée. Sans lui il n'y a
+      // aucun ordre exploitable (codes aléatoires, createdAt identique pour
+      // tout le lot car posé en début de transaction, id en UUID v4) et le
+      // rapprochement de caisse par fraction de lot est impossible.
+      // Voir docs/CAISSE_RAPPROCHEMENT.md §2.3.
+      data: codes.map((code, i) => ({
         tenantId,
         planId: plan.id,
         routerId,
         batchId: batch.id,
+        seq: i + 1,
         code,
         password: code,
         generationType,
@@ -588,7 +596,11 @@ export class VoucherService {
       this.prisma.voucher.findMany({
         where: { batchId: batch.id },
         select: VOUCHER_PUBLIC,
-        orderBy: { createdAt: 'asc' },
+        // Ordre de la pile : le PDF est imprimé dans cet ordre, et le
+        // rapprochement de caisse en dépend (docs/CAISSE_RAPPROCHEMENT.md).
+        // createdAt en second = comportement inchangé pour les lots legacy
+        // (seq NULL, trié en dernier par Postgres).
+        orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }],
       }),
       this.prisma.voucherBatch.findUnique({
         where: { id: batch.id },
@@ -746,7 +758,9 @@ export class VoucherService {
     const vouchers = await this.prisma.voucher.findMany({
       where: { batchId: existing.id },
       select: VOUCHER_PUBLIC,
-      orderBy: { createdAt: 'asc' },
+      // Même ordre que la génération initiale : un replay réimprime la liasse
+      // dans le même ordre, sinon les plages confiées ne veulent plus rien dire.
+      orderBy: [{ seq: 'asc' }, { createdAt: 'asc' }],
     });
     const publicVouchers = vouchers.map(toPublicVoucher);
     return {
