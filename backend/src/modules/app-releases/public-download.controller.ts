@@ -7,19 +7,23 @@ import { SUPPORT_WHATSAPP_KEY, whatsappLink } from '../../common/whatsapp';
 import { IOS_TESTFLIGHT_KEY, iosDistributionLink } from '../../common/ios-link';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PRIVACY_HTML, REMOTE_ACCESS_HTML, TERMS_HTML } from '../legal/legal.content';
-import { TiersService } from '../subscriptions/tiers.service';
 import { AppReleasesService } from './app-releases.service';
 import { landingPage, unavailablePage, type LandingExtras } from './public-download.page';
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /**
- * Site public de téléchargement de l'APK (version active) : une page, un lien et les textes légaux,
- * sans compte. Aucune donnée sensible : version, taille et une URL signée de courte durée, générée à
- * chaque clic. Le portail d'administration (`/admin-portal/releases`) reste réservé au SUPER_ADMIN.
+ * Site vitrine public de MikroLan : présentation du produit, téléchargement de l'APK (version
+ * active) et textes légaux, sans compte. Aucune donnée sensible : version, taille, empreinte
+ * publique et une URL signée de courte durée, générée à chaque clic. Le portail d'administration
+ * (`/admin-portal/releases`) reste réservé au SUPER_ADMIN.
  *
  * Tous les liens de la page sont RELATIFS (`download/apk`, `download/conditions`, …) : elle fonctionne
- * sous `/api/download` comme à la racine d'un domaine dédié (voir le bloc mikrolan.net dans backend/deploy/Caddyfile).
+ * sous `/api/download` comme à la racine d'un domaine dédié (voir backend/deploy/Caddyfile.download).
+ *
+ * **Aucun prix n'est affiché** (décision produit) : la page ne consulte plus la grille tarifaire et
+ * renvoie vers l'équipe. Les métadonnées de version, de taille et l'empreinte SHA-256 viennent
+ * toutes de la base, jamais d'une valeur écrite en dur.
  */
 @Controller('download')
 @Public()
@@ -30,7 +34,6 @@ export class PublicDownloadController {
 
   constructor(
     private readonly releases: AppReleasesService,
-    private readonly tiers: TiersService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -88,18 +91,17 @@ export class PublicDownloadController {
     );
   }
 
-  /** Tarifs et contact : accessoires. Une panne ici ne doit jamais empêcher le téléchargement. */
+  /** Contact : accessoire. Une panne ici ne doit jamais empêcher le téléchargement. */
   private async extras(): Promise<LandingExtras> {
     try {
-      const [tiers, contact, ios] = await Promise.all([
-        this.tiers.listActive(),
+      const [contact, ios] = await Promise.all([
         this.prisma.platformConfig.findUnique({ where: { key: SUPPORT_WHATSAPP_KEY } }),
         this.prisma.platformConfig.findUnique({ where: { key: IOS_TESTFLIGHT_KEY } }),
       ]);
-      return { tiers, whatsapp: whatsappLink(contact?.value), ios: iosDistributionLink(ios?.value) };
+      return { whatsapp: whatsappLink(contact?.value), ios: iosDistributionLink(ios?.value) };
     } catch (err) {
-      this.logger.warn(`Tarifs / contact indisponibles : ${err instanceof Error ? err.message : String(err)}`);
-      return { tiers: [], whatsapp: null, ios: null };
+      this.logger.warn(`Contact / lien iOS indisponible : ${err instanceof Error ? err.message : String(err)}`);
+      return { whatsapp: null, ios: null };
     }
   }
 

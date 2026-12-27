@@ -31,6 +31,8 @@ const TENANT_MODELS = new Set<Prisma.ModelName>([
   'MerchantAccount',
   'TicketOrder',
   'TicketVault',
+  'VendorTicketHandout',
+  'CashRemittance',
 ]);
 
 /**
