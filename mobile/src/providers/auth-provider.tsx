@@ -83,7 +83,7 @@ type AuthContextValue = {
   isLocked: boolean;
   /** Les CGU / la politique publiées ne sont pas celles que l'utilisateur a acceptées. */
   needsLegalConsent: boolean;
-  acceptLegal: () => Promise<void>;
+  acceptLegal: (regulatoryAttestation: boolean) => Promise<void>;
   apiBaseUrl: string;
   error: string | null;
   clearError: () => void;
@@ -91,6 +91,7 @@ type AuthContextValue = {
     tenantName: string,
     email: string,
     password: string,
+    regulatoryAttestation: boolean,
     country?: string,
   ) => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
@@ -263,6 +264,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     tenantName: string,
     email: string,
     password: string,
+    regulatoryAttestation: boolean,
     country?: string,
   ): Promise<void> {
     setIsBusy(true);
@@ -276,7 +278,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           tenantName,
           email,
           password,
-          { termsVersion: legal.terms, privacyVersion: legal.privacy },
+          { termsVersion: legal.terms, privacyVersion: legal.privacy, regulatoryAttestation },
           country,
         ),
       );
@@ -372,10 +374,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
     setMe(await api.auth.me());
   }
 
-  async function acceptLegal(): Promise<void> {
+  async function acceptLegal(regulatoryAttestation: boolean): Promise<void> {
     const legal = me?.legal;
     if (!legal) return;
-    await api.auth.acceptLegal({ termsVersion: legal.terms, privacyVersion: legal.privacy });
+    await api.auth.acceptLegal({
+      termsVersion: legal.terms,
+      privacyVersion: legal.privacy,
+      regulatoryAttestation,
+    });
     setMe(await api.auth.me());
   }
 
@@ -404,7 +410,9 @@ export function AuthProvider({ children }: PropsWithChildren) {
   const needsLegalConsent = Boolean(
     me?.legal &&
       (me.user.termsVersion !== me.legal.terms ||
-        me.user.privacyVersion !== me.legal.privacy),
+        me.user.privacyVersion !== me.legal.privacy ||
+        // L'attestation de régularité est versionnée sur les CGU : son absence vaut consentement manquant.
+        me.user.regulatoryAttestationVersion !== me.legal.terms),
   );
 
   const contextValue = useMemo<AuthContextValue>(
