@@ -13,6 +13,7 @@ import { TicketRow, type TicketAction } from '@/src/components/tickets/TicketRow
 import { useTheme } from '@/src/providers/theme-provider';
 import { AppHeader } from '@/src/components/AppHeader';
 import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
+import { BatchDistribution } from '@/src/components/cash/BatchDistribution';
 
 const PAGE = 30;
 
@@ -106,6 +107,7 @@ export default function LotTicketsScreen() {
               placeholder="3d12…"
             />
             {error ? <Banner tone="danger">{error}</Banner> : null}
+            {batchId ? <BatchDistribution batchId={batchId} routerId={routerId} /> : null}
             {items.length > 0 ? (
               <Text style={{ color: theme.textMuted, fontSize: type.caption }}>
                 {t('lotTickets.count', { count: items.length })}
