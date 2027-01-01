@@ -1,10 +1,10 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, View, Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type AnalyticsPeriod, type MetricsPeriod } from '@/src/lib/api';
+import { api, type AnalyticsPeriod } from '@/src/lib/api';
 import { exportMetricsCsv } from '@/src/lib/metricsCsv';
 import { exportMetricsPdf } from '@/src/lib/metricsPdf';
 import {
@@ -35,26 +35,15 @@ import { RapportBatches } from '@/src/components/rapport/RapportBatches';
 import { RapportExportBar } from '@/src/components/rapport/RapportExportBar';
 import { fmtDay, fmtXof } from '@/src/components/rapport/shared';
 import {
-  addDays,
   fmtRange,
   meaningfulGrowth,
+  periodRange,
   rangeDays,
   startOfDay,
   toApiBounds,
   type DayRange,
+  type PeriodKey,
 } from '@/src/lib/rapportPeriod';
-
-type PeriodKey = 'today' | 'yesterday' | 'last7days' | 'last30days' | 'custom';
-
-const METRICS_BY_ANALYTICS: Record<AnalyticsPeriod, MetricsPeriod> = {
-  today: 'today',
-  yesterday: 'today',
-  last7days: '7d',
-  last30days: '30d',
-  currentWeek: '7d',
-  currentMonth: '30d',
-  custom: '30d',
-};
 
 export default function RapportScreen() {
   useBackToDashboard();
@@ -69,6 +58,8 @@ export default function RapportScreen() {
   const [periodKey, setPeriodKey] = useState<PeriodKey>('today');
   const [customRange, setCustomRange] = useState<DayRange | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const exportLock = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const effectivePeriod: AnalyticsPeriod = periodKey;
@@ -78,7 +69,6 @@ export default function RapportScreen() {
   );
   const customFrom = bounds?.from;
   const customTo = bounds?.to;
-  const period = METRICS_BY_ANALYTICS[effectivePeriod] ?? '30d';
 
   const periodItems: { key: PeriodKey; label: string; flex: number }[] = [
     { key: 'today', label: t('rapport.today'), flex: 1.5 },
@@ -93,30 +83,10 @@ export default function RapportScreen() {
     else setPeriodKey(key);
   };
 
-  // Plage réellement affichée, pour la légende et le libellé d'export.
-  const shownRange: DayRange = useMemo(() => {
-    const today = startOfDay(new Date());
-    switch (periodKey) {
-      case 'yesterday':
-        return { from: addDays(today, -1), to: addDays(today, -1) };
-      case 'last7days':
-        return { from: addDays(today, -6), to: today };
-      case 'last30days':
-        return { from: addDays(today, -29), to: today };
-      case 'custom':
-        return customRange ?? { from: today, to: today };
-      default:
-        return { from: today, to: today };
-    }
-  }, [periodKey, customRange]);
+  // Recalculée à chaque rendu : après minuit, le libellé suit les données rafraîchies.
+  const shownRange = periodRange(periodKey, customRange, startOfDay(new Date()));
   const singleDay = rangeDays(shownRange) === 1;
-  const exportPeriodLabel = fmtRange(shownRange);
 
-  const metrics = useQuery({
-    queryKey: ['metrics', period, routerId],
-    queryFn: () => api.metrics.summary(period, routerId),
-    placeholderData: keepPreviousData,
-  });
   const overview = useQuery({
     queryKey: ['analytics', 'overview', effectivePeriod, customFrom, customTo, routerId],
     queryFn: () =>
@@ -149,28 +119,14 @@ export default function RapportScreen() {
       }),
     placeholderData: keepPreviousData,
   });
-  const sessionStats = useQuery({
-    queryKey: ['analytics', 'sessions', effectivePeriod, customFrom, customTo, routerId],
-    queryFn: () =>
-      api.analytics.sessionStats({
-        period: effectivePeriod,
-        from: customFrom,
-        to: customTo,
-        routerId,
-      }),
-    placeholderData: keepPreviousData,
-  });
-
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ['metrics'] }),
-      qc.invalidateQueries({ queryKey: ['analytics'] }),
-    ]);
+    await qc.invalidateQueries({ queryKey: ['analytics'] });
     setRefreshing(false);
   }, [qc]);
 
-  const data = metrics.data;
+  // Changement de dates : les chiffres encore affichés sont ceux de la période précédente.
+  const loading = overview.isLoading || overview.isPlaceholderData;
   const days = rangeDays(shownRange);
 
   // Une seule mesure d'un bout à l'autre : des francs, par heure sur un jour, par jour sinon.
@@ -217,13 +173,33 @@ export default function RapportScreen() {
       growthPercent: meaningfulGrowth(r.growthPercent),
     }));
 
-  const error = metrics.error;
-  const runExport = useCallback(
-    (run: () => Promise<void>) => {
-      run().catch((e) => toast.error(describeError(e).message));
-    },
-    [toast],
-  );
+  // Résumé, forfaits et sessions sont lus au même instant : un export n'est jamais partiel ni incohérent.
+  const runExport = async (write: typeof exportMetricsCsv) => {
+    if (exportLock.current) return;
+    exportLock.current = true;
+    setExporting(true);
+    try {
+      const filters = { period: effectivePeriod, from: customFrom, to: customTo, routerId };
+      const label = fmtRange(periodRange(periodKey, customRange, startOfDay(new Date())));
+      const [fresh, plans, sessions] = await Promise.all([
+        api.analytics.overview(filters),
+        api.analytics.plans(filters),
+        api.analytics.sessionStats(filters),
+      ]);
+      const growth = meaningfulGrowth(fresh.revenueGrowthPercent);
+      await write({ overview: { ...fresh, revenueGrowthPercent: growth }, plans }, label, sessions);
+    } catch (e) {
+      toast.error(describeError(e).message);
+    } finally {
+      exportLock.current = false;
+      setExporting(false);
+    }
+  };
+
+  const openRouter = (id: string) => {
+    const range = bounds ? `&from=${encodeURIComponent(bounds.from)}&to=${encodeURIComponent(bounds.to)}` : '';
+    router.push(`/analytics-router/${id}?period=${effectivePeriod}${range}`);
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -233,11 +209,7 @@ export default function RapportScreen() {
         contentContainerStyle={{ padding: space.lg, gap: space.md, paddingBottom: navHeight }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.text} />}
       >
-        {error ? (
-          <ErrorState message={t('rapport.loadError')} onRetry={onRefresh} />
-        ) : (
-          <>
-            <FadeIn>
+        <FadeIn>
               <View style={{ gap: space.sm }}>
                 <RapportPeriodBar items={periodItems} selected={periodKey} onSelect={onSelectPeriod} />
                 <Row>
@@ -261,6 +233,10 @@ export default function RapportScreen() {
               </View>
             </FadeIn>
 
+        {overview.error ? (
+          <ErrorState message={t('rapport.loadError')} onRetry={onRefresh} />
+        ) : (
+          <>
             <FadeIn delay={50}>
               <RapportRevenueCard
                 title={t('rapport.revenue')}
@@ -268,7 +244,7 @@ export default function RapportScreen() {
                 summary={summary}
                 growthPercent={meaningfulGrowth(overview.data?.revenueGrowthPercent)}
                 comparisonText={comparisonText}
-                loading={overview.isLoading}
+                loading={loading}
                 chartTitle={t(singleDay ? 'rapport.revenuePerHour' : 'rapport.revenuePerDay')}
                 points={points}
                 hourly={singleDay}
@@ -283,7 +259,7 @@ export default function RapportScreen() {
             <FadeIn delay={100}>
               <Card style={{ gap: space.md }}>
                 <RapportSectionHeader icon="pricetags-outline" label={t('rapport.plansSold')} color={theme.warning} />
-                {overview.isLoading ? (
+                {loading ? (
                   <Skeleton height={100} />
                 ) : planRows.length ? (
                   <>
@@ -315,7 +291,7 @@ export default function RapportScreen() {
             </FadeIn>
 
             {/* Un seul routeur qui vend répéterait le total : la répartition n'apparaît qu'à partir de deux. */}
-            {routerRows.length > 1 ? (
+            {!analyticsRouters.isPlaceholderData && routerRows.length > 1 ? (
               <FadeIn delay={150}>
                 <Card style={{ gap: space.md }}>
                   <RapportSectionHeader
@@ -325,14 +301,14 @@ export default function RapportScreen() {
                   />
                   <RapportRouterBars
                     rows={routerRows}
-                    onPress={(id) => router.push(`/analytics-router/${id}?period=${effectivePeriod}`)}
+                    onPress={openRouter}
                   />
                 </Card>
               </FadeIn>
             ) : null}
 
             {/* Jour × heure n'a de sens que sur plusieurs jours ; sur un seul, le graphique du haut le dit déjà. */}
-            {days >= 7 && traffic.data?.salesHeatmap?.length ? (
+            {days >= 7 && !traffic.isPlaceholderData && traffic.data?.salesHeatmap?.length ? (
               <FadeIn delay={200}>
                 <Card style={{ gap: space.md }}>
                   <RapportSectionHeader icon="flame-outline" label={t('rapport.hourlyHeatmap')} color={theme.warning} />
@@ -345,11 +321,9 @@ export default function RapportScreen() {
               <RapportExportBar
                 csvLabel={t('rapport.exportCsv')}
                 pdfLabel={t('rapport.exportPdf')}
-                disabled={!data}
-                onCsv={() => data && runExport(() => exportMetricsCsv(data, exportPeriodLabel, sessionStats.data))}
-                onPdf={() =>
-                  data && runExport(() => exportMetricsPdf(data, exportPeriodLabel, sessionStats.data, overview.data))
-                }
+                disabled={exporting || loading || !overview.data}
+                onCsv={() => void runExport(exportMetricsCsv)}
+                onPdf={() => void runExport(exportMetricsPdf)}
               />
             </FadeIn>
           </>

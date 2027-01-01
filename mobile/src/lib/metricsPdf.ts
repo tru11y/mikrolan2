@@ -1,6 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import type { MetricsSummary, SessionStats, AnalyticsOverview } from './api';
+import type { SessionStats } from './api';
+import { planLines, type ReportData } from './metricsCsvRows';
 import { reportSilent } from './report';
 
 /** Échappe le HTML : noms de forfait/routeur et libellés sont rendus par
@@ -25,22 +26,17 @@ function fmtBytes(bytesStr: string): string {
 }
 
 function buildHtml(
-  metrics: MetricsSummary,
+  data: ReportData,
   periodLabel: string,
   sessionStats?: SessionStats,
-  overview?: AnalyticsOverview,
 ): string {
+  const { overview } = data;
   const date = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
-  const conversionPct = metrics.ticketsGenerated > 0
-    ? Math.round((metrics.ticketsUsed / metrics.ticketsGenerated) * 100)
-    : null;
-  const arpu = metrics.ticketsUsed > 0
-    ? Math.round(metrics.revenueXof / metrics.ticketsUsed)
-    : null;
+  const trend = overview.revenueGrowthPercent;
 
-  const planRows = metrics.byPlan
+  const planRows = planLines(data)
     .map(
-      (p) => `<tr><td>${esc(p.planName)}</td><td style="text-align:right">${p.sold}</td><td style="text-align:right">${fmtXof(p.revenueXof)}</td></tr>`,
+      (p) => `<tr><td>${esc(p.name)}</td><td style="text-align:right">${p.salesCount}</td><td style="text-align:right">${fmtXof(p.revenueXof)}</td></tr>`,
     )
     .join('');
 
@@ -68,7 +64,7 @@ function buildHtml(
     }`
     : '';
 
-  const routerSection = overview && overview.routersSummary.length > 0
+  const routerSection = overview.routersSummary.length > 0
     ? `<h2>Classement des routeurs</h2>
     <table>
       <tr><th>Routeur</th><th style="text-align:right">CA</th><th style="text-align:right">Ventes</th><th style="text-align:right">Part</th></tr>
@@ -100,6 +96,7 @@ function buildHtml(
   .quality-exact { background: #d4edda; color: #155724; }
   .quality-estimated { background: #fff3cd; color: #856404; }
   .quality-mixed { background: #fff3cd; color: #856404; }
+  .quality-incomplete { background: #f8d7da; color: #721c24; }
   .footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #ddd; color: #aaa; font-size: 10px; text-align: center; }
 </style>
 </head>
@@ -109,15 +106,14 @@ function buildHtml(
 
   <h2>Chiffre d'affaires</h2>
   <div class="kpis">
-    <div class="kpi"><span class="kpi-value">${fmtXof(metrics.revenueXof)}</span><span class="kpi-label">Revenu</span></div>
-    <div class="kpi"><span class="kpi-value">${conversionPct != null ? conversionPct + '%' : '—'}</span><span class="kpi-label">Conversion</span></div>
-    <div class="kpi"><span class="kpi-value">${arpu != null ? fmtXof(arpu) : '—'}</span><span class="kpi-label">Panier moyen</span></div>
-    <div class="kpi"><span class="kpi-value">${metrics.activeSessions}</span><span class="kpi-label">En ligne</span></div>
+    <div class="kpi"><span class="kpi-value">${fmtXof(overview.revenueXof)}</span><span class="kpi-label">Revenu</span></div>
+    <div class="kpi"><span class="kpi-value">${overview.salesCount}</span><span class="kpi-label">Tickets vendus</span></div>
+    <div class="kpi"><span class="kpi-value">${fmtXof(overview.averageSaleXof)}</span><span class="kpi-label">Panier moyen</span></div>
   </div>
 
-  ${metrics.trendPct != null ? `<p class="trend ${metrics.trendPct >= 0 ? 'trend-up' : 'trend-down'}">${metrics.trendPct >= 0 ? '+' : ''}${metrics.trendPct}% vs période précédente</p>` : ''}
+  ${trend != null ? `<p class="trend ${trend >= 0 ? 'trend-up' : 'trend-down'}">${trend >= 0 ? '+' : ''}${Math.round(trend)}% vs période précédente</p>` : ''}
 
-  ${metrics.dataQuality && metrics.dataQuality !== 'EXACT' ? `<p><span class="quality quality-${metrics.dataQuality.toLowerCase()}">${metrics.dataQuality}</span> Exact: ${fmtXof(metrics.exactRevenueXof ?? 0)} · Estimé: ${fmtXof(metrics.estimatedRevenueXof ?? 0)}</p>` : ''}
+  ${overview.dataQuality !== 'EXACT' ? `<p><span class="quality quality-${overview.dataQuality.toLowerCase()}">${overview.dataQuality}</span> Exact: ${fmtXof(overview.exactRevenueXof)} · Estimé: ${fmtXof(overview.estimatedRevenueXof)}</p>` : ''}
 
   <h2>Répartition par forfait</h2>
   <table>
@@ -134,13 +130,12 @@ function buildHtml(
 }
 
 export async function exportMetricsPdf(
-  metrics: MetricsSummary,
+  data: ReportData,
   periodLabel: string,
   sessionStats?: SessionStats,
-  overview?: AnalyticsOverview,
 ): Promise<void> {
   try {
-    const html = buildHtml(metrics, periodLabel, sessionStats, overview);
+    const html = buildHtml(data, periodLabel, sessionStats);
     const { uri } = await Print.printToFileAsync({ html, base64: false });
     if (await Sharing.isAvailableAsync()) {
       await Sharing.shareAsync(uri, {

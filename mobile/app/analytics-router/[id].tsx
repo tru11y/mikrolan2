@@ -40,17 +40,24 @@ const ALLOWED_PERIODS: AnalyticsPeriod[] = [
 export default function AnalyticsRouterDetailScreen() {
   const theme = useTheme();
   const { t } = useTranslation();
-  const { id, period: periodParam } = useLocalSearchParams<{ id: string; period?: string }>();
+  const { id, period: periodParam, from, to } = useLocalSearchParams<{
+    id: string;
+    period?: string;
+    from?: string;
+    to?: string;
+  }>();
   const navHeight = useBottomNavHeight();
   const { width: screenWidth } = useWindowDimensions();
   const chartWidth = screenWidth - space.lg * 2 - space.lg * 2 - 40;
-  const [period] = useState<AnalyticsPeriod>(
-    ALLOWED_PERIODS.includes(periodParam as AnalyticsPeriod) ? (periodParam as AnalyticsPeriod) : 'last30days',
-  );
+  const [filters] = useState<{ period: AnalyticsPeriod; from?: string; to?: string }>(() => {
+    if (periodParam === 'custom' && from && to) return { period: 'custom', from, to };
+    const named = ALLOWED_PERIODS.includes(periodParam as AnalyticsPeriod);
+    return { period: named ? (periodParam as AnalyticsPeriod) : 'last30days' };
+  });
 
   const detail = useQuery({
-    queryKey: ['analytics', 'router-detail', id, period],
-    queryFn: () => api.analytics.routerDetail(id!, { period }),
+    queryKey: ['analytics', 'router-detail', id, filters],
+    queryFn: () => api.analytics.routerDetail(id!, filters),
     enabled: Boolean(id),
   });
 
