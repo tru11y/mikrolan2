@@ -91,6 +91,13 @@ if run_exports; then ok "dir vide : succès (exit 0)"; else fail "dir vide : exi
 grep -q 's3=OK' "$MIKROLAN_EXPORTS_LOG" && ok "journal : s3=OK" || fail "journal : s3=OK attendu"
 teardown
 
+echo "exports-backup : témoin d'écriture exclu de la synchro"
+setup_exports; mkdir -p "$MIKROLAN_EXPORTS_DIR"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" > "%s"\n' "$T/aws.args" > "$T/bin/aws"
+run_exports
+grep -q -- '--exclude \.write-probe' "$T/aws.args" && ok "sync : --exclude .write-probe" || fail "sync : --exclude .write-probe attendu"
+teardown
+
 echo
 echo "résultat : $passed réussis, $failed échoués"
 [ "$failed" -eq 0 ]

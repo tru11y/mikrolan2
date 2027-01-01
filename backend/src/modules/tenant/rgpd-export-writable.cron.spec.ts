@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -38,22 +39,31 @@ describe('RgpdExportWritableCron', () => {
   });
 
   it('répertoire vide mais inscriptible : aucune alerte, aucun fichier laissé', async () => {
-    expect(await build().check()).toEqual({ alerted: false });
+    expect(await build().check({ notify: true })).toEqual({ writable: true });
     expect(await readdir(dir)).toEqual([]);
     expect(sendAlert).not.toHaveBeenCalled();
   });
 
-  it('répertoire absent : alerte sans le recréer', async () => {
-    process.env.TENANT_EXPORT_DIR = join(dir, 'absent');
+  it('répertoire absent mais créable : aucune alerte, rien de créé', async () => {
+    process.env.TENANT_EXPORT_DIR = join(dir, 'absent', 'exports');
 
-    expect(await build().check()).toEqual({ alerted: true });
+    expect(await build().check({ notify: true })).toEqual({ writable: true });
     expect(await readdir(dir)).toEqual([]);
+    expect(sendAlert).not.toHaveBeenCalled();
   });
 
-  it('écriture impossible : alerte', async () => {
+  it('répertoire absent et impossible à créer : alerte', async () => {
+    process.env.TENANT_EXPORT_DIR = join(await block(), 'exports');
+
+    expect(await build().check({ notify: true })).toEqual({ writable: false });
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+  });
+
+  it('écriture impossible : alerte au passage quotidien', async () => {
     await block();
 
-    expect(await build().check()).toEqual({ alerted: true });
+    await build().run();
+
     expect(sendAlert).toHaveBeenCalledWith(
       'ops@example.com',
       "Répertoire d'exports RGPD non inscriptible",
@@ -61,13 +71,18 @@ describe('RgpdExportWritableCron', () => {
     );
   });
 
-  it('vérifie dès le démarrage, sans le bloquer', async () => {
+  it('au démarrage : journalise sans e-mail et sans bloquer', async () => {
     await block();
-    const sent = new Promise<void>((done) => {
-      sendAlert.mockImplementation(async () => done());
+    let spy: jest.SpyInstance | undefined;
+    const logged = new Promise<unknown>((done) => {
+      spy = jest.spyOn(Logger.prototype, 'error').mockImplementation(done);
     });
 
     expect(build().onApplicationBootstrap()).toBeUndefined();
-    await sent;
+
+    expect(await logged).toMatchObject({ errorCode: 'RGPD_EXPORT_DIR_UNWRITABLE' });
+    await new Promise(setImmediate);
+    expect(sendAlert).not.toHaveBeenCalled();
+    spy?.mockRestore();
   });
 });
