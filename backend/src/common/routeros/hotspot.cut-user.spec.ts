@@ -1,0 +1,47 @@
+import { cutHotspotUser } from './hotspot.ops';
+import type { ApiRow, RouterOsApiClient } from './routeros-api.client';
+
+function makeClient(handler: (words: string[]) => ApiRow[]) {
+  const calls: string[] = [];
+  const command = jest.fn(async (words: string[]) => {
+    calls.push(words[0]!);
+    return handler(words);
+  });
+  return { client: { command } as unknown as RouterOsApiClient, calls };
+}
+
+const rows = (words: string[]): ApiRow[] =>
+  words[0]!.endsWith('/print') ? [{ '.id': '*1', user: 'ABC' }, { '.id': '*2', user: 'ABC' }] : [];
+
+describe('cutHotspotUser', () => {
+  it('retire l’utilisateur, puis toutes ses sessions, puis ses cookies', async () => {
+    const { client, calls } = makeClient(rows);
+    await cutHotspotUser(client, 'ABC', '*9');
+    expect(calls).toEqual([
+      '/ip/hotspot/user/remove',
+      '/ip/hotspot/active/print',
+      '/ip/hotspot/active/remove',
+      '/ip/hotspot/active/remove',
+      '/ip/hotspot/cookie/print',
+      '/ip/hotspot/cookie/remove',
+      '/ip/hotspot/cookie/remove',
+    ]);
+  });
+
+  it('utilisateur ou session déjà partis : la coupure continue', async () => {
+    const { client, calls } = makeClient((words) => {
+      if (words[0]!.endsWith('/remove')) throw new Error('no such item');
+      return rows(words);
+    });
+    await expect(cutHotspotUser(client, 'ABC', '*9')).resolves.toBeUndefined();
+    expect(calls.filter((c) => c === '/ip/hotspot/active/remove')).toHaveLength(2);
+  });
+
+  it('session impossible à retirer : l’erreur remonte', async () => {
+    const { client } = makeClient((words) => {
+      if (words[0] === '/ip/hotspot/active/remove') throw new Error('timeout');
+      return rows(words);
+    });
+    await expect(cutHotspotUser(client, 'ABC', null)).rejects.toThrow('timeout');
+  });
+});

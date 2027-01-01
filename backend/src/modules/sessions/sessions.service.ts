@@ -19,7 +19,7 @@ import { EventLogService } from '../events/event-log.service';
 import { assertObservedRouterIdentity } from '../../common/routeros/router-identity.guard';
 import { formatNotifDate } from '../../common/format/datetime';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
-import { listActive, removeActive } from '../../common/routeros/hotspot.ops';
+import { cutHotspotUser, listActive, removeActive } from '../../common/routeros/hotspot.ops';
 import type { ApiRow } from '../../common/routeros/routeros-api.client';
 import { withDeadline } from '../../common/utils/with-deadline';
 import { RouterGatewayService } from '../router-gateway/router-gateway.service';
@@ -54,6 +54,11 @@ function mapActive(row: ApiRow): LiveSession {
 const SYNC_ROUTER_DEADLINE_MS = 90_000;
 // Handshake WireGuard considéré périmé (aligné sur le seuil de 150 s du réconciliateur).
 const TUNNEL_STALE_MS = 150_000;
+
+interface ExpiredStillActive {
+  code: string;
+  mikrotikId: string | null;
+}
 
 @Injectable()
 export class SessionsService {
@@ -98,7 +103,7 @@ export class SessionsService {
     routerId: string,
     tenantId: string,
     active: LiveSession[],
-  ): Promise<void> {
+  ): Promise<ExpiredStillActive[]> {
     const now = new Date();
     const codes = [...new Set(active.map((r) => r.user).filter(Boolean))];
 
@@ -135,7 +140,8 @@ export class SessionsService {
       }
     }
 
-    if (!codes.length) return;
+    const expired: ExpiredStillActive[] = [];
+    if (!codes.length) return expired;
 
     const vouchers = await this.prisma.voucher.findMany({
       where: {
@@ -147,6 +153,9 @@ export class SessionsService {
         id: true,
         code: true,
         status: true,
+        routerId: true,
+        mikrotikId: true,
+        expiresAt: true,
         sessions: {
           where: { routerId, acctSessionId: null },
           orderBy: { lastSeenAt: 'desc' },
@@ -160,6 +169,12 @@ export class SessionsService {
     for (const voucher of vouchers) {
       const row = active.find((r) => r.user === voucher.code);
       if (!row) continue;
+      if (voucher.expiresAt && voucher.expiresAt <= now) {
+        expired.push({
+          code: voucher.code,
+          mikrotikId: voucher.routerId === routerId ? voucher.mikrotikId : null,
+        });
+      }
 
       const seen = {
         mikrotikId: row.id || null,
@@ -205,6 +220,19 @@ export class SessionsService {
       await this.prisma.session.create({
         data: { tenantId, voucherId: voucher.id, routerId, ...seen },
       });
+    }
+    return expired;
+  }
+
+  /** Ticket déjà échu mais encore connecté (cookie, coupure ratée) : on le recoupe. */
+  private async cutExpired(routerId: string, expired: ExpiredStillActive[]): Promise<void> {
+    if (!expired.length) return;
+    try {
+      await this.remote.run(routerId, async (c) => {
+        for (const { code, mikrotikId } of expired) await cutHotspotUser(c, code, mikrotikId);
+      });
+    } catch (e) {
+      this.logger.warn(`expired session cut failed routerId=${routerId}: ${(e as Error).message}`);
     }
   }
 
@@ -371,12 +399,13 @@ export class SessionsService {
             { retries: 1 },
           );
           routerRead = true;
-          await this.reconcileActive(
+          const expired = await this.reconcileActive(
             router.id,
             router.tenantId,
             active.map(mapActive),
           );
           this.publishLive(router.id, active);
+          await this.cutExpired(router.id, expired);
         }),
         SYNC_ROUTER_DEADLINE_MS,
         `Activation sync ${router.id}`,

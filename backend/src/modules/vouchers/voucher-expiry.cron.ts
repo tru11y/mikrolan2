@@ -12,7 +12,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { EventLogService } from '../events/event-log.service';
-import { removeActive, removeHotspotUser } from '../../common/routeros/hotspot.ops';
+import { cutHotspotUser } from '../../common/routeros/hotspot.ops';
 import { setTenantContext, tenantStore } from '../../common/context/tenant-context';
 import { computeExpiresAt } from './voucher.service';
 
@@ -20,7 +20,6 @@ const BATCH_SIZE = 200;
 // Après un échec routeur, on ne le retente pas avant ce délai : un routeur hors ligne
 // ne doit ni ralentir les autres (timeouts en série) ni monopoliser le lot.
 const ROUTER_COOLDOWN_MS = 15 * 60_000;
-const NOT_FOUND = /no such item/i;
 
 /**
  * Applique l'expiration côté routeur. RouterOS n'impose que `limit-uptime`
@@ -40,7 +39,7 @@ export class VoucherExpiryCron {
     private readonly eventLog: EventLogService,
   ) {}
 
-  @Cron(CronExpression.EVERY_5_MINUTES)
+  @Cron(CronExpression.EVERY_MINUTE)
   async enforceExpiry(): Promise<number> {
     if (this.running) return 0;
     this.running = true;
@@ -93,6 +92,7 @@ export class VoucherExpiryCron {
       take: BATCH_SIZE,
       select: {
         id: true,
+        code: true,
         tenantId: true,
         routerId: true,
         mikrotikId: true,
@@ -106,27 +106,41 @@ export class VoucherExpiryCron {
     let enforced = 0;
     const failedRouters = new Set<string>();
     for (const v of candidates) {
-      if (failedRouters.has(v.routerId)) continue;
       const expiresAt = computeExpiresAt(v.usedAt, v.plan.durationMinutes);
       if (!expiresAt || expiresAt.getTime() > now.getTime()) continue;
-      if (v.router.mode === ManagementMode.REMOTE && v.mikrotikId) {
-        try {
-          const activeSessionId =
-            v.sessions.find((s) => s.routerId === v.routerId && s.status === SessionStatus.ACTIVE)?.mikrotikId ?? null;
-          await this.removeFromRouter(v.tenantId, v.routerId, v.mikrotikId, activeSessionId);
-        } catch (err) {
-          failedRouters.add(v.routerId);
-          this.cooldowns.set(v.routerId, now.getTime() + ROUTER_COOLDOWN_MS);
-          this.logger.warn({
-            errorCode: 'VOUCHER_EXPIRY_ROUTER_FAILED',
-            voucherId: v.id,
-            routerId: v.routerId,
-            cooldownMinutes: ROUTER_COOLDOWN_MS / 60_000,
-            error: err instanceof Error ? err.message : String(err),
-          });
-          continue;
+      if (v.router.mode === ManagementMode.REMOTE) {
+        // Un ticket RADIUS peut être connecté sur un autre routeur que le sien.
+        const targets = new Set([
+          v.routerId,
+          ...v.sessions.filter((s) => s.status === SessionStatus.ACTIVE).map((s) => s.routerId),
+        ]);
+        // Chaque routeur joignable est coupé ; l'échéance n'est actée que si tous l'ont été.
+        let complete = true;
+        for (const routerId of targets) {
+          if (failedRouters.has(routerId) || this.cooldowns.has(routerId)) {
+            complete = false;
+            continue;
+          }
+          try {
+            await this.cutOnRouter(v.tenantId, routerId, v.code, routerId === v.routerId ? v.mikrotikId : null);
+            this.cooldowns.delete(routerId);
+          } catch (err) {
+            complete = false;
+            failedRouters.add(routerId);
+            // Une base saturée n'est pas une panne du routeur : retenté au passage suivant.
+            if (!(err instanceof Error && err.name.startsWith('PrismaClient'))) {
+              this.cooldowns.set(routerId, now.getTime() + ROUTER_COOLDOWN_MS);
+            }
+            this.logger.warn({
+              errorCode: 'VOUCHER_EXPIRY_ROUTER_FAILED',
+              voucherId: v.id,
+              routerId,
+              cooldownMinutes: ROUTER_COOLDOWN_MS / 60_000,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
-        this.cooldowns.delete(v.routerId);
+        if (!complete) continue;
       }
       try {
         await this.prisma.voucher.updateMany({
@@ -156,28 +170,15 @@ export class VoucherExpiryCron {
     return enforced;
   }
 
-  private removeFromRouter(
+  private cutOnRouter(
     tenantId: string,
     routerId: string,
-    mikrotikId: string,
-    activeId: string | null,
+    code: string,
+    mikrotikId: string | null,
   ): Promise<void> {
     return tenantStore.run({}, async () => {
       setTenantContext({ tenantId, userId: 'system-voucher-expiry', role: UserRole.OWNER });
-      await this.remote.run(routerId, async (client) => {
-        if (activeId) {
-          try {
-            await removeActive(client, activeId);
-          } catch {
-            // session déjà fermée côté routeur
-          }
-        }
-        try {
-          await removeHotspotUser(client, mikrotikId);
-        } catch (err) {
-          if (!NOT_FOUND.test(err instanceof Error ? err.message : String(err))) throw err;
-        }
-      });
+      await this.remote.run(routerId, (client) => cutHotspotUser(client, code, mikrotikId));
     });
   }
 }

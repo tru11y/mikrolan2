@@ -98,6 +98,30 @@ describe('VoucherExpiryCron', () => {
     ]);
   });
 
+  it('coupe aussi le routeur où le ticket est connecté en roaming', async () => {
+    const sessions = [{ mikrotikId: '*A', routerId: 'r2', status: 'ACTIVE' }];
+    const { cron, remote } = setup([row({ code: 'ABC', sessions })]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run.mock.calls.map((c: unknown[]) => c[0])).toEqual(['r1', 'r2']);
+  });
+
+  it('un routeur en panne n’empêche pas la coupure des autres, sans acter l’échéance', async () => {
+    const sessions = [{ mikrotikId: '*A', routerId: 'r2', status: 'ACTIVE' }];
+    const { cron, remote, prisma } = setup([row({ sessions })]);
+    remote.run.mockRejectedValueOnce(new Error('timeout'));
+    expect(await cron.run(now)).toBe(0);
+    expect(remote.run).toHaveBeenCalledTimes(2);
+    expect(prisma.voucher.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('erreur Prisma : pas de cooldown, retenté au passage suivant', async () => {
+    const error = Object.assign(new Error('pool timeout'), { name: 'PrismaClientKnownRequestError' });
+    const { cron, remote } = setup([row({})], async () => { throw error; });
+    await cron.run(now);
+    await cron.run(new Date(now.getTime() + 60_000));
+    expect(remote.run).toHaveBeenCalledTimes(2);
+  });
+
   describe('starvation : les expirés ne restent pas derrière des tickets non expirés', () => {
     interface Row { id: string; tenantId: string; routerId: string; mikrotikId: string; usedAt: Date; expiresAt: Date | null; plan: { durationMinutes: number }; router: { mode: ManagementMode }; sessions: unknown[] }
     type Clause = { plan: { durationMinutes: number }; usedAt: { lte: Date } };

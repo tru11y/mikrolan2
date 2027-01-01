@@ -63,6 +63,15 @@ beforeEach(() => {
 });
 
 describe('RadiusService.authorize', () => {
+  it('Reject : ticket coupé de force (expiresAt passé) malgré une durée restante', async () => {
+    const service = buildService();
+    mockPrisma.voucher.findFirst.mockResolvedValue(
+      baseVoucher({ status: VoucherStatus.ACTIVE, usedAt: new Date(), expiresAt: new Date(Date.now() - 1000) }),
+    );
+    const reply = await service.authorize(authDto());
+    expect(reply['control:Auth-Type']).toBe('Reject');
+  });
+
   it('Accept : Total-Limit = quota - usedBytes, Session-Timeout, Rate-Limit, Interim', async () => {
     const service = buildService();
     mockPrisma.voucher.findFirst.mockResolvedValue(baseVoucher());

@@ -28,7 +28,7 @@ import { assertObservedRouterIdentity } from '../../common/routeros/router-ident
 import {
   addHotspotUser,
   ensureUserProfile,
-  removeActive,
+  cutHotspotUser,
   removeHotspotUser,
 } from '../../common/routeros/hotspot.ops';
 import { MIN_CODE_LENGTH } from '../plans/dto/plan.schemas';
@@ -1116,6 +1116,7 @@ export class VoucherService {
       where: { id },
       select: {
         id: true,
+        code: true,
         routerId: true,
         mikrotikId: true,
         status: true,
@@ -1177,6 +1178,7 @@ export class VoucherService {
    */
   private async forceCut(voucher: {
     id: string;
+    code: string;
     routerId: string;
     mikrotikId: string | null;
     router: { mode: ManagementMode };
@@ -1184,25 +1186,25 @@ export class VoucherService {
   }) {
     const now = new Date();
     let routerWarning: Prisma.InputJsonObject | null = null;
-    if (voucher.mikrotikId && voucher.router.mode === ManagementMode.REMOTE) {
-      const { mikrotikId } = voucher;
-      const activeId =
-        voucher.sessions.find(
-          (s) => s.routerId === voucher.routerId && s.status === SessionStatus.ACTIVE,
-        )?.mikrotikId ?? null;
-      try {
-        await this.remote.run(voucher.routerId, async (client) => {
-          if (activeId) await removeActive(client, activeId).catch(() => undefined);
-          await removeHotspotUser(client, mikrotikId);
-        });
-      } catch (err) {
-        this.logger.warn({
-          errorCode: 'VOUCHER_REVOKE_ROUTER_UNREACHABLE',
-          voucherId: voucher.id,
-          routerId: voucher.routerId,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        routerWarning = { ...describeFailure(err), errorCode: ErrorCode.VOUCHER_REVOKE_ROUTER_UNREACHABLE };
+    if (voucher.router.mode === ManagementMode.REMOTE) {
+      const targets = new Set([
+        voucher.routerId,
+        ...voucher.sessions.filter((x) => x.status === SessionStatus.ACTIVE).map((x) => x.routerId),
+      ]);
+      for (const routerId of targets) {
+        try {
+          await this.remote.run(routerId, (client) =>
+            cutHotspotUser(client, voucher.code, routerId === voucher.routerId ? voucher.mikrotikId : null),
+          );
+        } catch (err) {
+          this.logger.warn({
+            errorCode: 'VOUCHER_REVOKE_ROUTER_UNREACHABLE',
+            voucherId: voucher.id,
+            routerId,
+            error: err instanceof Error ? err.message : String(err),
+          });
+          routerWarning = { ...describeFailure(err), errorCode: ErrorCode.VOUCHER_REVOKE_ROUTER_UNREACHABLE };
+        }
       }
     }
     await this.prisma.voucher.updateMany({
