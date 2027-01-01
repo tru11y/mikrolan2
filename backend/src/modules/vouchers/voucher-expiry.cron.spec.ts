@@ -163,9 +163,15 @@ describe('VoucherExpiryCron', () => {
     expect(await cron.run(now)).toBe(1);
   });
 
-  it.each([undefined, 'dry', 'ON', 'off'])('interrupteur %s : ni routeur ni écriture', async (value) => {
-    if (value === undefined) delete process.env.VOUCHER_EXPIRY_CUT_MODE;
-    else process.env.VOUCHER_EXPIRY_CUT_MODE = value;
+  it('interrupteur absent : la coupure est active', async () => {
+    delete process.env.VOUCHER_EXPIRY_CUT_MODE;
+    const { cron, remote } = setup([row({})]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run).toHaveBeenCalled();
+  });
+
+  it.each(['dry', 'ON', 'off'])('interrupteur %s : ni routeur ni écriture', async (value) => {
+    process.env.VOUCHER_EXPIRY_CUT_MODE = value;
     const { cron, remote, prisma, eventLog } = setup([row({})]);
     expect(await cron.run(now)).toBe(0);
     expect(await cron.enforceExpiry()).toBe(0);

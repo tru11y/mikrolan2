@@ -46,8 +46,8 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
 
   // ─── Coupure des tickets échus ──────────────────────────────
-  // off : rien. dry (défaut) : journalise ce qui serait coupé. on : coupe et acte l'échéance.
-  VOUCHER_EXPIRY_CUT_MODE: z.enum(EXPIRY_CUT_MODES).default('dry'),
+  // off : rien. dry : journalise ce qui serait coupé. on (défaut) : coupe et acte l'échéance.
+  VOUCHER_EXPIRY_CUT_MODE: z.enum(EXPIRY_CUT_MODES).default('on'),
 
   // ─── WireGuard remote access (real on VPS, stubbed in dev) ──
   WG_ENABLED: z
