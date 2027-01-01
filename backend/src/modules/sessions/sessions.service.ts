@@ -20,7 +20,8 @@ import { assertObservedRouterIdentity } from '../../common/routeros/router-ident
 import { formatNotifDate } from '../../common/format/datetime';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { cutHotspotUser, listActive, removeActive } from '../../common/routeros/hotspot.ops';
-import type { ApiRow } from '../../common/routeros/routeros-api.client';
+import { expiryCutMode } from '../../common/routeros/expiry-cut-mode';
+import { RouterOsApiError, type ApiRow } from '../../common/routeros/routeros-api.client';
 import { withDeadline } from '../../common/utils/with-deadline';
 import { RouterGatewayService } from '../router-gateway/router-gateway.service';
 import { RouterSyncScheduler, type SchedulerRouter } from './router-sync-scheduler';
@@ -226,10 +227,23 @@ export class SessionsService {
 
   /** Ticket déjà échu mais encore connecté (cookie, coupure ratée) : on le recoupe. */
   private async cutExpired(routerId: string, expired: ExpiredStillActive[]): Promise<void> {
-    if (!expired.length) return;
+    const mode = expiryCutMode();
+    if (!expired.length || mode === 'off') return;
+    if (mode === 'dry') {
+      this.logger.log(`VOUCHER_EXPIRY_DRY_RUN routerId=${routerId} stillActive=${expired.length}`);
+      return;
+    }
     try {
       await this.remote.run(routerId, async (c) => {
-        for (const { code, mikrotikId } of expired) await cutHotspotUser(c, code, mikrotikId);
+        for (const { code, mikrotikId } of expired) {
+          try {
+            await cutHotspotUser(c, code, mikrotikId);
+          } catch (e) {
+            // Refus pour ce ticket : les suivants passent. Connexion perdue : on sort.
+            if (!(e instanceof RouterOsApiError)) throw e;
+            this.logger.warn(`expired ticket cut refused routerId=${routerId}: ${e.message}`);
+          }
+        }
       });
     } catch (e) {
       this.logger.warn(`expired session cut failed routerId=${routerId}: ${(e as Error).message}`);

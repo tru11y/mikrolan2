@@ -786,6 +786,18 @@ async function ignoreMissing(removal: Promise<unknown>): Promise<void> {
   }
 }
 
+/**
+ * Supprime l'utilisateur hotspot d'un ticket en le retrouvant par son nom. Un `.id`
+ * mémorisé peut avoir été réattribué par RouterOS à l'utilisateur d'un autre client.
+ */
+export async function removeHotspotUserByName(c: RouterOsApiClient, userName: string): Promise<void> {
+  const rows = await c.command(['/ip/hotspot/user/print', '=.proplist=.id,name', `?name=${userName}`]);
+  for (const row of rows) {
+    const id = row['.id'];
+    if (id && row.name === userName) await ignoreMissing(removeHotspotUser(c, id));
+  }
+}
+
 async function removeHotspotCookiesByUser(c: RouterOsApiClient, userName: string): Promise<void> {
   const rows = await c.command(['/ip/hotspot/cookie/print', '=.proplist=.id,user', `?user=${userName}`]);
   for (const row of rows) {
@@ -798,13 +810,14 @@ async function removeHotspotCookiesByUser(c: RouterOsApiClient, userName: string
  * Coupe définitivement un ticket sur un routeur. L'utilisateur part en premier pour
  * qu'aucune reconnexion ne passe entre les retraits. `mikrotikId` est nul quand le
  * routeur ne porte pas l'utilisateur (RADIUS, roaming) : seules les sessions sautent.
+ * Sa valeur ne sert jamais à supprimer : l'utilisateur est retrouvé par son nom.
  */
 export async function cutHotspotUser(
   c: RouterOsApiClient,
   userName: string,
   mikrotikId: string | null,
 ): Promise<void> {
-  if (mikrotikId) await ignoreMissing(removeHotspotUser(c, mikrotikId));
+  if (mikrotikId) await removeHotspotUserByName(c, userName);
   await removeHotspotActiveByUser(c, userName);
   // L'utilisateur n'existe plus : un cookie restant ne doit pas bloquer la coupure.
   await removeHotspotCookiesByUser(c, userName).catch(() => undefined);
