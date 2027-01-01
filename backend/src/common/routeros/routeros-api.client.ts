@@ -164,6 +164,8 @@ export class RouterOsApiClient {
         reject: (e: Error) => void;
         rows: ApiRow[];
         words: string[];
+        /** `!trap` reçu : l'échec n'est rendu qu'au `!done`, qui clôt la réponse. */
+        error?: Error;
       }
     | null = null;
   private readonly timeout: number;
@@ -220,7 +222,8 @@ export class RouterOsApiClient {
         const doneRow = parseRow(words.slice(1));
         if (Object.keys(doneRow).length) p.rows.push(doneRow);
         this.pending = null;
-        p.resolve(p.rows);
+        if (p.error) p.reject(p.error);
+        else p.resolve(p.rows);
       } else if (reply === '!trap' || reply === '!fatal') {
         const row = parseRow(words.slice(1));
         // Allowlist only: the sent sentence carries `=name=`/`=password=`
@@ -234,15 +237,20 @@ export class RouterOsApiClient {
               : { command, reply, category: row.category, message: row.message },
           ),
         );
-        this.pending = null;
-        p.reject(new RouterOsApiError(row.message ?? 'Erreur RouterOS'));
+        p.error = new RouterOsApiError(row.message ?? 'Erreur RouterOS');
+        // `!fatal` ferme la connexion : aucun `!done` ne suivra.
+        if (reply === '!fatal') {
+          this.pending = null;
+          p.reject(p.error);
+        }
       }
     }
   }
 
   private failPending(e: Error): void {
     if (this.pending) {
-      this.pending.reject(e);
+      // Un `!trap` déjà reçu reste la vraie cause, même sans son `!done`.
+      this.pending.reject(this.pending.error ?? e);
       this.pending = null;
     }
   }

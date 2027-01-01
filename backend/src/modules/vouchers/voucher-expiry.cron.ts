@@ -12,7 +12,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { RemoteRouterService } from '../remote-access/remote-router.service';
 import { EventLogService } from '../events/event-log.service';
-import { removeActive, removeHotspotUser } from '../../common/routeros/hotspot.ops';
+import { removeHotspotActiveByUser, removeHotspotUserByName } from '../../common/routeros/hotspot.ops';
 import { setTenantContext, tenantStore } from '../../common/context/tenant-context';
 import { computeExpiresAt } from './voucher.service';
 
@@ -20,7 +20,6 @@ const BATCH_SIZE = 200;
 // Après un échec routeur, on ne le retente pas avant ce délai : un routeur hors ligne
 // ne doit ni ralentir les autres (timeouts en série) ni monopoliser le lot.
 const ROUTER_COOLDOWN_MS = 15 * 60_000;
-const NOT_FOUND = /no such item/i;
 
 /**
  * Applique l'expiration côté routeur. RouterOS n'impose que `limit-uptime`
@@ -93,13 +92,13 @@ export class VoucherExpiryCron {
       take: BATCH_SIZE,
       select: {
         id: true,
+        code: true,
         tenantId: true,
         routerId: true,
         mikrotikId: true,
         usedAt: true,
         plan: { select: { durationMinutes: true } },
         router: { select: { mode: true } },
-        sessions: { select: { mikrotikId: true, routerId: true, status: true } },
       },
     });
 
@@ -111,9 +110,7 @@ export class VoucherExpiryCron {
       if (!expiresAt || expiresAt.getTime() > now.getTime()) continue;
       if (v.router.mode === ManagementMode.REMOTE && v.mikrotikId) {
         try {
-          const activeSessionId =
-            v.sessions.find((s) => s.routerId === v.routerId && s.status === SessionStatus.ACTIVE)?.mikrotikId ?? null;
-          await this.removeFromRouter(v.tenantId, v.routerId, v.mikrotikId, activeSessionId);
+          await this.removeFromRouter(v.tenantId, v.routerId, v.code, v.mikrotikId);
         } catch (err) {
           failedRouters.add(v.routerId);
           this.cooldowns.set(v.routerId, now.getTime() + ROUTER_COOLDOWN_MS);
@@ -156,27 +153,13 @@ export class VoucherExpiryCron {
     return enforced;
   }
 
-  private removeFromRouter(
-    tenantId: string,
-    routerId: string,
-    mikrotikId: string,
-    activeId: string | null,
-  ): Promise<void> {
+  private removeFromRouter(tenantId: string, routerId: string, code: string, knownId: string): Promise<void> {
     return tenantStore.run({}, async () => {
       setTenantContext({ tenantId, userId: 'system-voucher-expiry', role: UserRole.OWNER });
       await this.remote.run(routerId, async (client) => {
-        if (activeId) {
-          try {
-            await removeActive(client, activeId);
-          } catch {
-            // session déjà fermée côté routeur
-          }
-        }
-        try {
-          await removeHotspotUser(client, mikrotikId);
-        } catch (err) {
-          if (!NOT_FOUND.test(err instanceof Error ? err.message : String(err))) throw err;
-        }
+        // Utilisateur d'abord : aucune reconnexion ne passe entre les deux retraits.
+        await removeHotspotUserByName(client, code, knownId);
+        await removeHotspotActiveByUser(client, code);
       });
     });
   }

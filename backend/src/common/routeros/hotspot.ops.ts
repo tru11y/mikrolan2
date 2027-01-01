@@ -772,9 +772,42 @@ export async function removeHotspotActiveByUser(
     .map((r) => r['.id'])
     .filter((id): id is string => Boolean(id));
   for (const id of ids) {
-    await c.command(['/ip/hotspot/active/remove', `=.id=${id}`]);
+    // Session close entre la lecture et le retrait : les suivantes doivent quand même sauter.
+    await ignoreMissing(removeActive(c, id));
   }
   return ids.length;
+}
+
+async function ignoreMissing(removal: Promise<unknown>): Promise<void> {
+  try {
+    await removal;
+  } catch (err) {
+    if (!/no such item/i.test(err instanceof Error ? err.message : String(err))) throw err;
+  }
+}
+
+/**
+ * Supprime l'utilisateur hotspot d'un ticket en le retrouvant par son nom. Un `.id`
+ * mémorisé peut avoir été réattribué par RouterOS à l'utilisateur d'un autre client.
+ *
+ * Un nom non ASCII saisi dans WinBox peut ne pas être retrouvé par `?name=` (octets
+ * différents) : on relit alors `knownId`, retiré seulement s'il porte toujours ce nom.
+ */
+export async function removeHotspotUserByName(
+  c: RouterOsApiClient,
+  userName: string,
+  knownId?: string,
+): Promise<void> {
+  const find = (query: string) =>
+    c.command(['/ip/hotspot/user/print', '=.proplist=.id,name', query]);
+  let rows = await find(`?name=${userName}`);
+  if (rows.length === 0 && knownId && /[^\x20-\x7e]/.test(userName)) {
+    rows = await find(`?.id=${knownId}`);
+  }
+  for (const row of rows) {
+    const id = row['.id'];
+    if (id && row.name === userName) await ignoreMissing(removeHotspotUser(c, id));
+  }
 }
 
 // ─── Page de connexion (login.html) ─────────────────────────────────────────
