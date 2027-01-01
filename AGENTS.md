@@ -23,8 +23,7 @@
 ├── onboarding.py             # Core state machine
 ├── main.py                   # FastAPI app (3 endpoints)
 ├── requirements.txt          # Dependencies
-├── mikroserver/              # Backend submodule (git@github.com:tru11y/mikroserver.git)
-└── mikrolan-mobile/          # Mobile app submodule (local)
+└── mikroserver/              # Backend submodule (git@github.com:tru11y/mikroserver.git)
 ```
 
 ## Key Files to Understand
