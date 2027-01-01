@@ -29,7 +29,7 @@ import {
   addHotspotUser,
   ensureUserProfile,
   cutHotspotUser,
-  removeHotspotUser,
+  removeHotspotUserByName,
 } from '../../common/routeros/hotspot.ops';
 import { MIN_CODE_LENGTH } from '../plans/dto/plan.schemas';
 import { getTenantContext } from '../../common/context/tenant-context';
@@ -1121,7 +1121,14 @@ export class VoucherService {
         mikrotikId: true,
         status: true,
         router: { select: { mode: true } },
-        sessions: { select: { mikrotikId: true, routerId: true, status: true } },
+        sessions: {
+          select: {
+            mikrotikId: true,
+            routerId: true,
+            status: true,
+            router: { select: { mode: true, deletedAt: true } },
+          },
+        },
       },
     });
     if (!voucher) throw new BusinessException(HttpStatus.NOT_FOUND, ErrorCode.VOUCHER_NOT_FOUND, 'Ticket introuvable.');
@@ -1152,7 +1159,7 @@ export class VoucherService {
     if (voucher.mikrotikId && voucher.router.mode === ManagementMode.REMOTE) {
       try {
         await this.remote.run(voucher.routerId, (client) =>
-          removeHotspotUser(client, voucher.mikrotikId as string),
+          removeHotspotUserByName(client, voucher.code, voucher.mikrotikId as string),
         );
       } catch (err) {
         this.logger.warn({
@@ -1182,14 +1189,27 @@ export class VoucherService {
     routerId: string;
     mikrotikId: string | null;
     router: { mode: ManagementMode };
-    sessions: { mikrotikId: string | null; routerId: string; status: SessionStatus }[];
+    sessions: {
+      mikrotikId: string | null;
+      routerId: string;
+      status: SessionStatus;
+      router: { mode: ManagementMode; deletedAt: Date | null };
+    }[];
   }) {
     const now = new Date();
     let routerWarning: Prisma.InputJsonObject | null = null;
     if (voucher.router.mode === ManagementMode.REMOTE) {
       const targets = new Set([
         voucher.routerId,
-        ...voucher.sessions.filter((x) => x.status === SessionStatus.ACTIVE).map((x) => x.routerId),
+        // Un routeur local ou supprimé n'est pas pilotable : ce n'est pas un échec de coupure.
+        ...voucher.sessions
+          .filter(
+            (x) =>
+              x.status === SessionStatus.ACTIVE &&
+              x.router.mode === ManagementMode.REMOTE &&
+              !x.router.deletedAt,
+          )
+          .map((x) => x.routerId),
       ]);
       for (const routerId of targets) {
         try {
@@ -1233,6 +1253,7 @@ export class VoucherService {
       where: { id },
       select: {
         id: true,
+        code: true,
         routerId: true,
         mikrotikId: true,
         router: { select: { mode: true } },
@@ -1273,7 +1294,7 @@ export class VoucherService {
     if (voucher.mikrotikId && voucher.router.mode === ManagementMode.REMOTE) {
       try {
         await this.remote.run(voucher.routerId, (client) =>
-          removeHotspotUser(client, voucher.mikrotikId as string),
+          removeHotspotUserByName(client, voucher.code, voucher.mikrotikId as string),
         );
       } catch (err) {
         this.logger.warn({
@@ -1372,6 +1393,7 @@ export class VoucherService {
       select: {
         id: true,
         status: true,
+        code: true,
         batchId: true,
         mikrotikId: true,
         routerId: true,
@@ -1422,7 +1444,9 @@ export class VoucherService {
       if (!deleted.has(v.id)) continue;
       if (v.mikrotikId && v.router.mode === ManagementMode.REMOTE) {
         try {
-          await this.remote.run(v.routerId, (client) => removeHotspotUser(client, v.mikrotikId as string));
+          await this.remote.run(v.routerId, (client) =>
+            removeHotspotUserByName(client, v.code, v.mikrotikId as string),
+          );
         } catch (err) {
           routerCleanupFailed += 1;
           this.logger.warn({

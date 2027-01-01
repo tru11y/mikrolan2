@@ -299,7 +299,7 @@ describe('VoucherService', () => {
         mikrotikId: 'ros-1',
         status: VoucherStatus.ACTIVE,
         router: { mode },
-        sessions: [{ mikrotikId: '*A', routerId: 'router-1', status: SessionStatus.ACTIVE }],
+        sessions: [{ mikrotikId: '*A', routerId: 'router-1', status: SessionStatus.ACTIVE, router: { mode, deletedAt: null } }],
       });
 
       it('without force: 409', async () => {

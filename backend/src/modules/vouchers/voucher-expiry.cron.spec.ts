@@ -13,7 +13,7 @@ const durationsOf = (rows: unknown[]) => {
   return [...set].map((durationMinutes) => ({ durationMinutes }));
 };
 
-const remoteRouter = { mode: ManagementMode.REMOTE, deletedAt: null };
+const remoteRouter = { mode: ManagementMode.REMOTE, deletedAt: null, credEncrypted: 'x', health: 'HEALTHY' };
 const roamingOn = (routerId: string, router: Record<string, unknown> = remoteRouter) => ({
   routerId, status: 'ACTIVE', router,
 });
@@ -135,6 +135,19 @@ describe('VoucherExpiryCron', () => {
     const { cron, remote } = setup([row({ code: 'ABC', sessions })]);
     expect(await cron.run(now)).toBe(1);
     expect(remote.run.mock.calls.map((c: unknown[]) => c[0])).toEqual(['r1', 'r2']);
+  });
+
+  it('roaming non pilotable : ignoré, l’échéance est actée sur le routeur d’origine', async () => {
+    const sessions = [roamingOn('r2', { ...remoteRouter, credEncrypted: null }), roamingOn('r3', { ...remoteRouter, health: 'OFFLINE' })];
+    const { cron, remote } = setup([row({ sessions })]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run.mock.calls.map((c: unknown[]) => c[0])).toEqual(['r1']);
+  });
+
+  it('ticket sans utilisateur ni session sur son routeur : acté sans appel routeur', async () => {
+    const { cron, remote } = setup([row({ mikrotikId: null, sessions: [] })]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run).not.toHaveBeenCalled();
   });
 
   it('un routeur en panne n’empêche pas la coupure des autres, sans acter l’échéance', async () => {

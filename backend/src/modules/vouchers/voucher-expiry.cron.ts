@@ -23,6 +23,8 @@ const BATCH_SIZE = 200;
 // Après un échec routeur, on ne le retente pas avant ce délai : un routeur hors ligne
 // ne doit ni ralentir les autres (timeouts en série) ni monopoliser le lot.
 const ROUTER_COOLDOWN_MS = 15 * 60_000;
+// Au-delà, c'est le routeur qui refuse d'écrire (compte en lecture seule), pas un ticket.
+const MAX_REFUSALS_PER_ROUTER = 3;
 
 /**
  * Applique l'expiration côté routeur. RouterOS n'impose que `limit-uptime`
@@ -110,7 +112,11 @@ export class VoucherExpiryCron {
         plan: { select: { durationMinutes: true } },
         router: { select: { mode: true } },
         sessions: {
-          select: { routerId: true, status: true, router: { select: { mode: true, deletedAt: true } } },
+          select: {
+            routerId: true,
+            status: true,
+            router: { select: { mode: true, deletedAt: true, credEncrypted: true, health: true } },
+          },
         },
       },
     });
@@ -119,6 +125,7 @@ export class VoucherExpiryCron {
 
     let enforced = 0;
     const failedRouters = new Set<string>();
+    const refusals = new Map<string, number>();
     for (const v of candidates) {
       // Un ticket en échec ne doit jamais interrompre les suivants.
       try {
@@ -126,14 +133,20 @@ export class VoucherExpiryCron {
         if (!expiresAt || expiresAt.getTime() > now.getTime()) continue;
         if (v.router.mode === ManagementMode.REMOTE) {
           // Un ticket RADIUS peut être connecté sur un autre routeur que le sien.
-          // Un routeur supprimé ou local n'est pas pilotable : il bloquerait l'échéance à vie.
+          // Un routeur de roaming non pilotable bloquerait l'échéance : la synchro l'y recoupera.
           const roaming = v.sessions.filter(
             (s) =>
               s.status === SessionStatus.ACTIVE &&
               s.router.mode === ManagementMode.REMOTE &&
-              !s.router.deletedAt,
+              !s.router.deletedAt &&
+              Boolean(s.router.credEncrypted) &&
+              s.router.health !== RouterHealth.OFFLINE,
           );
-          const targets = new Set([v.routerId, ...roaming.map((s) => s.routerId)]);
+          // Le routeur d'origine ne compte que s'il porte l'utilisateur ou une session.
+          const onOrigin =
+            Boolean(v.mikrotikId) ||
+            v.sessions.some((s) => s.routerId === v.routerId && s.status === SessionStatus.ACTIVE);
+          const targets = new Set([...(onOrigin ? [v.routerId] : []), ...roaming.map((s) => s.routerId)]);
           // Chaque routeur joignable est coupé ; l'échéance n'est actée que si tous l'ont été.
           let complete = true;
           for (const routerId of targets) {
@@ -148,6 +161,12 @@ export class VoucherExpiryCron {
               complete = false;
               if (err instanceof BusinessException && err.errorCode === ErrorCode.ROUTER_COMMAND_REFUSED) {
                 this.refused.set(v.id, now.getTime() + ROUTER_COOLDOWN_MS);
+                const count = (refusals.get(routerId) ?? 0) + 1;
+                refusals.set(routerId, count);
+                if (count >= MAX_REFUSALS_PER_ROUTER) {
+                  failedRouters.add(routerId);
+                  this.cooldowns.set(routerId, now.getTime() + ROUTER_COOLDOWN_MS);
+                }
               } else {
                 failedRouters.add(routerId);
                 // Une base saturée n'est pas une panne du routeur : retenté au passage suivant.

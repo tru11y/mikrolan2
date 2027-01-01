@@ -146,9 +146,12 @@ export class SessionsService {
 
     const vouchers = await this.prisma.voucher.findMany({
       where: {
-        routerId,
         code: { in: codes },
-        status: { in: [VoucherStatus.GENERATED, VoucherStatus.ACTIVE] },
+        OR: [
+          { routerId, status: { in: [VoucherStatus.GENERATED, VoucherStatus.ACTIVE] } },
+          // Roaming : échu ailleurs, encore connecté ici. Le code est unique par tenant.
+          { routerId: { not: routerId }, expiresAt: { lte: now } },
+        ],
       },
       select: {
         id: true,
@@ -170,6 +173,11 @@ export class SessionsService {
     for (const voucher of vouchers) {
       const row = active.find((r) => r.user === voucher.code);
       if (!row) continue;
+      // `mikrotikId` nul : aucun utilisateur n'est retiré sur un routeur de roaming.
+      if (voucher.routerId !== routerId && voucher.expiresAt && voucher.expiresAt <= now) {
+        expired.push({ code: voucher.code, mikrotikId: null });
+        continue;
+      }
       if (voucher.expiresAt && voucher.expiresAt <= now) {
         expired.push({
           code: voucher.code,
