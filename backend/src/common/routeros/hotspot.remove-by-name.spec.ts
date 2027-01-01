@@ -21,6 +21,21 @@ describe('removeHotspotUserByName', () => {
     expect(c.command).toHaveBeenCalledTimes(1);
   });
 
+  it('nom non ASCII introuvable par nom : retiré via son .id s’il porte toujours ce nom', async () => {
+    const command = jest.fn(async (words: string[]) =>
+      words[2] === '?.id=*7' ? [{ '.id': '*7', name: 'caf\ufffd' }] : [],
+    );
+    await removeHotspotUserByName({ command } as never, 'caf\ufffd', '*7');
+    expect(command).toHaveBeenLastCalledWith(['/ip/hotspot/user/remove', '=.id=*7']);
+  });
+
+  it('nom non ASCII, .id réattribué à un autre : aucune suppression', async () => {
+    const c = client([]);
+    c.command.mockResolvedValueOnce([]).mockResolvedValueOnce([{ '.id': '*7', name: 'AUTRE' }]);
+    await removeHotspotUserByName(c as never, 'caf\ufffd', '*7');
+    expect(c.command).toHaveBeenCalledTimes(2);
+  });
+
   it('disparu entre la lecture et le retrait : ignoré', async () => {
     const c = client([{ '.id': '*2', name: 'ABC' }], async () => { throw new Error('no such item'); });
     await expect(removeHotspotUserByName(c as never, 'ABC')).resolves.toBeUndefined();

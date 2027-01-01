@@ -110,7 +110,7 @@ export class VoucherExpiryCron {
       if (!expiresAt || expiresAt.getTime() > now.getTime()) continue;
       if (v.router.mode === ManagementMode.REMOTE && v.mikrotikId) {
         try {
-          await this.removeFromRouter(v.tenantId, v.routerId, v.code);
+          await this.removeFromRouter(v.tenantId, v.routerId, v.code, v.mikrotikId);
         } catch (err) {
           failedRouters.add(v.routerId);
           this.cooldowns.set(v.routerId, now.getTime() + ROUTER_COOLDOWN_MS);
@@ -153,12 +153,12 @@ export class VoucherExpiryCron {
     return enforced;
   }
 
-  private removeFromRouter(tenantId: string, routerId: string, code: string): Promise<void> {
+  private removeFromRouter(tenantId: string, routerId: string, code: string, knownId: string): Promise<void> {
     return tenantStore.run({}, async () => {
       setTenantContext({ tenantId, userId: 'system-voucher-expiry', role: UserRole.OWNER });
       await this.remote.run(routerId, async (client) => {
         // Utilisateur d'abord : aucune reconnexion ne passe entre les deux retraits.
-        await removeHotspotUserByName(client, code);
+        await removeHotspotUserByName(client, code, knownId);
         await removeHotspotActiveByUser(client, code);
       });
     });

@@ -789,9 +789,21 @@ async function ignoreMissing(removal: Promise<unknown>): Promise<void> {
 /**
  * Supprime l'utilisateur hotspot d'un ticket en le retrouvant par son nom. Un `.id`
  * mémorisé peut avoir été réattribué par RouterOS à l'utilisateur d'un autre client.
+ *
+ * Un nom non ASCII saisi dans WinBox peut ne pas être retrouvé par `?name=` (octets
+ * différents) : on relit alors `knownId`, retiré seulement s'il porte toujours ce nom.
  */
-export async function removeHotspotUserByName(c: RouterOsApiClient, userName: string): Promise<void> {
-  const rows = await c.command(['/ip/hotspot/user/print', '=.proplist=.id,name', `?name=${userName}`]);
+export async function removeHotspotUserByName(
+  c: RouterOsApiClient,
+  userName: string,
+  knownId?: string,
+): Promise<void> {
+  const find = (query: string) =>
+    c.command(['/ip/hotspot/user/print', '=.proplist=.id,name', query]);
+  let rows = await find(`?name=${userName}`);
+  if (rows.length === 0 && knownId && /[^\x20-\x7e]/.test(userName)) {
+    rows = await find(`?.id=${knownId}`);
+  }
   for (const row of rows) {
     const id = row['.id'];
     if (id && row.name === userName) await ignoreMissing(removeHotspotUser(c, id));
