@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { mkdtemp, readdir, rm, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AppConfig } from '../../config/configuration';
@@ -38,25 +38,22 @@ describe('RgpdExportWritableCron', () => {
   });
 
   it('répertoire vide mais inscriptible : aucune alerte, aucun fichier laissé', async () => {
-    expect(await build().check(Date.now())).toEqual({ alerted: false });
+    expect(await build().check()).toEqual({ alerted: false });
     expect(await readdir(dir)).toEqual([]);
     expect(sendAlert).not.toHaveBeenCalled();
   });
 
-  it('crée le répertoire absent sans alerter', async () => {
-    process.env.TENANT_EXPORT_DIR = join(dir, 'a', 'b');
-    expect(await build().check(Date.now())).toEqual({ alerted: false });
+  it('répertoire absent : alerte sans le recréer', async () => {
+    process.env.TENANT_EXPORT_DIR = join(dir, 'absent');
+
+    expect(await build().check()).toEqual({ alerted: true });
+    expect(await readdir(dir)).toEqual([]);
   });
 
-  it('écriture impossible : alerte une seule fois dans la fenêtre de 6 h', async () => {
+  it('écriture impossible : alerte', async () => {
     await block();
-    const cron = build();
-    const t0 = Date.now();
 
-    expect(await cron.check(t0)).toEqual({ alerted: true });
-    expect(await cron.check(t0 + 60 * 60 * 1000)).toEqual({ alerted: false });
-    expect(await cron.check(t0 + 7 * 60 * 60 * 1000)).toEqual({ alerted: true });
-    expect(sendAlert).toHaveBeenCalledTimes(2);
+    expect(await build().check()).toEqual({ alerted: true });
     expect(sendAlert).toHaveBeenCalledWith(
       'ops@example.com',
       "Répertoire d'exports RGPD non inscriptible",
@@ -64,17 +61,13 @@ describe('RgpdExportWritableCron', () => {
     );
   });
 
-  it('le rétablissement réarme le verrou', async () => {
-    const blocked = await block();
-    const cron = build();
-    const t0 = Date.now();
-    await cron.check(t0);
+  it('vérifie dès le démarrage, sans le bloquer', async () => {
+    await block();
+    const sent = new Promise<void>((done) => {
+      sendAlert.mockImplementation(async () => done());
+    });
 
-    await unlink(blocked);
-    await cron.check(t0 + 1000);
-    await rm(blocked, { recursive: true });
-    await writeFile(blocked, '');
-
-    expect(await cron.check(t0 + 2000)).toEqual({ alerted: true });
+    expect(build().onApplicationBootstrap()).toBeUndefined();
+    await sent;
   });
 });
