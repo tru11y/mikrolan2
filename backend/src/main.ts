@@ -14,6 +14,7 @@ import { Readable } from 'node:stream';
 import { registerRadiusStrictParsing } from './modules/radius/radius-json.util';
 import { AppModule } from './app.module';
 import { ContextLogger } from './common/observability/context-logger';
+import { registerRequestTiming } from './common/observability/request-timing';
 import type { AppConfig } from './config/configuration';
 
 // Endpoint public lu avant vérification HMAC : plafonner pour éviter un DoS mémoire.
@@ -44,6 +45,11 @@ async function bootstrap(): Promise<void> {
   // de conserver le corps brut (indispensable car la signature couvre les
   // octets exacts envoyés par SasPay, pas une re-sérialisation).
   const fastify = app.getHttpAdapter().getInstance();
+  const timingLogger = new Logger('RequestTiming');
+  registerRequestTiming(
+    fastify as unknown as Parameters<typeof registerRequestTiming>[0],
+    (message) => timingLogger.log(message),
+  );
   registerRadiusStrictParsing(
     fastify as unknown as Parameters<typeof registerRadiusStrictParsing>[0],
     (raw) => Readable.from([Buffer.from(raw, 'utf8')]),
