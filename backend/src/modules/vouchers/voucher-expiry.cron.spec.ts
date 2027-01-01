@@ -38,7 +38,7 @@ function setup(rows: unknown[], runImpl?: () => Promise<void>) {
 }
 
 const row = (over: Record<string, unknown>) => ({
-  id: 'v1', tenantId: 't1', routerId: 'r1', mikrotikId: '*1', usedAt: ago(100),
+  id: 'v1', code: 'ABC', tenantId: 't1', routerId: 'r1', mikrotikId: '*1', usedAt: ago(100),
   plan: { durationMinutes: 60 }, router: { mode: ManagementMode.REMOTE }, sessions: [roamingOn('r1')],
   ...over,
 });
@@ -51,6 +51,23 @@ describe('VoucherExpiryCron', () => {
     expect(prisma.voucher.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { expiresAt: ago(40) } }),
     );
+  });
+
+  it('supprime par nom : un .id réattribué à un autre client reste intact', async () => {
+    // Le `.id` *1 mémorisé pour ABC désigne maintenant l'utilisateur d'un autre client.
+    const replies: Record<string, Array<Record<string, string>>> = {
+      '/ip/hotspot/user/print': [{ '.id': '*7', name: 'ABC' }],
+      '/ip/hotspot/active/print': [{ '.id': '*9', user: 'ABC' }],
+    };
+    const command = jest.fn(async (words: string[]) => replies[words[0]!] ?? []);
+    const { cron, remote } = setup([row({})]);
+    remote.run.mockImplementation((async (_id: string, fn: (c: unknown) => Promise<void>) => fn({ command })) as never);
+    expect(await cron.run(now)).toBe(1);
+    const removals = command.mock.calls.map(([w]) => w).filter((w) => w[0]!.endsWith('/remove'));
+    expect(removals).toEqual([
+      ['/ip/hotspot/user/remove', '=.id=*7'],
+      ['/ip/hotspot/active/remove', '=.id=*9'],
+    ]);
   });
 
   it('skips vouchers still within duration', async () => {

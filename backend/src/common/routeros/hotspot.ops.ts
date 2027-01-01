@@ -789,9 +789,21 @@ async function ignoreMissing(removal: Promise<unknown>): Promise<void> {
 /**
  * Supprime l'utilisateur hotspot d'un ticket en le retrouvant par son nom. Un `.id`
  * mémorisé peut avoir été réattribué par RouterOS à l'utilisateur d'un autre client.
+ *
+ * Un nom non ASCII saisi dans WinBox peut ne pas être retrouvé par `?name=` (octets
+ * différents) : on relit alors `knownId`, retiré seulement s'il porte toujours ce nom.
  */
-export async function removeHotspotUserByName(c: RouterOsApiClient, userName: string): Promise<void> {
-  const rows = await c.command(['/ip/hotspot/user/print', '=.proplist=.id,name', `?name=${userName}`]);
+export async function removeHotspotUserByName(
+  c: RouterOsApiClient,
+  userName: string,
+  knownId?: string,
+): Promise<void> {
+  const find = (query: string) =>
+    c.command(['/ip/hotspot/user/print', '=.proplist=.id,name', query]);
+  let rows = await find(`?name=${userName}`);
+  if (rows.length === 0 && knownId && /[^\x20-\x7e]/.test(userName)) {
+    rows = await find(`?.id=${knownId}`);
+  }
   for (const row of rows) {
     const id = row['.id'];
     if (id && row.name === userName) await ignoreMissing(removeHotspotUser(c, id));
@@ -810,14 +822,14 @@ async function removeHotspotCookiesByUser(c: RouterOsApiClient, userName: string
  * Coupe définitivement un ticket sur un routeur. L'utilisateur part en premier pour
  * qu'aucune reconnexion ne passe entre les retraits. `mikrotikId` est nul quand le
  * routeur ne porte pas l'utilisateur (RADIUS, roaming) : seules les sessions sautent.
- * Sa valeur ne sert jamais à supprimer : l'utilisateur est retrouvé par son nom.
+ * Sa valeur ne sert que de repli pour un nom non ASCII (voir `removeHotspotUserByName`).
  */
 export async function cutHotspotUser(
   c: RouterOsApiClient,
   userName: string,
   mikrotikId: string | null,
 ): Promise<void> {
-  if (mikrotikId) await removeHotspotUserByName(c, userName);
+  if (mikrotikId) await removeHotspotUserByName(c, userName, mikrotikId);
   await removeHotspotActiveByUser(c, userName);
   // L'utilisateur n'existe plus : un cookie restant ne doit pas bloquer la coupure.
   await removeHotspotCookiesByUser(c, userName).catch(() => undefined);
