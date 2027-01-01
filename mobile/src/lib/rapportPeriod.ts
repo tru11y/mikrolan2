@@ -38,6 +38,24 @@ export function toApiBounds(range: DayRange): { from: string; to: string } {
   };
 }
 
+export type PeriodKey = 'today' | 'yesterday' | 'last7days' | 'last30days' | 'custom';
+
+/** Jours couverts par la période choisie, à partir du jour courant. */
+export function periodRange(key: PeriodKey, custom: DayRange | null, today: Date): DayRange {
+  switch (key) {
+    case 'yesterday':
+      return { from: addDays(today, -1), to: addDays(today, -1) };
+    case 'last7days':
+      return { from: addDays(today, -6), to: today };
+    case 'last30days':
+      return { from: addDays(today, -29), to: today };
+    case 'custom':
+      return custom ?? { from: today, to: today };
+    default:
+      return { from: today, to: today };
+  }
+}
+
 export function thisMonth(today: Date): DayRange {
   return { from: new Date(today.getFullYear(), today.getMonth(), 1), to: startOfDay(today) };
 }

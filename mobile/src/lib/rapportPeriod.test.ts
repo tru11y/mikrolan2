@@ -7,6 +7,7 @@ import {
   lastMonth,
   monthGrid,
   orderedRange,
+  periodRange,
   rangeDays,
   thisMonth,
   toApiBounds,
@@ -92,4 +93,13 @@ test('axisTickIndexes : toutes les 6 h, sinon début, milieu, fin', async () => 
   assert.deepEqual(axisTickIndexes(7, false), [0, 3, 6]);
   assert.deepEqual(axisTickIndexes(2, false), [0, 1]);
   assert.deepEqual(axisTickIndexes(0, false), []);
+});
+
+test('periodRange : suit le jour courant, la plage choisie reste fixe', () => {
+  const today = new Date(2026, 11, 31);
+  assert.equal(fmtRange(periodRange('today', null, today)), '31/12/2026');
+  assert.equal(fmtRange(periodRange('yesterday', null, today)), '30/12/2026');
+  assert.equal(fmtRange(periodRange('last7days', null, today)), '25/12/2026 – 31/12/2026');
+  const custom = { from: new Date(2026, 2, 1), to: new Date(2026, 2, 3) };
+  assert.equal(periodRange('custom', custom, today), custom);
 });
