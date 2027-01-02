@@ -1,9 +1,10 @@
+import { zonedFormatter } from '../../../common/format/zoned-formatter';
 import type { ActivationLine } from '../../revenue/revenue.service';
 import type { DailySeriesPoint } from './forecast.types';
 
 /** Clé de jour local YYYY-MM-DD dans le fuseau du tenant (jamais UTC brut). */
 export function localDateKey(instant: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
+  const parts = zonedFormatter('en-CA', {
     timeZone,
     year: 'numeric',
     month: '2-digit',
@@ -28,7 +29,7 @@ const WEEKDAY_INDEX: Record<string, number> = {
 function dayOfWeekOfKey(dateKey: string, timeZone: string): number {
   // Midi local pour éviter tout basculement de jour lié au DST à minuit.
   const probe = new Date(`${dateKey}T12:00:00.000Z`);
-  const weekdayShort = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(probe);
+  const weekdayShort = zonedFormatter('en-US', { timeZone, weekday: 'short' }).format(probe);
   return WEEKDAY_INDEX[weekdayShort] ?? 0;
 }
 

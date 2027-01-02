@@ -1,4 +1,7 @@
+import { HttpStatus } from '@nestjs/common';
 import { ManagementMode } from '@prisma/client';
+import { BusinessException } from '../../common/exceptions/business.exception';
+import { ErrorCode } from '../../common/error-codes';
 import { VoucherExpiryCron } from './voucher-expiry.cron';
 
 const now = new Date('2026-08-15T12:00:00Z');
@@ -9,6 +12,18 @@ const durationsOf = (rows: unknown[]) => {
   const set = new Set((rows as Array<{ plan: { durationMinutes: number } }>).map((r) => r.plan.durationMinutes));
   return [...set].map((durationMinutes) => ({ durationMinutes }));
 };
+
+const remoteRouter = { mode: ManagementMode.REMOTE, deletedAt: null, credEncrypted: 'x', health: 'HEALTHY' };
+const roamingOn = (routerId: string, router: Record<string, unknown> = remoteRouter) => ({
+  routerId, status: 'ACTIVE', router,
+});
+
+beforeEach(() => {
+  process.env.VOUCHER_EXPIRY_CUT_MODE = 'on';
+});
+afterEach(() => {
+  delete process.env.VOUCHER_EXPIRY_CUT_MODE;
+});
 
 function setup(rows: unknown[], runImpl?: () => Promise<void>) {
   const prisma = {
@@ -24,7 +39,7 @@ function setup(rows: unknown[], runImpl?: () => Promise<void>) {
 
 const row = (over: Record<string, unknown>) => ({
   id: 'v1', code: 'ABC', tenantId: 't1', routerId: 'r1', mikrotikId: '*1', usedAt: ago(100),
-  plan: { durationMinutes: 60 }, router: { mode: ManagementMode.REMOTE }, sessions: [{ mikrotikId: '*A', routerId: 'r1', status: 'ACTIVE' }],
+  plan: { durationMinutes: 60 }, router: { mode: ManagementMode.REMOTE }, sessions: [roamingOn('r1')],
   ...over,
 });
 
@@ -113,6 +128,95 @@ describe('VoucherExpiryCron', () => {
       { mode: ManagementMode.LOCAL },
       { mode: ManagementMode.REMOTE, credEncrypted: { not: null }, health: { not: 'OFFLINE' } },
     ]);
+  });
+
+  it('coupe aussi le routeur où le ticket est connecté en roaming', async () => {
+    const sessions = [roamingOn('r2')];
+    const { cron, remote } = setup([row({ code: 'ABC', sessions })]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run.mock.calls.map((c: unknown[]) => c[0])).toEqual(['r1', 'r2']);
+  });
+
+  it('roaming non pilotable : ignoré, l’échéance est actée sur le routeur d’origine', async () => {
+    const sessions = [roamingOn('r2', { ...remoteRouter, credEncrypted: null }), roamingOn('r3', { ...remoteRouter, health: 'OFFLINE' })];
+    const { cron, remote } = setup([row({ sessions })]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run.mock.calls.map((c: unknown[]) => c[0])).toEqual(['r1']);
+  });
+
+  it('ticket sans utilisateur ni session sur son routeur : acté sans appel routeur', async () => {
+    const { cron, remote } = setup([row({ mikrotikId: null, sessions: [] })]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run).not.toHaveBeenCalled();
+  });
+
+  it('roaming en panne : le ticket attend la fin de la pause au lieu de revenir chaque minute', async () => {
+    const { cron, remote, prisma } = setup([row({ sessions: [roamingOn('r2')] })]);
+    remote.run.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('timeout'));
+    await cron.run(now);
+    await cron.run(new Date(now.getTime() + 60_000));
+    expect(prisma.voucher.findMany.mock.calls[1][0].where.id.notIn).toEqual(['v1']);
+  });
+
+  it('un routeur en panne n’empêche pas la coupure des autres, sans acter l’échéance', async () => {
+    const sessions = [roamingOn('r2')];
+    const { cron, remote, prisma } = setup([row({ sessions })]);
+    remote.run.mockRejectedValueOnce(new Error('timeout'));
+    expect(await cron.run(now)).toBe(0);
+    expect(remote.run).toHaveBeenCalledTimes(2);
+    expect(prisma.voucher.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('erreur Prisma : pas de cooldown, retenté au passage suivant', async () => {
+    const error = Object.assign(new Error('pool timeout'), { name: 'PrismaClientKnownRequestError' });
+    const { cron, remote } = setup([row({})], async () => { throw error; });
+    await cron.run(now);
+    await cron.run(new Date(now.getTime() + 60_000));
+    expect(remote.run).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['supprimé', { mode: ManagementMode.REMOTE, deletedAt: now }],
+    ['local', { mode: ManagementMode.LOCAL, deletedAt: null }],
+  ])('routeur de roaming %s : ignoré, l’échéance est actée', async (_label, router) => {
+    const { cron, remote } = setup([row({ sessions: [roamingOn('r2', router)] })]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run.mock.calls.map((c: unknown[]) => c[0])).toEqual(['r1']);
+  });
+
+  it('commande refusée pour un ticket : les autres tickets du routeur passent', async () => {
+    const { cron, prisma, remote } = setup([row({ id: 'a' }), row({ id: 'b' })]);
+    remote.run.mockRejectedValueOnce(
+      new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.ROUTER_COMMAND_REFUSED, 'refus'),
+    );
+    expect(await cron.run(now)).toBe(1);
+    await cron.run(new Date(now.getTime() + 60_000));
+    expect(prisma.voucher.findMany.mock.calls[1][0].where.id).toEqual({ notIn: ['a'] });
+    expect(prisma.voucher.findMany.mock.calls[1][0].where.routerId).toEqual({ notIn: [] });
+  });
+
+  it('ticket en erreur inattendue : le suivant est quand même traité', async () => {
+    const broken = row({ id: 'a', sessions: null });
+    const { cron } = setup([broken, row({ id: 'b' })]);
+    expect(await cron.run(now)).toBe(1);
+  });
+
+  it('interrupteur absent : la coupure est active', async () => {
+    delete process.env.VOUCHER_EXPIRY_CUT_MODE;
+    const { cron, remote } = setup([row({})]);
+    expect(await cron.run(now)).toBe(1);
+    expect(remote.run).toHaveBeenCalled();
+  });
+
+  it.each(['dry', 'ON', 'off'])('interrupteur %s : ni routeur ni écriture', async (value) => {
+    process.env.VOUCHER_EXPIRY_CUT_MODE = value;
+    const { cron, remote, prisma, eventLog } = setup([row({})]);
+    expect(await cron.run(now)).toBe(0);
+    expect(await cron.enforceExpiry()).toBe(0);
+    expect(remote.run).not.toHaveBeenCalled();
+    expect(prisma.voucher.updateMany).not.toHaveBeenCalled();
+    expect(prisma.session.updateMany).not.toHaveBeenCalled();
+    expect(eventLog.success).not.toHaveBeenCalled();
   });
 
   describe('starvation : les expirés ne restent pas derrière des tickets non expirés', () => {
