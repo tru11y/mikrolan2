@@ -821,16 +821,16 @@ async function removeHotspotCookiesByUser(c: RouterOsApiClient, userName: string
 
 /**
  * Coupe définitivement un ticket sur un routeur. L'utilisateur part en premier pour
- * qu'aucune reconnexion ne passe entre les retraits. `mikrotikId` est nul quand le
- * routeur ne porte pas l'utilisateur (RADIUS, roaming) : seules les sessions sautent.
- * Sa valeur ne sert que de repli pour un nom non ASCII (voir `removeHotspotUserByName`).
+ * qu'aucune reconnexion ne passe entre les retraits. Il est cherché par son nom même sans
+ * `mikrotikId` (confirmation d'envoi perdue) : le code est unique par tenant. `mikrotikId`
+ * ne sert que de repli pour un nom non ASCII (voir `removeHotspotUserByName`).
  */
 export async function cutHotspotUser(
   c: RouterOsApiClient,
   userName: string,
   mikrotikId: string | null,
 ): Promise<void> {
-  if (mikrotikId) await removeHotspotUserByName(c, userName, mikrotikId);
+  await removeHotspotUserByName(c, userName, mikrotikId ?? undefined);
   await removeHotspotActiveByUser(c, userName);
   // L'utilisateur n'existe plus : un cookie restant ne doit pas bloquer la coupure.
   await removeHotspotCookiesByUser(c, userName).catch((err: unknown) => {

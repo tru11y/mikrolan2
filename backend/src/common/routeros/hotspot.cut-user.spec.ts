@@ -57,6 +57,12 @@ describe('cutHotspotUser', () => {
     expect(calls.filter((c) => c === '/ip/hotspot/cookie/remove')).toHaveLength(2);
   });
 
+  it('sans `.id` mémorisé : l’utilisateur est quand même retiré par son nom', async () => {
+    const { client } = makeClient(rows);
+    await cutHotspotUser(client, 'ABC', null);
+    expect(client.command as jest.Mock).toHaveBeenCalledWith(['/ip/hotspot/user/remove', '=.id=*5']);
+  });
+
   it('session impossible à retirer : l’erreur remonte', async () => {
     const { client } = makeClient((words) => {
       if (words[0] === '/ip/hotspot/active/remove') throw new Error('timeout');
