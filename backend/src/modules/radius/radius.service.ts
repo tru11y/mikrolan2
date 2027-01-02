@@ -40,6 +40,7 @@ type LoadedVoucher = {
   mikrotikId: string | null;
   radiusDistributable: boolean;
   usedAt: Date | null;
+  expiresAt: Date | null;
   plan: {
     priceXof: number;
     durationMinutes: number;
@@ -119,6 +120,7 @@ export class RadiusService {
         mikrotikId: true,
         radiusDistributable: true,
         usedAt: true,
+        expiresAt: true,
         plan: {
           select: {
             priceXof: true,
@@ -267,7 +269,7 @@ export class RadiusService {
     }
 
     const now = new Date();
-    const expiresAt = computeExpiresAt(voucher.usedAt, voucher.plan.durationMinutes);
+    const expiresAt = computeExpiresAt(voucher.usedAt, voucher.plan.durationMinutes, voucher.expiresAt);
     if (expiresAt && expiresAt.getTime() <= now.getTime()) {
       await this.auditReject(nas, voucher.code, ErrorCode.RADIUS_VOUCHER_REJECTED, 'EXPIRED');
       return reject('Code expiré');

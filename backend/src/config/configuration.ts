@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EXPIRY_CUT_MODES } from '../common/routeros/expiry-cut-mode';
 
 const envSchema = z.object({
   NODE_ENV: z
@@ -43,6 +44,10 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
+
+  // ─── Coupure des tickets échus ──────────────────────────────
+  // off : rien. dry : journalise ce qui serait coupé. on (défaut) : coupe et acte l'échéance.
+  VOUCHER_EXPIRY_CUT_MODE: z.enum(EXPIRY_CUT_MODES).default('on').catch('dry'),
 
   // ─── WireGuard remote access (real on VPS, stubbed in dev) ──
   WG_ENABLED: z

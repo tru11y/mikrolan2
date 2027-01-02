@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { attrs, type ApiRow, type RouterOsApiClient } from './routeros-api.client';
 
 // Names mikrolan owns on the router — stable so setup/teardown stays idempotent.
@@ -808,6 +809,33 @@ export async function removeHotspotUserByName(
     const id = row['.id'];
     if (id && row.name === userName) await ignoreMissing(removeHotspotUser(c, id));
   }
+}
+
+async function removeHotspotCookiesByUser(c: RouterOsApiClient, userName: string): Promise<void> {
+  const rows = await c.command(['/ip/hotspot/cookie/print', '=.proplist=.id,user', `?user=${userName}`]);
+  for (const row of rows) {
+    const id = row['.id'];
+    if (id && row.user === userName) await ignoreMissing(c.command(['/ip/hotspot/cookie/remove', `=.id=${id}`]));
+  }
+}
+
+/**
+ * Coupe définitivement un ticket sur un routeur. L'utilisateur part en premier pour
+ * qu'aucune reconnexion ne passe entre les retraits. Il est cherché par son nom même sans
+ * `mikrotikId` (confirmation d'envoi perdue) : le code est unique par tenant. `mikrotikId`
+ * ne sert que de repli pour un nom non ASCII (voir `removeHotspotUserByName`).
+ */
+export async function cutHotspotUser(
+  c: RouterOsApiClient,
+  userName: string,
+  mikrotikId: string | null,
+): Promise<void> {
+  await removeHotspotUserByName(c, userName, mikrotikId ?? undefined);
+  await removeHotspotActiveByUser(c, userName);
+  // L'utilisateur n'existe plus : un cookie restant ne doit pas bloquer la coupure.
+  await removeHotspotCookiesByUser(c, userName).catch((err: unknown) => {
+    new Logger('cutHotspotUser').warn(`cookies restants: ${err instanceof Error ? err.message : String(err)}`);
+  });
 }
 
 // ─── Page de connexion (login.html) ─────────────────────────────────────────

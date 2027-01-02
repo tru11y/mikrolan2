@@ -223,3 +223,47 @@ describe('syncLanSessionsSchema — validation des compteurs d\'octets', () => {
     }
   });
 });
+
+describe('syncActivations — ticket échu encore connecté', () => {
+  const liveRow = { '.id': 'rt1', user: 'ABC123', address: '10.0.0.5', 'mac-address': 'AA:BB', 'bytes-in': '0', 'bytes-out': '0', uptime: '1m' };
+
+  afterEach(() => {
+    delete process.env['VOUCHER_EXPIRY_CUT_MODE'];
+    mockRemote.run.mockReset();
+  });
+
+  async function sync(expiresAt: Date | null, cutMode = 'on') {
+    process.env['VOUCHER_EXPIRY_CUT_MODE'] = cutMode;
+    mockPrisma.router.findMany.mockResolvedValue([{ id: 'router-1', tenantId: 'tenant-1' }]);
+    mockPrisma.voucher.findMany.mockResolvedValue([
+      { ...GENERATED_VOUCHER, status: VoucherStatus.ACTIVE, routerId: 'router-1', mikrotikId: '*9', expiresAt, sessions: [{ id: 's1' }] },
+    ]);
+    const command = jest.fn(async (words: string[]) => {
+      if (words[0] === '/ip/hotspot/user/print') return [{ '.id': '*9', name: 'ABC123' }];
+      return words[0] === '/ip/hotspot/active/print' ? [liveRow] : [];
+    });
+    mockRemote.run.mockImplementation((_id: string, fn: (c: unknown) => unknown) => fn({ command }));
+    process.env['SYNC_SCHEDULER'] = 'legacy';
+    try {
+      await buildService().syncActivations();
+    } finally {
+      delete process.env['SYNC_SCHEDULER'];
+    }
+    return command.mock.calls.map((c) => c[0][0]);
+  }
+
+  it('retire l’utilisateur et la session du routeur', async () => {
+    const calls = await sync(new Date(Date.now() - 1000));
+    expect(calls).toEqual(expect.arrayContaining(['/ip/hotspot/user/remove', '/ip/hotspot/active/remove']));
+  });
+
+  it.each(['dry', 'off'])('interrupteur %s : le ticket échu n’est pas coupé', async (cutMode) => {
+    const calls = await sync(new Date(Date.now() - 1000), cutMode);
+    expect(calls.filter((c) => c!.endsWith('/remove'))).toEqual([]);
+  });
+
+  it('ne touche pas un ticket non échu', async () => {
+    const calls = await sync(null);
+    expect(calls.filter((c) => c!.endsWith('/remove'))).toEqual([]);
+  });
+});
