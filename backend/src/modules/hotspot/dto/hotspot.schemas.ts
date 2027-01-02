@@ -107,17 +107,28 @@ const dnsHostname = z
 
 const loginPageTitle = z.string().trim().min(1).max(40);
 
+/** Réglages facultatifs : absents, la page se paramètre d'après le routeur. */
+const flag = z.union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')]);
+const loginPageOptions = {
+  title: loginPageTitle.optional(),
+  message: z.string().trim().min(1).max(60).optional(),
+  phone: z.string().trim().regex(/^\+?[0-9 ]{6,20}$/).optional(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
+  showPlans: flag.optional(),
+  showAccount: flag.optional(),
+};
+
 export const deployLoginPageSchema = z
   .object({
     server: z.string().trim().min(1).max(64).default('hotspot1'),
     template: z.enum(LOGIN_PAGE_TEMPLATES),
-    title: loginPageTitle.optional(),
+    ...loginPageOptions,
   })
   .strict();
 export type DeployLoginPageDto = z.infer<typeof deployLoginPageSchema>;
 
 export const previewLoginPageQuerySchema = z
-  .object({ template: z.enum(LOGIN_PAGE_TEMPLATES), title: loginPageTitle.optional() })
+  .object({ template: z.enum(LOGIN_PAGE_TEMPLATES), ...loginPageOptions })
   .strict();
 export type PreviewLoginPageQueryDto = z.infer<typeof previewLoginPageQuerySchema>;
 

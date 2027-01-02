@@ -6,6 +6,7 @@ import {
   renderLoginPagePreview,
   type LoginPageTemplateId,
 } from './login-page.templates';
+import { PREMIUM_TEMPLATES } from './login-page.premium';
 
 const PAY_URL = 'https://pay.mikrolan.net/p/' + 'p'.repeat(32);
 
@@ -27,8 +28,8 @@ function embeddedMd5(): (input: string) => string {
 }
 
 describe('renderLoginPage', () => {
-  it('propose cinq modèles', () => {
-    expect(LOGIN_PAGE_TEMPLATES).toHaveLength(5);
+  it('propose trois modèles premium et cinq simples', () => {
+    expect(LOGIN_PAGE_TEMPLATES).toHaveLength(8);
   });
 
   it.each(LOGIN_PAGE_TEMPLATES)('%s : garde le formulaire de connexion RouterOS', (template) => {
@@ -132,6 +133,56 @@ describe('renderLoginPagePreview', () => {
     expect(page).not.toContain('$(');
     expect(page).not.toMatch(/<link\b|<script[^>]+src=/);
     expect(page).toContain('var CHAP=null;');
-    expect(page).toContain('Payer ici');
+    expect(page).toMatch(/Payer (ici|en ligne)/);
+  });
+});
+
+describe('modèles premium', () => {
+  const offers = Array.from({ length: 8 }, (_, i) => ({
+    id: `d1a7b2c4-5e6f-4a8b-9c0d-1e2f3a4b5c6${i}`,
+    name: `Forfait \u00e9t\u00e9 $(mac) <${i}>`,
+    priceXof: 100 * (i + 1),
+  }));
+
+  it.each(PREMIUM_TEMPLATES)('%s : onglet compte, forfaits et liens présélectionnés', (template) => {
+    const page =
+      renderLoginPage({ template, hotspotName: 'Chez Tantie', payUrl: PAY_URL, offers }).find(
+        (f) => f.name === 'login.html',
+      )?.content ?? '';
+    expect(page).toContain('Mon compte');
+    expect(page).toContain(`href="${PAY_URL}?plan=${offers[0].id}"`);
+    expect(page).toContain(`href="${PAY_URL}">Payer en ligne</a>`);
+    expect(page).not.toContain('<0>');
+    expect(page.match(/\$\(mac\)/g)).toBeNull();
+    expect(Buffer.byteLength(page, 'utf8')).toBeLessThan(LOGIN_PAGE_FILE_MAX_BYTES);
+  });
+
+  it.each(PREMIUM_TEMPLATES)('%s : applique les réglages de l\'opérateur', (template) => {
+    const files = renderLoginPage({
+      template,
+      hotspotName: 'Chez Tantie',
+      payUrl: PAY_URL,
+      offers,
+      message: 'Akou\u00e9do $(mac)',
+      phone: '05 04 62 77 40',
+      color: '#ffee00',
+      showPlans: false,
+      showAccount: false,
+    });
+    const page = files.find((f) => f.name === 'login.html')?.content ?? '';
+    const css = files.find((f) => f.name.endsWith('.css'))?.content ?? '';
+    expect(page).toContain('Akou&#233;do (mac)');
+    expect(page).toContain('05 04 62 77 40');
+    expect(page).not.toContain('?plan=');
+    expect(page).not.toContain('Mon compte');
+    expect(page).toContain('name="password"');
+    expect(css).toContain('--a:#ffee00;--oa:#111');
+    expect(Buffer.byteLength(css, 'utf8')).toBeLessThan(LOGIN_PAGE_FILE_MAX_BYTES);
+  });
+
+  it.each(PREMIUM_TEMPLATES)('%s : sans portail, ni forfaits ni paiement', (template) => {
+    const page = renderLoginPagePreview({ template, hotspotName: 'x', payUrl: null, offers });
+    expect(page).not.toContain('Payer en ligne');
+    expect(page).not.toContain('?plan=');
   });
 });

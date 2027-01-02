@@ -1,4 +1,14 @@
 import { createHash } from 'node:crypto';
+import {
+  PREMIUM_BASE_CSS,
+  PREMIUM_SKINS,
+  PREMIUM_TABS_JS,
+  PREMIUM_TEMPLATES,
+  accentCss,
+  isPremium,
+  premiumBody,
+  type PremiumOffer,
+} from './login-page.premium';
 
 /**
  * Pages de connexion du hotspot, servies par le routeur lui-même à un client
@@ -9,13 +19,22 @@ import { createHash } from 'node:crypto';
  * le serveur compare le contenu reçu octet pour octet (voir hotspot.ops.ts).
  *
  * Les `$(...)` sont des variables RouterOS, remplacées par le routeur à chaque
- * affichage. Les cinq modèles partagent la même structure et le même
- * comportement ; seul l'habillage change, pour qu'un opérateur puisse en
+ * affichage. Les modèles simples partagent la même structure ; les
+ * premium (login-page.premium.ts) ajoutent onglets et forfaits. La connexion
+ * se comporte partout pareil, pour qu'un opérateur puisse en
  * changer sans que ses clients aient à réapprendre la page.
  */
 
-export const LOGIN_PAGE_TEMPLATES = ['classique', 'nuit', 'soleil', 'lagune', 'wax'] as const;
+const SIMPLE_TEMPLATES = ['classique', 'nuit', 'soleil', 'lagune', 'wax'] as const;
+type SimpleTemplateId = (typeof SIMPLE_TEMPLATES)[number];
+export const LOGIN_PAGE_TEMPLATES = [...PREMIUM_TEMPLATES, ...SIMPLE_TEMPLATES] as const;
 export type LoginPageTemplateId = (typeof LOGIN_PAGE_TEMPLATES)[number];
+
+export interface LoginPageOffer {
+  id: string;
+  name: string;
+  priceXof: number;
+}
 
 export interface LoginPageOptions {
   template: LoginPageTemplateId;
@@ -23,6 +42,14 @@ export interface LoginPageOptions {
   hotspotName: string;
   /** Lien du portail de vente ; `null` = pas de bouton « Payer ici ». */
   payUrl: string | null;
+  /** Forfaits en vente, affichés par les modèles premium. */
+  offers?: LoginPageOffer[];
+  /** Réglages des modèles premium ; absents = automatique. */
+  message?: string;
+  phone?: string;
+  color?: string;
+  showPlans?: boolean;
+  showAccount?: boolean;
 }
 
 interface Skin {
@@ -34,7 +61,7 @@ interface Skin {
   extraCss?: string;
 }
 
-const SKINS: Record<LoginPageTemplateId, Skin> = {
+const SKINS: Record<SimpleTemplateId, Skin> = {
   classique: {
     label: 'Classique',
     themeColor: '#f3f5f9',
@@ -164,8 +191,9 @@ return out}`;
  * les variables RouterOS ne sont remplacées que dans le HTML.
  */
 const PAGE_JS = `var f=document.forms.login,m=document.getElementById('mode'),pw=document.getElementById('pw'),lu=document.getElementById('lu'),withPw=false;
-m.onclick=function(){withPw=!withPw;pw.hidden=!withPw;lu.textContent=withPw?'Identifiant':'Code du ticket';m.textContent=withPw?"J'ai un code de ticket":"J'ai un identifiant et un mot de passe"};
-f.onsubmit=function(){var u=f.username.value.replace(/^\\s+|\\s+$/g,''),p=withPw?f.password.value:u;f.username.value=u;
+m.onclick=function(){withPw=!withPw;pw.hidden=!withPw;lu.textContent=withPw?'Identifiant':'Code du ticket';m.textContent=withPw?"J'ai un code de ticket":"J'ai un identifiant et un mot de passe"};`;
+
+const SUBMIT_JS = `f.onsubmit=function(){var u=f.username.value.replace(/^\\s+|\\s+$/g,''),p=withPw?f.password.value:u;f.username.value=u;
 if(CHAP)p=md5(CHAP[0]+p+CHAP[1]);
 f.password.value=p;return true};`;
 
@@ -174,6 +202,9 @@ const CHAP_FROM_ROUTER = "$(if chap-id)['$(chap-id)','$(chap-challenge)']$(else)
 
 /** Au-delà, un routeur RouterOS 6 ne rend plus le contenu d'un fichier par son API. */
 export const LOGIN_PAGE_FILE_MAX_BYTES = 3800;
+const MAX_OFFERS = 6;
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+const OFFER_NAME_MAX = 16;
 
 export interface LoginPageFile {
   name: string;
@@ -218,41 +249,25 @@ function hashedName(content: string, extension: 'css' | 'js'): string {
 }
 
 export function loginPageLabel(template: LoginPageTemplateId): string {
-  return SKINS[template].label;
+  return isPremium(template) ? PREMIUM_SKINS[template].label : SKINS[template].label;
 }
 
-function build(options: LoginPageOptions, target: 'router' | 'preview'): LoginPageFile[] {
-  const skin = SKINS[options.template];
-  const vars = Object.entries(skin.vars)
-    .map(([name, value]) => `--${name}:${value}`)
-    .join(';');
-  const css = `:root{${vars}}\n${BASE_CSS}\n${skin.extraCss ?? ''}\n`;
-  const js = `${MD5_JS}\n${PAGE_JS}\n`;
-  const cssName = hashedName(css, 'css');
-  const jsName = hashedName(js, 'js');
-  const inline = target === 'preview';
+/** Liens d'achat et libellés échappés ; le forfait choisi est présélectionné sur le portail. */
+function premiumOffers(offers: LoginPageOffer[], payUrl: string): PremiumOffer[] {
+  return offers.slice(0, MAX_OFFERS).map((offer) => ({
+    href: `${payUrl}?plan=${encodeURIComponent(offer.id)}`,
+    name: operatorText(offer.name.slice(0, OFFER_NAME_MAX)),
+    price: String(offer.priceXof),
+  }));
+}
 
-  const name = operatorText(options.hotspotName) || 'WiFi';
-  const payUrl = safePayUrl(options.payUrl);
+/** Habillage simple : un formulaire, un bouton de paiement. */
+function simpleBody(name: string, payUrl: string | null): string {
   const payCard = payUrl
     ? `<div class="card"><p>Pas encore de ticket ? Achetez-le par Mobile Money, vous le recevez tout de suite.</p>
 <a class="btn pay" href="${payUrl}">Payer ici</a></div>`
     : '';
-
-  const html = `<!doctype html>
-<html lang="fr">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="pragma" content="no-cache">
-<meta http-equiv="expires" content="-1">
-<meta name="theme-color" content="${skin.themeColor}">
-<title>${name}</title>
-${inline ? `<style>${css}</style>` : `<link rel="stylesheet" href="${cssName}">`}
-</head>
-<body>
-<main>
-<h1>${name}</h1>
+  return `<h1>${name}</h1>
 <div class="card">
 $(if error)<div class="err" role="alert">$(error)</div>$(endif)
 <form name="login" action="$(link-login-only)" method="post">
@@ -269,13 +284,80 @@ $(if error)<div class="err" role="alert">$(error)</div>$(endif)
 </form>
 </div>
 ${payCard}
-$(if trial == 'yes')<div class="card"><a class="btn" href="$(link-login-only)?dst=$(link-orig-esc)&amp;username=T-$(mac-esc)">Essai gratuit</a></div>$(endif)
+$(if trial == 'yes')<div class="card"><a class="btn" href="$(link-login-only)?dst=$(link-orig-esc)&amp;username=T-$(mac-esc)">Essai gratuit</a></div>$(endif)`;
+}
+
+function skinAssets(template: LoginPageTemplateId, color?: string): { themeColor: string; css: string; js: string } {
+  if (isPremium(template)) {
+    const skin = PREMIUM_SKINS[template];
+    return {
+      themeColor: skin.themeColor,
+      css: `${PREMIUM_BASE_CSS}\n${skin.css}\n${color && HEX_COLOR.test(color) ? `${accentCss(color)}\n` : ''}`,
+      js: `${MD5_JS}\n${PREMIUM_TABS_JS}\n${SUBMIT_JS}\n`,
+    };
+  }
+  const skin = SKINS[template];
+  const vars = Object.entries(skin.vars)
+    .map(([name, value]) => `--${name}:${value}`)
+    .join(';');
+  return {
+    themeColor: skin.themeColor,
+    css: `:root{${vars}}\n${BASE_CSS}\n${skin.extraCss ?? ''}\n`,
+    js: `${MD5_JS}\n${PAGE_JS}\n${SUBMIT_JS}\n`,
+  };
+}
+
+function build(options: LoginPageOptions, target: 'router' | 'preview'): LoginPageFile[] {
+  const { themeColor, css, js } = skinAssets(options.template, options.color);
+  const cssName = hashedName(css, 'css');
+  const jsName = hashedName(js, 'js');
+  const inline = target === 'preview';
+
+  const name = operatorText(options.hotspotName) || 'WiFi';
+  const payUrl = safePayUrl(options.payUrl);
+  const offers =
+    payUrl && options.showPlans !== false ? premiumOffers(options.offers ?? [], payUrl) : [];
+  const message = operatorText(options.message ?? '');
+  const phone = operatorText(options.phone ?? '');
+  const showAccount = options.showAccount !== false;
+
+  const document = (body: string): string => `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="pragma" content="no-cache">
+<meta http-equiv="expires" content="-1">
+<meta name="theme-color" content="${themeColor}">
+<title>${name}</title>
+${inline ? `<style>${css}</style>` : `<link rel="stylesheet" href="${cssName}">`}
+</head>
+<body>
+<main>
+${body}
 </main>
 <script>var CHAP=${inline ? 'null' : CHAP_FROM_ROUTER};</script>
 ${inline ? `<script>${js}</script>` : `<script src="${jsName}"></script>`}
 </body>
 </html>
 `;
+
+  let html: string;
+  if (isPremium(options.template)) {
+    const template = options.template;
+    const render = (shown: PremiumOffer[]) =>
+      premiumBody({ template, name, payUrl, offers: shown, message, phone, showAccount });
+    // Les derniers forfaits sautent tant que la page dépasse ce qu'un routeur sait relire ;
+    // le portail les propose tous.
+    let count = offers.length;
+    html = document(render(offers));
+    while (!inline && count > 0 && Buffer.byteLength(html, 'utf8') >= LOGIN_PAGE_FILE_MAX_BYTES) {
+      html = document(render(offers.slice(0, --count)));
+    }
+  } else {
+    html = document(simpleBody(name, payUrl));
+  }
+
   const page = { name: 'login.html', content: html };
   return inline
     ? [page]

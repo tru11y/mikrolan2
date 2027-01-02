@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuditAction, ManagementMode, Prisma } from '@prisma/client';
-import { randomBytes } from 'node:crypto';
+import { AuditAction, ManagementMode, PlanStatus, Prisma } from '@prisma/client';
+import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { getTenantContext } from '../../common/context/tenant-context';
 import { ErrorCode } from '../../common/error-codes';
@@ -23,13 +23,17 @@ import {
   renderLoginPage,
   renderLoginPagePreview,
   type LoginPageFile,
+  type LoginPageOffer,
   type LoginPageTemplateId,
 } from './login-page.templates';
+import { isPremium } from './login-page.premium';
 
 /** Le routeur vient chercher sa page dans la foulée : au-delà, le lien ne sert plus à rien. */
 const PENDING_TTL_MS = 2 * 60_000;
 /** Le téléchargement par le routeur passe par sa propre connexion internet. */
 const DEPLOY_TIMEOUT_MS = 30_000;
+
+type LoginPageCustom = Omit<DeployLoginPageDto, 'template' | 'server'>;
 
 /** Ce qui est en service sur le routeur, tel que rangé dans `Router.loginPage`. */
 const loginPageStateSchema = z.object({
@@ -40,20 +44,66 @@ const loginPageStateSchema = z.object({
   /** Dossier de pages en service avant nous : c'est là que « revenir » ramène. */
   previousDirectory: z.string(),
   withPayButton: z.boolean(),
+  /** Empreinte des forfaits imprimés sur la page (modèles premium). */
+  offersKey: z.string().optional(),
+  /** Réglages saisis par l'opérateur ; le reste a été déduit du routeur. */
+  custom: z
+    .object({
+      title: z.string(),
+      message: z.string(),
+      phone: z.string(),
+      color: z.string(),
+      showPlans: z.boolean(),
+      showAccount: z.boolean(),
+    })
+    .partial()
+    .optional(),
   deployedAt: z.string(),
 });
 type LoginPageState = z.infer<typeof loginPageStateSchema>;
 
 export interface LoginPageStatus {
-  templates: { id: LoginPageTemplateId; label: string }[];
-  current: { template: LoginPageTemplateId; title: string; deployedAt: string } | null;
+  templates: { id: LoginPageTemplateId; label: string; customizable: boolean }[];
+  current: {
+    template: LoginPageTemplateId;
+    /** Vide quand le nom suit le routeur. */
+    title: string;
+    deployedAt: string;
+    options: Omit<LoginPageCustom, 'title'>;
+  } | null;
+  /** Nom retenu quand l'opérateur n'en saisit pas. */
+  autoTitle: string;
   /** Le bouton « Payer ici » sera présent à la prochaine publication. */
   payButton: boolean;
   /** La page en service ne reflète plus l'état du portail : à republier. */
   outdated: boolean;
 }
 
-const TEMPLATES = LOGIN_PAGE_TEMPLATES.map((id) => ({ id, label: loginPageLabel(id) }));
+const TEMPLATES = LOGIN_PAGE_TEMPLATES.map((id) => ({
+  id,
+  label: loginPageLabel(id),
+  customizable: isPremium(id),
+}));
+
+function offersKey(offers: LoginPageOffer[]): string {
+  const printed = offers.map((o) => [o.id, o.name, o.priceXof]);
+  return createHash('sha256').update(JSON.stringify(printed)).digest('hex').slice(0, 16);
+}
+
+/** Le nom donné au routeur désigne le lieu ; à défaut, celui du compte. */
+function autoTitle(router: { alias: string | null; tenant: { name: string } }): string {
+  return (router.alias?.trim() || router.tenant.name).slice(0, 40);
+}
+
+function toCurrent(state: LoginPageState): NonNullable<LoginPageStatus['current']> {
+  const { title, ...options } = state.custom ?? { title: state.title };
+  return {
+    template: state.template,
+    title: title ?? '',
+    deployedAt: state.deployedAt,
+    options,
+  };
+}
 
 @Injectable()
 export class LoginPageService {
@@ -73,13 +123,16 @@ export class LoginPageService {
     const router = await this.findRouter(tenantId, routerId);
     const state = this.readState(router.loginPage);
     const payButton = this.payUrl(router.portalToken) !== null;
+    const offers = state?.offersKey ? await this.offers(tenantId, routerId) : [];
     return {
       templates: TEMPLATES,
-      current: state
-        ? { template: state.template, title: state.title, deployedAt: state.deployedAt }
-        : null,
+      current: state ? toCurrent(state) : null,
+      autoTitle: autoTitle(router),
       payButton,
-      outdated: state !== null && state.withPayButton !== payButton,
+      outdated:
+        state !== null &&
+        (state.withPayButton !== payButton ||
+          (state.offersKey !== undefined && state.offersKey !== offersKey(offers))),
     };
   }
 
@@ -87,10 +140,13 @@ export class LoginPageService {
   async preview(routerId: string, query: PreviewLoginPageQueryDto): Promise<{ html: string }> {
     const { tenantId } = this.context();
     const router = await this.findRouter(tenantId, routerId);
+    const offers = isPremium(query.template) ? await this.offers(tenantId, routerId) : [];
+    const { title, ...custom } = query;
     return {
       html: renderLoginPagePreview({
-        template: query.template,
-        hotspotName: query.title ?? router.tenant.name,
+        ...custom,
+        offers,
+        hotspotName: title ?? autoTitle(router),
         payUrl: this.payUrl(router.portalToken),
       }),
     };
@@ -110,9 +166,17 @@ export class LoginPageService {
     const router = await this.findRouter(tenantId, routerId);
     this.assertRemote(router.mode);
 
-    const title = dto.title ?? router.tenant.name;
+    const { template, server, ...custom } = dto;
+    const title = custom.title ?? autoTitle(router);
     const payUrl = this.payUrl(router.portalToken);
-    const files = renderLoginPage({ template: dto.template, hotspotName: title, payUrl });
+    const offers = isPremium(dto.template) ? await this.offers(tenantId, routerId) : [];
+    const files = renderLoginPage({
+      ...custom,
+      template,
+      hotspotName: title,
+      payUrl,
+      offers,
+    });
     const token = this.hold(files);
     let deployed;
     try {
@@ -137,7 +201,8 @@ export class LoginPageService {
     const state: LoginPageState = {
       template: dto.template,
       title,
-      server: dto.server,
+      custom,
+      server,
       directory: deployed.directory,
       // Le routeur fait foi : s'il était ailleurs que chez nous, c'est là qu'il faut pouvoir revenir.
       previousDirectory:
@@ -145,6 +210,7 @@ export class LoginPageService {
         previous?.previousDirectory ??
         defaultHtmlDirectoryFor(deployed.directory),
       withPayButton: payUrl !== null,
+      ...(isPremium(dto.template) ? { offersKey: offersKey(offers) } : {}),
       deployedAt: new Date().toISOString(),
     };
     await this.prisma.router.updateMany({
@@ -215,6 +281,21 @@ export class LoginPageService {
     return token;
   }
 
+  /** Mêmes forfaits, même ordre que le portail de vente. */
+  private offers(tenantId: string, routerId: string): Promise<LoginPageOffer[]> {
+    return this.prisma.plan.findMany({
+      where: {
+        tenantId,
+        routerId,
+        status: PlanStatus.ACTIVE,
+        publicSaleEnabled: true,
+        deletedAt: null,
+      },
+      select: { id: true, name: true, priceXof: true },
+      orderBy: [{ displayOrder: 'asc' }, { priceXof: 'asc' }],
+    });
+  }
+
   private baseUrl(): string {
     return this.config.get('PORTAL_BASE_URL', { infer: true });
   }
@@ -263,6 +344,7 @@ export class LoginPageService {
       select: {
         mode: true,
         portalToken: true,
+        alias: true,
         loginPage: true,
         tenant: { select: { name: true } },
       },
