@@ -8,6 +8,7 @@ import {
   startOfLocalWeekUtc,
   startOfLocalMonthUtc,
 } from '../revenue/timezone.util';
+import { zonedFormatter } from '../../common/format/zoned-formatter';
 
 export type NamedPeriod =
   | 'today'
@@ -115,9 +116,9 @@ const WEEKDAY_INDEX: Record<string, number> = {
 
 /** Jour de semaine local (0=lundi..6=dimanche) et heure locale (0-23) d'un instant, dans le fuseau donné. */
 export function localDayOfWeekAndHour(instant: Date, timeZone: string): { dayOfWeek: number; hour: number } {
-  const weekdayShort = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(instant);
+  const weekdayShort = zonedFormatter('en-US', { timeZone, weekday: 'short' }).format(instant);
   const hour = Number(
-    new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(instant),
+    zonedFormatter('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(instant),
   );
   return { dayOfWeek: WEEKDAY_INDEX[weekdayShort] ?? 0, hour };
 }
