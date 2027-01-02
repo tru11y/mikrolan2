@@ -1197,10 +1197,19 @@ export class VoucherService {
     }[];
   }) {
     const now = new Date();
+    // Écrit avant les routeurs : sinon RADIUS réaccepte le client pendant la coupure.
+    await this.prisma.voucher.updateMany({
+      where: { id: voucher.id, status: VoucherStatus.ACTIVE },
+      data: { expiresAt: now, revokedAt: now },
+    });
     let routerWarning: Prisma.InputJsonObject | null = null;
     if (voucher.router.mode === ManagementMode.REMOTE) {
+      // Le routeur d'origine ne compte que s'il porte l'utilisateur ou une session.
+      const onOrigin =
+        Boolean(voucher.mikrotikId) ||
+        voucher.sessions.some((x) => x.routerId === voucher.routerId && x.status === SessionStatus.ACTIVE);
       const targets = new Set([
-        voucher.routerId,
+        ...(onOrigin ? [voucher.routerId] : []),
         // Un routeur local ou supprimé n'est pas pilotable : ce n'est pas un échec de coupure.
         ...voucher.sessions
           .filter(
@@ -1227,10 +1236,6 @@ export class VoucherService {
         }
       }
     }
-    await this.prisma.voucher.updateMany({
-      where: { id: voucher.id, status: VoucherStatus.ACTIVE },
-      data: { expiresAt: now, revokedAt: now },
-    });
     await this.prisma.session.updateMany({
       where: { voucherId: voucher.id, status: SessionStatus.ACTIVE },
       data: { status: SessionStatus.TERMINATED, terminatedAt: now },

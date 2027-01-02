@@ -321,6 +321,22 @@ describe('VoucherService', () => {
         expect(data.expiresAt).toBeInstanceOf(Date);
       });
 
+      it('with force : le blocage est écrit avant l’appel au routeur', async () => {
+        const { service, prisma, remote } = makeService();
+        prisma.voucher.findFirst.mockResolvedValue(active(ManagementMode.REMOTE));
+        prisma.voucher.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValue({ count: 1 });
+        await service.revoke('v-1', true);
+        expect(prisma.voucher.updateMany.mock.invocationCallOrder[1]).toBeLessThan(remote.run.mock.invocationCallOrder[0]);
+      });
+
+      it('with force, ticket absent de son routeur d’origine : pas d’appel', async () => {
+        const { service, prisma, remote } = makeService();
+        prisma.voucher.findFirst.mockResolvedValue({ ...active(ManagementMode.REMOTE), mikrotikId: null, sessions: [] });
+        prisma.voucher.updateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValue({ count: 1 });
+        await expect(service.revoke('v-1', true)).resolves.toMatchObject({ routerCleaned: true });
+        expect(remote.run).not.toHaveBeenCalled();
+      });
+
       it('with force LOCAL: DB only', async () => {
         const { service, prisma, remote } = makeService();
         prisma.voucher.findFirst.mockResolvedValue(active(ManagementMode.LOCAL));

@@ -48,6 +48,15 @@ describe('cutHotspotUser', () => {
     expect(calls.filter((c) => c === '/ip/hotspot/active/remove')).toHaveLength(2);
   });
 
+  it('un cookie déjà parti n’empêche pas de retirer les suivants', async () => {
+    const { client, calls } = makeClient((words) => {
+      if (words[0] === '/ip/hotspot/cookie/remove' && words[1] === '=.id=*1') throw new Error('no such item');
+      return rows(words);
+    });
+    await cutHotspotUser(client, 'ABC', '*9');
+    expect(calls.filter((c) => c === '/ip/hotspot/cookie/remove')).toHaveLength(2);
+  });
+
   it('session impossible à retirer : l’erreur remonte', async () => {
     const { client } = makeClient((words) => {
       if (words[0] === '/ip/hotspot/active/remove') throw new Error('timeout');

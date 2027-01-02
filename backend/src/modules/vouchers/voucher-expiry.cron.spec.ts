@@ -150,6 +150,14 @@ describe('VoucherExpiryCron', () => {
     expect(remote.run).not.toHaveBeenCalled();
   });
 
+  it('roaming en panne : le ticket attend la fin de la pause au lieu de revenir chaque minute', async () => {
+    const { cron, remote, prisma } = setup([row({ sessions: [roamingOn('r2')] })]);
+    remote.run.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('timeout'));
+    await cron.run(now);
+    await cron.run(new Date(now.getTime() + 60_000));
+    expect(prisma.voucher.findMany.mock.calls[1][0].where.id.notIn).toEqual(['v1']);
+  });
+
   it('un routeur en panne n’empêche pas la coupure des autres, sans acter l’échéance', async () => {
     const sessions = [roamingOn('r2')];
     const { cron, remote, prisma } = setup([row({ sessions })]);

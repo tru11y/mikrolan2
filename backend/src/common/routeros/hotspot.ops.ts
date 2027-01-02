@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { attrs, type ApiRow, type RouterOsApiClient } from './routeros-api.client';
 
 // Names mikrolan owns on the router — stable so setup/teardown stays idempotent.
@@ -814,7 +815,7 @@ async function removeHotspotCookiesByUser(c: RouterOsApiClient, userName: string
   const rows = await c.command(['/ip/hotspot/cookie/print', '=.proplist=.id,user', `?user=${userName}`]);
   for (const row of rows) {
     const id = row['.id'];
-    if (id && row.user === userName) await c.command(['/ip/hotspot/cookie/remove', `=.id=${id}`]);
+    if (id && row.user === userName) await ignoreMissing(c.command(['/ip/hotspot/cookie/remove', `=.id=${id}`]));
   }
 }
 
@@ -832,7 +833,9 @@ export async function cutHotspotUser(
   if (mikrotikId) await removeHotspotUserByName(c, userName, mikrotikId);
   await removeHotspotActiveByUser(c, userName);
   // L'utilisateur n'existe plus : un cookie restant ne doit pas bloquer la coupure.
-  await removeHotspotCookiesByUser(c, userName).catch(() => undefined);
+  await removeHotspotCookiesByUser(c, userName).catch((err: unknown) => {
+    new Logger('cutHotspotUser').warn(`cookies restants: ${err instanceof Error ? err.message : String(err)}`);
+  });
 }
 
 // ─── Page de connexion (login.html) ─────────────────────────────────────────

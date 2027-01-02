@@ -37,8 +37,9 @@ export class VoucherExpiryCron {
   private readonly logger = new Logger(VoucherExpiryCron.name);
   private running = false;
   private readonly cooldowns = new Map<string, number>();
-  // Commande refusée pour un ticket : lui seul attend, pas tout son routeur.
-  private readonly refused = new Map<string, number>();
+  // Tickets mis en attente un à un (commande refusée, ou un de leurs routeurs en pause) :
+  // sans cela ils reviendraient chaque minute et monopoliseraient le lot.
+  private readonly held = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -60,7 +61,7 @@ export class VoucherExpiryCron {
   async run(now: Date): Promise<number> {
     const mode = expiryCutMode();
     if (mode === 'off') return 0;
-    for (const map of [this.cooldowns, this.refused]) {
+    for (const map of [this.cooldowns, this.held]) {
       for (const [key, until] of map) {
         if (until <= now.getTime()) map.delete(key);
       }
@@ -97,7 +98,7 @@ export class VoucherExpiryCron {
         usedAt: { not: null },
         OR: expiredNow,
         routerId: { notIn: [...this.cooldowns.keys()] },
-        id: { notIn: [...this.refused.keys()] },
+        id: { notIn: [...this.held.keys()] },
         router: reachable,
       },
       orderBy: { usedAt: 'asc' },
@@ -157,10 +158,11 @@ export class VoucherExpiryCron {
             try {
               await this.cutOnRouter(v.tenantId, routerId, v.code, routerId === v.routerId ? v.mikrotikId : null);
               this.cooldowns.delete(routerId);
+              refusals.delete(routerId);
             } catch (err) {
               complete = false;
               if (err instanceof BusinessException && err.errorCode === ErrorCode.ROUTER_COMMAND_REFUSED) {
-                this.refused.set(v.id, now.getTime() + ROUTER_COOLDOWN_MS);
+                this.held.set(v.id, now.getTime() + ROUTER_COOLDOWN_MS);
                 const count = (refusals.get(routerId) ?? 0) + 1;
                 refusals.set(routerId, count);
                 if (count >= MAX_REFUSALS_PER_ROUTER) {
@@ -183,7 +185,11 @@ export class VoucherExpiryCron {
               });
             }
           }
-          if (!complete) continue;
+          if (!complete) {
+            const until = Math.max(0, ...[...targets].map((id) => this.cooldowns.get(id) ?? 0));
+            if (until) this.held.set(v.id, until);
+            continue;
+          }
         }
         await this.prisma.voucher.updateMany({
           where: { id: v.id, status: VoucherStatus.ACTIVE, expiresAt: null },
