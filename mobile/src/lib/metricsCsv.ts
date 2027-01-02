@@ -1,7 +1,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import type { MetricsSummary, SessionStats } from './api';
-import { buildMetricsCsvRows, rowsToCsv } from './metricsCsvRows';
+import type { SessionStats } from './api';
+import { buildMetricsCsvRows, rowsToCsv, type ReportData } from './metricsCsvRows';
 import { reportSilent } from './report';
 
 // Builds a CSV of the sales report (revenue + per-plan breakdown) and hands it
@@ -11,7 +11,7 @@ import { reportSilent } from './report';
 // it stays testable outside the Expo runtime.
 
 export async function exportMetricsCsv(
-  data: MetricsSummary,
+  data: ReportData,
   periodLabel: string,
   sessionStats?: SessionStats,
 ): Promise<void> {

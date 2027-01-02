@@ -1,4 +1,10 @@
-import type { MetricsSummary, SessionStats } from './api';
+import type { AnalyticsOverview, AnalyticsPlanPerformance, SessionStats } from './api';
+
+/** Chiffres de la période affichée à l'écran : vue d'ensemble + tous les forfaits. */
+export type ReportData = {
+  overview: AnalyticsOverview;
+  plans: AnalyticsPlanPerformance[];
+};
 
 // Logique pure de construction des lignes CSV — aucune dépendance
 // Expo/React Native (uniquement un import de type, effacé à la compilation).
@@ -17,14 +23,19 @@ export function csvCell(v: string | number): string {
 }
 
 /**
- * Construit les lignes du rapport CSV. Le bloc historique (titre, chiffre
- * d'affaires, tickets, sessions, tendance, tableau par forfait) conserve
- * exactement l'ordre, les libellés et la position qu'il avait avant
- * l'introduction des indicateurs de qualité (corrige audit/56 §7 : les
- * insérer au milieu décalait positionnellement tout ce qui suivait). Les
- * indicateurs de qualité forment une section additionnelle distincte,
- * ajoutée après ce bloc, seulement si le backend les a fournis.
+ * Construit les lignes du rapport CSV : résumé, tableau par forfait, puis les
+ * sections additionnelles (qualité, sessions) ajoutées après ce bloc pour ne
+ * jamais décaler ce qui précède (audit/56 §7).
  */
+/**
+ * Les ventes sans prix connu ou sans forfait ne figurent dans aucun forfait :
+ * une ligne dédiée fait retomber le tableau sur le nombre de tickets vendus.
+ */
+export function planLines({ overview, plans }: ReportData): { name: string; salesCount: number; revenueXof: number }[] {
+  const missing = overview.salesCount - plans.reduce((sum, p) => sum + p.salesCount, 0);
+  return missing > 0 ? [...plans, { name: 'Non ventilé (prix inconnu)', salesCount: missing, revenueXof: 0 }] : plans;
+}
+
 function fmtBytesForCsv(bytesStr: string): string {
   const bytes = Number(bytesStr);
   if (!bytes || bytes === 0) return '0 B';
@@ -35,34 +46,32 @@ function fmtBytesForCsv(bytesStr: string): string {
 }
 
 export function buildMetricsCsvRows(
-  data: MetricsSummary,
+  data: ReportData,
   periodLabel: string,
   sessionStats?: SessionStats,
 ): (string | number)[][] {
+  const { overview } = data;
   const rows: (string | number)[][] = [
     ['Rapport de ventes WiFi', periodLabel],
     [],
-    ['Chiffre d’affaires (FCFA)', data.revenueXof],
-    ['Tickets vendus', data.ticketsGenerated],
-    ['Tickets utilisés', data.ticketsUsed],
-    ['Sessions actives', data.activeSessions],
-    ['Tendance vs période précédente (%)', data.trendPct ?? ''],
+    ['Chiffre d’affaires (FCFA)', overview.revenueXof],
+    ['Tickets vendus', overview.salesCount],
+    ['Panier moyen (FCFA)', overview.averageSaleXof],
+    ['Tendance vs période précédente (%)', overview.revenueGrowthPercent ?? ''],
     [],
     ['Forfait', 'Tickets', 'Revenu (FCFA)'],
-    ...data.byPlan.map((p) => [p.planName, p.sold, p.revenueXof]),
+    ...planLines(data).map((p) => [p.name, p.salesCount, p.revenueXof]),
   ];
 
-  if (data.dataQuality != null) {
-    rows.push(
-      [],
-      ['Qualité des données'],
-      ['Qualité', data.dataQuality],
-      ['Revenu exact (FCFA)', data.exactRevenueXof ?? 0],
-      ['Revenu estimé (FCFA)', data.estimatedRevenueXof ?? 0],
-      ['Ventes de provenance inconnue', data.unknownSalesCount ?? 0],
-      ['Données invalides', data.invalidSourceCount ?? 0],
-    );
-  }
+  rows.push(
+    [],
+    ['Qualité des données'],
+    ['Qualité', overview.dataQuality],
+    ['Revenu exact (FCFA)', overview.exactRevenueXof],
+    ['Revenu estimé (FCFA)', overview.estimatedRevenueXof],
+    ['Ventes de provenance inconnue', overview.unknownSalesCount],
+    ['Données invalides', overview.invalidSourceCount],
+  );
 
   if (sessionStats) {
     rows.push(
