@@ -1861,7 +1861,7 @@
     "title": "Login page",
     "intro": "Pick the look of the page your customers see when they join the Wi‑Fi. Your original pages are never modified: you can go back at any time.",
     "nameLabel": "Name shown at the top of the page",
-    "nameHint": "Leave empty to show your account name.",
+    "nameHint": "Leave empty to use the router name automatically.",
     "templates": "Templates",
     "inService": "Live",
     "preview": "Preview",
@@ -1875,7 +1875,15 @@
     "restore": "Go back to my previous page",
     "restoreTitle": "Go back to the previous page?",
     "restoreMessage": "The router will show the login page it used before.",
-    "restored": "Previous login page restored."
+    "restored": "Previous login page restored.",
+    "customize": "Customize",
+    "auto": "Auto",
+    "messageLabel": "Tagline",
+    "phoneLabel": "Help number",
+    "phoneHint": "Leave empty to show nothing.",
+    "colorLabel": "Button color",
+    "showPlans": "Show plans",
+    "showAccount": "Account sign-in"
   },
   "network": {
     "count_one": "{{count}} router",

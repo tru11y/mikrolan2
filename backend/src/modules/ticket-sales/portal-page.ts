@@ -55,7 +55,8 @@ function sync(){var p=plan();show('phonebox',direct());$('pay').textContent=busy
 function fail(t,keep){$('error').textContent=t;show('error',true);busy=false;if(!keep)key=uuid();sync()}
 var NAMES={wave:'Wave',orange:'Orange Money',mtn:'MTN MoMo',moov:'Moov Money',djamo:'Djamo'};
 if(!D.plans.length){show('empty',true)}else{
-D.plans.forEach(function(p,i){$('plans').appendChild(opt('plan',p.id,p.name+' · '+dur(p.durationMinutes)+(p.dataLimitMb?' · '+vol(p.dataLimitMb):''),xof(p.priceXof),i==0))});
+var want=/[?&]plan=([\\w-]+)/.exec(location.search||''),sel=0;D.plans.forEach(function(p,i){if(want&&p.id==want[1])sel=i});
+D.plans.forEach(function(p,i){$('plans').appendChild(opt('plan',p.id,p.name+' · '+dur(p.durationMinutes)+(p.dataLimitMb?' · '+vol(p.dataLimitMb):''),xof(p.priceXof),i==sel))});
 D.paymentMethods.forEach(function(m,i){$('methods').appendChild(opt('method',m,NAMES[m]||m,null,i==0,D.logos[m]))});
 show('form',true);sync();
 $('form').addEventListener('change',sync);

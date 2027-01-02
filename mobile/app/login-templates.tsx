@@ -1,11 +1,11 @@
 export { ScreenErrorBoundary as ErrorBoundary } from '@/src/components/ScreenErrorBoundary';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { api, type LoginPagePayload, type LoginPageStatus } from '@/src/lib/api';
+import { api, type LoginPageOptions, type LoginPagePayload, type LoginPageStatus } from '@/src/lib/api';
 import { describeError } from '@/src/lib/errors';
 import { useTheme } from '@/src/providers/theme-provider';
 import {
@@ -31,6 +31,10 @@ import { BottomNav, useBottomNavHeight } from '@/src/components/BottomNav';
 
 const TITLE_MAX = 40;
 const PREVIEW_HEIGHT = 560;
+const MESSAGE_MAX = 60;
+const PHONE_MAX = 20;
+const PHONE_PATTERN = /^\+?[0-9 ]{6,20}$/;
+const ACCENTS = ['#2563eb', '#0f766e', '#f25c05', '#dc2626', '#7c3aed', '#c6f432'];
 
 /**
  * Habillage de la page de connexion du hotspot. Le serveur rend la page,
@@ -79,16 +83,40 @@ function LoginTemplatesEditor({ routerId, status }: { routerId: string; status: 
   const [title, setTitle] = useState(status.current?.title ?? '');
   // L'aperçu suit le nom une fois la saisie terminée, pas à chaque frappe.
   const [previewTitle, setPreviewTitle] = useState(title);
+  const [options, setOptions] = useState<LoginPageOptions>(status.current?.options ?? {});
+  // Comme le nom, les textes ne partent vers l'aperçu qu'une fois saisis.
+  const [previewOptions, setPreviewOptions] = useState(options);
+  const customizable = status.templates.find((item) => item.id === template)?.customizable ?? false;
+  const choose = (patch: LoginPageOptions) => {
+    const next = { ...options, ...patch };
+    setOptions(next);
+    setPreviewOptions(next);
+  };
   const [confirm, setConfirm] = useState<'publish' | 'restore' | null>(null);
 
-  const payload = (name: string): LoginPagePayload => {
-    const trimmed = name.trim();
-    return trimmed ? { template, title: trimmed } : { template };
+  // Un champ vide ou un numéro incomplet laisse la valeur automatique.
+  const payload = (name: string, custom: LoginPageOptions): LoginPagePayload => {
+    const title = name.trim();
+    const message = custom.message?.trim();
+    const phone = custom.phone?.trim();
+    return {
+      template,
+      ...(title ? { title } : {}),
+      ...(customizable
+        ? {
+            ...(message ? { message } : {}),
+            ...(phone && PHONE_PATTERN.test(phone) ? { phone } : {}),
+            ...(custom.color ? { color: custom.color } : {}),
+            ...(custom.showPlans === false ? { showPlans: false } : {}),
+            ...(custom.showAccount === false ? { showAccount: false } : {}),
+          }
+        : {}),
+    };
   };
 
   const preview = useQuery({
-    queryKey: ['login-page-preview', routerId, template, previewTitle.trim()],
-    queryFn: () => api.loginPage.preview(routerId, payload(previewTitle)),
+    queryKey: ['login-page-preview', routerId, payload(previewTitle, previewOptions)],
+    queryFn: () => api.loginPage.preview(routerId, payload(previewTitle, previewOptions)),
     placeholderData: keepPreviousData,
   });
 
@@ -102,7 +130,7 @@ function LoginTemplatesEditor({ routerId, status }: { routerId: string; status: 
     toast.error(describeError(e).message);
   };
   const publish = useMutation({
-    mutationFn: () => api.loginPage.deploy(routerId, payload(title)),
+    mutationFn: () => api.loginPage.deploy(routerId, payload(title, options)),
     onSuccess: () => done(t('loginTemplates.published')),
     onError: failed,
   });
@@ -123,6 +151,7 @@ function LoginTemplatesEditor({ routerId, status }: { routerId: string; status: 
           onChangeText={setTitle}
           onEndEditing={() => setPreviewTitle(title)}
           maxLength={TITLE_MAX}
+          placeholder={status.autoTitle}
           hint={t('loginTemplates.nameHint')}
         />
         <View style={{ gap: space.sm }}>
@@ -162,6 +191,73 @@ function LoginTemplatesEditor({ routerId, status }: { routerId: string; status: 
           </Row>
         </View>
       </Card>
+
+      {customizable ? (
+        <Card style={{ gap: space.md }}>
+          <Label>{t('loginTemplates.customize')}</Label>
+          <Field
+            label={t('loginTemplates.messageLabel')}
+            value={options.message ?? ''}
+            onChangeText={(message) => setOptions({ ...options, message })}
+            onEndEditing={() => setPreviewOptions(options)}
+            maxLength={MESSAGE_MAX}
+            placeholder={t('loginTemplates.auto')}
+          />
+          <Field
+            label={t('loginTemplates.phoneLabel')}
+            value={options.phone ?? ''}
+            onChangeText={(phone) => setOptions({ ...options, phone })}
+            onEndEditing={() => setPreviewOptions(options)}
+            maxLength={PHONE_MAX}
+            keyboardType="phone-pad"
+            hint={t('loginTemplates.phoneHint')}
+          />
+          <View style={{ gap: space.sm }}>
+            <Label>{t('loginTemplates.colorLabel')}</Label>
+            <Row style={{ flexWrap: 'wrap', justifyContent: 'flex-start', gap: space.sm }}>
+              {[undefined, ...ACCENTS].map((color) => (
+                <Pressable
+                  key={color ?? 'auto'}
+                  onPress={() => choose({ color })}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: options.color === color }}
+                  accessibilityLabel={color ?? t('loginTemplates.auto')}
+                  style={{
+                    width: color ? 44 : undefined,
+                    height: 44,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    paddingHorizontal: color ? 0 : space.lg,
+                    borderRadius: radius.pill,
+                    borderWidth: options.color === color ? 3 : 1,
+                    borderColor: options.color === color ? theme.text : theme.border,
+                    backgroundColor: color ?? 'transparent',
+                  }}
+                >
+                  {color ? null : (
+                    <Text style={{ color: theme.text, fontSize: type.body, fontWeight: weight.heavy }}>
+                      {t('loginTemplates.auto')}
+                    </Text>
+                  )}
+                </Pressable>
+              ))}
+            </Row>
+          </View>
+          {(['showPlans', 'showAccount'] as const).map((key) => (
+            <Row key={key} style={{ gap: space.sm }}>
+              <View style={{ flex: 1 }}>
+                <Label>{t(`loginTemplates.${key}`)}</Label>
+              </View>
+              <Switch
+                value={options[key] !== false}
+                onValueChange={(value) => choose({ [key]: value })}
+                trackColor={{ true: theme.primary, false: theme.border }}
+                accessibilityLabel={t(`loginTemplates.${key}`)}
+              />
+            </Row>
+          ))}
+        </Card>
+      ) : null}
 
       <Card style={{ gap: space.sm }}>
         <Row style={{ gap: space.sm }}>

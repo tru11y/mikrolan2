@@ -139,14 +139,28 @@ export type MerchantAccountPayload = {
 export type PortalStatus = { enabled: boolean; portalUrl: string | null };
 /** Page de connexion du hotspot : modèles proposés et ce qui est en service sur le routeur. */
 export type LoginPageStatus = {
-  templates: { id: string; label: string }[];
-  current: { template: string; title: string; deployedAt: string } | null;
+  templates: { id: string; label: string; customizable?: boolean }[];
+  current: {
+    template: string;
+    title: string;
+    deployedAt: string;
+    options?: LoginPageOptions;
+  } | null;
+  autoTitle?: string;
   /** Le bouton « Payer ici » sera présent à la prochaine publication. */
   payButton: boolean;
   /** La page en service ne reflète plus l'état du portail : à republier. */
   outdated: boolean;
 };
-export type LoginPagePayload = { template: string; title?: string };
+/** Réglages des modèles personnalisables ; absents = automatique. */
+export type LoginPageOptions = {
+  message?: string;
+  phone?: string;
+  color?: string;
+  showPlans?: boolean;
+  showAccount?: boolean;
+};
+export type LoginPagePayload = LoginPageOptions & { template: string; title?: string };
 
 export type TicketTemplate = {
   showCompanyName: boolean;

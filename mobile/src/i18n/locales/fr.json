@@ -1861,7 +1861,7 @@
     "title": "Page de connexion",
     "intro": "Choisissez l'habillage de la page que vos clients voient en se connectant au Wi‑Fi. Vos pages d'origine ne sont jamais modifiées : vous pouvez y revenir à tout moment.",
     "nameLabel": "Nom affiché en haut de la page",
-    "nameHint": "Laissez vide pour afficher le nom de votre compte.",
+    "nameHint": "Laissez vide : le nom du routeur est repris automatiquement.",
     "templates": "Modèles",
     "inService": "En service",
     "preview": "Aperçu",
@@ -1875,7 +1875,15 @@
     "restore": "Revenir à mon ancienne page",
     "restoreTitle": "Revenir à l'ancienne page ?",
     "restoreMessage": "Le routeur réaffichera la page de connexion qu'il utilisait avant.",
-    "restored": "Ancienne page de connexion rétablie."
+    "restored": "Ancienne page de connexion rétablie.",
+    "customize": "Personnaliser",
+    "auto": "Auto",
+    "messageLabel": "Phrase d'accroche",
+    "phoneLabel": "Numéro d'aide",
+    "phoneHint": "Laissez vide pour ne rien afficher.",
+    "colorLabel": "Couleur des boutons",
+    "showPlans": "Afficher les forfaits",
+    "showAccount": "Connexion par compte"
   },
   "network": {
     "count_one": "{{count}} routeur",

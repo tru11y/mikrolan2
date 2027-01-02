@@ -37,6 +37,7 @@ function build(overrides: { router?: Record<string, unknown> | null; baseUrl?: s
           ...overrides.router,
         };
   const prisma = {
+    plan: { findMany: jest.fn().mockResolvedValue([]) },
     router: {
       findFirst: jest.fn().mockResolvedValue(router),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -76,6 +77,25 @@ beforeEach(() => {
 });
 
 describe('LoginPageService.deploy', () => {
+  it('sans réglage, reprend le nom du routeur et ne retient que les choix saisis', async () => {
+    const { service, prisma } = build({ router: { alias: 'Jambo Akouedo' } });
+
+    await asTenant(() =>
+      service.deploy(ROUTER_ID, { server: 'hotspot1', template: 'pass', phone: '0504627740' }),
+    );
+
+    expect(prisma.router.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          loginPage: expect.objectContaining({
+            title: 'Jambo Akouedo',
+            custom: { phone: '0504627740' },
+          }),
+        },
+      }),
+    );
+  });
+
   it('publie la page, ouvre les hôtes de paiement et retient le dossier précédent', async () => {
     const { service, prisma } = build({ hosts: ['checkout.jeko.africa'] });
 
@@ -97,7 +117,7 @@ describe('LoginPageService.deploy', () => {
         }),
       },
     });
-    expect(status.templates).toHaveLength(5);
+    expect(status.templates).toHaveLength(8);
   });
 
   it('le routeur retire exactement les fichiers annoncés, chacun une seule fois', async () => {
